@@ -211,10 +211,11 @@ class BaseModule(ABC):
 
 【关键约束】
 1. 必须继承 modules/base_module.py 中的 BaseModule
-2. 输入/输出必须严格遵守 约束文档.md 中定义的 JSON Schema
-3. 不修改 orchestrator/ 和其他 modules/ 目录下的文件
+2. 输入/输出必须严格遵守 docs/schemas/ 中对应模块的 JSON Schema
+3. 不得修改 orchestrator/ 和其他 modules/ 目录下的文件
 4. 模型权重文件放 modules/<module>/weights/（Git LFS管理）
 5. 单元测试放 modules/<module>/tests/
+6. Git 操作严格遵守 docs/git-management.md（禁止push main、禁止force push等）
 
 【当前任务】
 <具体任务描述>
@@ -264,6 +265,7 @@ main 分支（稳定版本，始终可运行）
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
 | `docs/training-guide.md` | 8-bit QLoRA 训练完整指南（环境/代码/调试） | 队员B/C/D（训练时必读） |
+| `docs/git-management.md` | Git 仓库管理约束（分支/提交/AI Agent 规则） | 全员（开发前必读） |
 | `docs/schemas/<module>.md` | 各模块 JSON Schema（6个独立文件） | 按模块分工查阅 |
 | `docs/modules/<module>.md` | 各模块详细设计（6个独立文件） | 按模块分工查阅 |
 | `modules/base_module.py` | BaseModule 基类源码 | 全员（队员B/C/D需要继承） |
@@ -289,7 +291,7 @@ pip install -r requirements.txt
 python -c "from modules.base_module import BaseModule; print('OK')"
 
 # 4. 阅读文档（按角色）
-#    全员: CLAUDE.md → 约束文档.md（索引）→ docs/interface-spec.md
+#    全员: CLAUDE.md → 约束文档.md（索引）→ docs/interface-spec.md → docs/git-management.md
 #    队员B: docs/schemas/change-detection.md, docs/schemas/change-captioning.md
 #           docs/modules/change-detection.md, docs/modules/change-captioning.md
 #    队员C: docs/schemas/image-captioning.md, docs/schemas/visual-qa.md

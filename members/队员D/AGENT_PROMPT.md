@@ -12,6 +12,7 @@
 - 约束文档.md（文档索引，了解整体结构）
 - docs/interface-spec.md（BaseModule 接口规范 + 验证脚本）
 - docs/coding-standards.md（编码 + 测试 + Git 规范）
+- docs/git-management.md（Git 仓库管理约束 + AI Agent 规则）
 
 【我的职责】
 我负责以下两个模块：
