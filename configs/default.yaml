@@ -1,0 +1,74 @@
+# ============================================
+# 星瀚智算 - 全局配置文件
+# ============================================
+
+system:
+  name: "星瀚智算"
+  version: "1.0.0"
+  device: "cuda:0"
+  precision: "fp16"         # fp32 | fp16 | int8 | int4
+  log_level: "INFO"
+
+# ──── 调度中心 ────
+orchestrator:
+  mllm_model: "Qwen/Qwen2-VL-2B-Instruct"
+  mllm_precision: "int4"    # 推理用 INT4
+  max_context_length: 8192
+  temperature: 0.1
+  system_prompt_path: "orchestrator/prompts/system_prompt.txt"
+
+# ──── 任务模块 ────
+modules:
+  change_detection:
+    enabled: true
+    model: "tinycd"              # tinycd | mcinet | changeformer_lite
+    checkpoint: "weights/change_detector.pth"
+    device: "cuda:0"
+    precision: "fp16"
+    confidence_threshold: 0.5
+    input_size: [256, 256]
+
+  change_captioning:
+    enabled: true
+    language: "zh"
+    detailed: true
+    max_caption_length: 150
+
+  image_captioning:
+    enabled: true
+    language: "zh"
+    style: "detailed"
+    max_caption_length: 300
+
+  visual_qa:
+    enabled: true
+    language: "zh"
+    refusal_enabled: true
+    max_answer_length: 50
+
+  visual_grounding:
+    enabled: true
+    iou_threshold: 0.5
+    bbox_type: "horizontal"
+
+  object_counting:
+    enabled: true
+    detector: "yolo_nano"
+    min_confidence: 0.3
+
+# ──── 数据集路径（根据实际情况修改）────
+datasets:
+  levir_mci_path: "datasets/LEVIR-MCI/"
+  vrsbench_path: "datasets/VRSBench/"
+  mme_realworld_path: "datasets/MME-RealWorld/"
+  xlrs_bench_path: "datasets/XLRS-Bench/"
+
+# ──── 评测 ────
+evaluation:
+  metrics:
+    change_detection: ["miou"]
+    change_captioning: ["bleu_4", "meteor", "rouge_l", "cider_d"]
+    image_captioning: ["bleu_4", "meteor", "rouge_l", "cider", "chair"]
+    visual_qa: ["accuracy", "accuracy_by_type"]
+    visual_grounding: ["acc_at_0.5", "acc_at_0.7"]
+    object_counting: ["accuracy", "mae", "rmse"]

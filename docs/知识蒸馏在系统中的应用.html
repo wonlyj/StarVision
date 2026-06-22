@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知识蒸馏在星瀚智算系统中的应用 — 从训练到部署</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --surface: #161b22;
+    --border: #30363d;
+    --text: #c9d1d9;
+    --dim: #8b949e;
+    --accent: #58a6ff;
+    --green: #3fb950;
+    --orange: #d2991d;
+    --red: #f85149;
+    --purple: #a371f7;
+    --cyan: #39c5cf;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7; padding: 2rem;
+  }
+  .container { max-width: 1000px; margin: 0 auto; }
+  h1 {
+    font-size: 2rem; color: #fff; border-bottom: 2px solid var(--border);
+    padding-bottom: 1rem; margin-bottom: 0.5rem;
+  }
+  .subtitle { color: var(--dim); margin-bottom: 2rem; font-size: 0.95rem; }
+  h2 {
+    font-size: 1.4rem; color: var(--accent); margin: 2.5rem 0 1rem;
+    padding-left: 0.5rem; border-left: 3px solid var(--accent);
+  }
+  h3 { font-size: 1.15rem; color: #e6edf3; margin: 1.5rem 0 0.8rem; }
+
+  /* Cards */
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.5rem; margin: 1rem 0;
+  }
+  .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+  @media (max-width: 700px) { .card-grid { grid-template-columns: 1fr; } }
+
+  /* Tables */
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.92rem; }
+  th, td { padding: 0.7rem 1rem; text-align: left; border: 1px solid var(--border); }
+  th { background: #21262d; color: #e6edf3; font-weight: 600; }
+  tr:nth-child(even) td { background: #0d1117; }
+  .check { color: var(--green); }
+  .warn { color: var(--orange); }
+  .badge {
+    display: inline-block; padding: 0.15em 0.6em; border-radius: 12px;
+    font-size: 0.8rem; font-weight: 600;
+  }
+  .badge-green { background: #1b3a1b; color: var(--green); }
+  .badge-purple { background: #2a1b3a; color: var(--purple); }
+  .badge-cyan { background: #1a2f33; color: var(--cyan); }
+  .badge-orange { background: #3a2f1b; color: var(--orange); }
+
+  /* Diagram */
+  .diagram {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.5rem; margin: 1.5rem 0;
+    font-family: 'SF Mono', 'Consolas', 'Courier New', monospace;
+    font-size: 0.82rem; line-height: 1.6; white-space: pre; overflow-x: auto;
+    color: var(--dim);
+  }
+  .diagram .hl { color: var(--accent); font-weight: bold; }
+  .diagram .g { color: var(--green); }
+  .diagram .r { color: var(--red); }
+  .diagram .p { color: var(--purple); }
+  .diagram .c { color: var(--cyan); }
+  .diagram .o { color: var(--orange); }
+
+  /* Flow */
+  .flow-row {
+    display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap;
+    margin: 0.8rem 0; font-size: 0.9rem;
+  }
+  .flow-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0.5rem 0.9rem; text-align: center;
+  }
+  .flow-arrow { color: var(--dim); font-size: 1.2rem; }
+
+  /* Highlight box */
+  .highlight-box {
+    background: #1a2b3a; border: 1px solid var(--accent);
+    border-radius: 8px; padding: 1.2rem 1.5rem; margin: 1.2rem 0;
+  }
+  .highlight-box strong { color: var(--accent); }
+
+  /* Code */
+  code {
+    background: #21262d; padding: 0.15em 0.4em; border-radius: 4px;
+    font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.88rem;
+    color: var(--orange);
+  }
+  pre {
+    background: #0d1117; border: 1px solid var(--border);
+    border-radius: 6px; padding: 1rem; overflow-x: auto;
+    font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.84rem;
+    line-height: 1.5; color: var(--text);
+    margin: 0.8rem 0;
+  }
+  pre .kw { color: var(--red); }
+  pre .fn { color: var(--purple); }
+  pre .str { color: var(--green); }
+  pre .cm { color: var(--dim); font-style: italic; }
+
+  .big-num { font-size: 2rem; font-weight: 700; color: var(--green); }
+  .section-divider { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+
+  ul, ol { padding-left: 1.5rem; margin: 0.5rem 0; }
+  li { margin: 0.3rem 0; }
+
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1rem 0; }
+  .summary-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.2rem; text-align: center; }
+  .summary-card .label { color: var(--dim); font-size: 0.85rem; }
+  .summary-card .value { font-size: 1.6rem; font-weight: 700; color: #e6edf3; }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🔬 知识蒸馏在星瀚智算系统中的应用</h1>
+<p class="subtitle">从训练管线到系统部署的完整路径 &nbsp;|&nbsp; v1.0 &nbsp;|&nbsp; 2026年6月</p>
+
+<!-- ============================================================ -->
+<h2>一、核心问题</h2>
+
+<div class="highlight-box">
+  <strong>问：</strong>知识蒸馏后的模块或权重参数，如何体现到最终系统中？<br>
+  <strong>答：</strong>蒸馏发生在<strong>训练阶段</strong>。最终进入系统的是蒸馏后的学生权重文件——它对系统来说和普通权重文件<strong>没有区别</strong>，只是精度更高。教师模型在蒸馏完成后就删除了。
+</div>
+
+<!-- ============================================================ -->
+<h2>二、蒸馏全流程（以变化检测为例）</h2>
+
+<div class="diagram">
+┌─────────────────────────────────────────────────────────────────┐
+│                    <span class="hl">阶段 1：知识蒸馏训练</span>（离线，一次性）                │
+│                                                                 │
+│   LEVIR-MCI 训练数据                                             │
+│   (10,077 对双时相图像 + 变化掩码)                                  │
+│        │                                                        │
+│        ├──────────────────────┐                                 │
+│        ▼                      ▼                                 │
+│   ┌──────────────┐      ┌──────────────┐                        │
+│   │  <span class="p">MCINet</span>       │      │  <span class="g">TinyCD</span>       │                        │
+│   │  <span class="o">教师模型</span>      │  蒸馏 │  <span class="g">学生模型</span>      │                        │
+│   │  ~50M 参数    │ ────▶ │  ~5M 参数     │                        │
+│   │  MIoU 86.43% │ 软标签 │  MIoU ~80%   │                        │
+│   └──────┬───────┘      └──────┬───────┘                        │
+│          │                     │                                 │
+│          ▼                     ▼                                 │
+│   <span class="r">训练完成后删除 ❌</span>      <span class="g">保存权重到磁盘 ✅</span>                           │
+│                                                                 │
+└─────────────────────────────────┬───────────────────────────────┘
+                                  │
+                                  ▼
+┌─────────────────────────────────────────────────────────────────┐
+│                    <span class="hl">阶段 2：系统部署</span>（蒸馏产物进入系统）                    │
+│                                                                 │
+│   modules/change_detection/                                     │
+│   └── weights/                                                  │
+│       └── <span class="g">tinycd_student.pth</span>    ← 只有这个文件进入系统             │
+│           ~10MB (INT8)                                          │
+│                                                                 │
+│   class ChangeDetectionModule(BaseModule):                      │
+│       weight_files = {                                          │
+│           <span class="str">"detector"</span>: <span class="str">"weights/tinycd_student.pth"</span>  ← 蒸馏产物  │
+│       }                                                         │
+│                                                                 │
+└─────────────────────────────────────────────────────────────────┘
+</div>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0">❌ 教师模型（MCINet）</h3>
+    <table>
+      <tr><td>参数量</td><td>~50M</td></tr>
+      <tr><td>MIoU</td><td>86.43%</td></tr>
+      <tr><td>磁盘占用</td><td>~200MB</td></tr>
+      <tr><td>推理速度</td><td>~200ms</td></tr>
+      <tr><td style="color:var(--red)">是否进入系统</td><td style="color:var(--red)">否 — 训练后删除</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">✅ 学生模型（TinyCD）</h3>
+    <table>
+      <tr><td>参数量</td><td>~5M</td></tr>
+      <tr><td>MIoU</td><td>~80% <span style="color:var(--dim)">(蒸馏: +8pp)</span></td></tr>
+      <tr><td>磁盘占用</td><td>~10MB (INT8)</td></tr>
+      <tr><td>推理速度</td><td>~50ms</td></tr>
+      <tr><td style="color:var(--green)">是否进入系统</td><td style="color:var(--green)">是 — 作为模块权重</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2>三、蒸馏收益的实际体现</h2>
+
+<p>对调度中心而言，蒸馏<strong>完全透明</strong>——接口不变、参数量不变、推理速度不变，唯一变化的是：</p>
+
+<div class="card">
+  <table>
+    <thead><tr><th>维度</th><th>直接训练 TinyCD</th><th>蒸馏 TinyCD</th><th>差异</th></tr></thead>
+    <tbody>
+      <tr><td>模块接口</td><td><code>__call__(inputs) → Dict</code></td><td><code>__call__(inputs) → Dict</code></td><td>完全相同</td></tr>
+      <tr><td>参数量</td><td>5M</td><td>5M</td><td>完全相同</td></tr>
+      <tr><td>磁盘占用</td><td>~10MB</td><td>~10MB</td><td>完全相同</td></tr>
+      <tr><td>推理速度</td><td>~50ms</td><td>~50ms</td><td>完全相同</td></tr>
+      <tr><td>显存占用</td><td>~0.5GB</td><td>~0.5GB</td><td>完全相同</td></tr>
+      <tr style="background:#1b3a1b20"><td><strong>MIoU 精度</strong></td><td>~72%</td><td><strong style="color:var(--green)">~80% (+8pp)</strong></td><td><span class="badge badge-green">蒸馏收益</span></td></tr>
+      <tr style="background:#1b3a1b20"><td><strong>变化检测准确率</strong></td><td>中等</td><td><strong style="color:var(--green)">接近SOTA</strong></td><td><span class="badge badge-green">蒸馏收益</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="highlight-box">
+  <strong>关键洞察：</strong>蒸馏利用了大模型的知识（教师），但最终系统享受的轻量小模型的资源消耗。即<strong>"50M模型的精度，5M模型的成本"</strong>。
+</div>
+
+<!-- ============================================================ -->
+<h2>四、系统中每个模块的训练-部署路径</h2>
+
+<div class="diagram">
+ <span class="hl">训练阶段</span>                          <span class="hl">系统部署</span>
+ ┌──────────────────────────────┐     ┌──────────────────────────┐
+ │                              │     │                          │
+ │  <span class="p">MCINet (50M)</span> ──蒸馏──▶ <span class="g">TinyCD (5M)</span>  │────▶│  <span class="g">TinyCD (5M, 10MB)</span>    │ 变化检测
+ │                              │     │                          │
+ │  <span class="p">YOLOv8-L (44M)</span> ──蒸馏──▶ <span class="g">YOLO-Nano (5M)</span>│────▶│  <span class="g">YOLO-Nano (5M, 10MB)</span> │ 目标计数
+ │                              │     │                          │
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 变化描述
+ │                              │     │                          │
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 图像描述
+ │                              │     │                          │
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 视觉问答
+ │                              │     │                          │
+ │       <span class="c">（无教师）</span>  ──训练──▶ <span class="o">Grounding (20M)</span>│────▶│ <span class="o">Grounding (20M,40MB)</span> │ 视觉定位
+ │                              │     │                          │
+ └──────────────────────────────┘     └──────────────────────────┘
+   <span class="r">❌ 教师模型全部删除</span>               <span class="g">✅ 仅学生权重 + LoRA 进入系统</span>
+                                       <span class="g">   总磁盘占用：~1.68 GB</span>
+</div>
+
+<!-- ============================================================ -->
+<h2>五、蒸馏 vs LoRA：两种轻量化策略对比</h2>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0"><span class="badge badge-purple">知识蒸馏</span></h3>
+    <p style="color:var(--dim); margin:0.5rem 0">适用任务：变化检测、目标计数</p>
+    <ul>
+      <li>需要教师模型（大模型）</li>
+      <li>学生模型结构可与教师不同</li>
+      <li>适合<strong>判别式任务</strong>（分割/检测）</li>
+      <li>蒸馏后学生模型<strong>完全独立</strong>运行</li>
+      <li>不依赖 MLLM，推理极快</li>
+    </ul>
+    <p style="margin-top:0.8rem"><strong>教师 → 学生</strong></p>
+    <div class="flow-row">
+      <span class="flow-box">MCINet<br>50M</span>
+      <span class="flow-arrow">→</span>
+      <span class="flow-box" style="border-color:var(--green)">TinyCD<br>5M</span>
+    </div>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0"><span class="badge badge-cyan">LoRA 微调</span></h3>
+    <p style="color:var(--dim); margin:0.5rem 0">适用任务：变化描述、图像描述、VQA</p>
+    <ul>
+      <li>不需要教师模型</li>
+      <li>基座模型参数冻结不动</li>
+      <li>适合<strong>生成式任务</strong>（文本输出）</li>
+      <li>推理时需加载 MLLM 基座 + LoRA</li>
+      <li>依赖 MLLM 的视觉+语言能力</li>
+    </ul>
+    <p style="margin-top:0.8rem"><strong>基座 + Adapter</strong></p>
+    <div class="flow-row">
+      <span class="flow-box">Qwen2-VL-2B<br>冻结</span>
+      <span class="flow-arrow">+</span>
+      <span class="flow-box" style="border-color:var(--cyan)">LoRA<br>20M</span>
+    </div>
+  </div>
+</div>
+
+<h3>为什么不同任务走不同路线？</h3>
+
+<table>
+  <thead><tr><th>任务</th><th>路线</th><th>理由</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>变化检测</td>
+      <td><span class="badge badge-purple">蒸馏</span></td>
+      <td>像素级分割任务，需要专用CNN架构；MLLM做分割效率极低</td>
+    </tr>
+    <tr>
+      <td>目标计数</td>
+      <td><span class="badge badge-purple">蒸馏</span></td>
+      <td>密集小目标检测，YOLO-Nano的NMS后处理不可替代</td>
+    </tr>
+    <tr>
+      <td>变化描述</td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>需要生成自然语言，这正是MLLM的核心能力</td>
+    </tr>
+    <tr>
+      <td>图像描述</td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>同上，视觉理解→文本生成是MLLM最擅长的</td>
+    </tr>
+    <tr>
+      <td>视觉问答</td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>多模态推理+自然语言输出，MLLM原生优势</td>
+    </tr>
+    <tr>
+      <td>视觉定位</td>
+      <td><span class="badge badge-orange">直接训练</span></td>
+      <td>跨模态融合+边界框回归，轻量头直接训练即可；不涉及蒸馏或LoRA</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<h2>六、系统运行时：调度中心视角</h2>
+
+<p>调度中心完全感知不到"蒸馏"的存在。它看到的只是：</p>
+
+<pre><span class="cm"># orchestrator/src/agent.py — 调度中心调用模块</span>
+
+<span class="kw">class</span> <span class="fn">StarVisionAgent</span>:
+    <span class="kw">def</span> <span class="fn">_execute_plan</span>(self, plan):
+        <span class="kw">for</span> task <span class="kw">in</span> plan:
+            <span class="cm"># 调度中心不关心模块内部是蒸馏、LoRA还是直接训练</span>
+            <span class="cm"># 它只调用统一的 __call__ 接口</span>
+            result = self.registry.call(
+                task.tool_name,   <span class="cm"># 如 "change_detection"</span>
+                task.inputs       <span class="cm"># 如 {"image_t1":..., "image_t2":...}</span>
+            )
+            <span class="cm"># result = {"status":"success", "change_mask_data":..., "estimated_miou":0.80}</span>
+            <span class="cm"># 0.80 的高精度来自蒸馏，但调度中心不需要知道这一点</span></pre>
+
+<div class="card">
+  <h3 style="margin-top:0">模块对调度中心暴露的能力描述</h3>
+  <pre>{
+  <span class="str">"tool_name"</span>: <span class="str">"change_detection"</span>,
+  <span class="str">"version"</span>: <span class="str">"0.1.0"</span>,
+  <span class="str">"description"</span>: <span class="str">"Detect pixel-level changes..."</span>,
+  <span class="str">"input_schema"</span>: {...},
+  <span class="str">"output_schema"</span>: {...},
+  <span class="str">"supported_datasets"</span>: [<span class="str">"LEVIR-MCI"</span>]
+  <span class="cm">// 没有任何字段提及"蒸馏"或"教师模型"</span>
+}</pre>
+</div>
+
+<!-- ============================================================ -->
+<h2>七、教师模型从哪里来？</h2>
+
+<p>教师模型需要在训练阶段获取，训练完成后删除。来源分两类：</p>
+
+<h3>7.1 论文开源模型（直接下载权重）</h3>
+
+<table>
+  <thead><tr><th>教师模型</th><th>用途</th><th>参数量</th><th>性能</th><th>来源</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>MCINet</strong></td>
+      <td>变化检测蒸馏</td>
+      <td>~50M</td>
+      <td>MIoU 86.43%</td>
+      <td>LEVIR-CC 论文官方仓库</td>
+    </tr>
+    <tr>
+      <td><strong>ChangeFormer</strong></td>
+      <td>变化检测蒸馏（备选）</td>
+      <td>~85M</td>
+      <td>F1 90.5%</td>
+      <td>GitHub 开源</td>
+    </tr>
+    <tr>
+      <td><strong>YOLOv8-L</strong></td>
+      <td>目标计数蒸馏</td>
+      <td>~44M</td>
+      <td>mAP50 52.3%</td>
+      <td>Ultralytics 官方</td>
+    </tr>
+    <tr>
+      <td><strong>DINOv2</strong></td>
+      <td>视觉定位（特征增强）</td>
+      <td>~300M</td>
+      <td>—</td>
+      <td>Meta 开源</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>7.2 自行训练教师模型（如无可用的开源模型）</h3>
+
+<div class="card">
+  <p>如果特定任务的教师模型没有现成权重，则：</p>
+  <ol>
+    <li>用较大模型（如 Swin-B, ViT-L）在目标数据集上<strong>先训练高精度版本</strong></li>
+    <li>将该高精度版本作为教师</li>
+    <li>蒸馏到 TinyCD / YOLO-Nano 等轻量学生</li>
+    <li>教师权重在蒸馏完成后<strong>删除</strong></li>
+  </ol>
+  <p style="color:var(--dim)">这个过程额外增加约 8-16 GPU-hours，但不影响最终系统的尺寸。</p>
+</div>
+
+<!-- ============================================================ -->
+<h2>八、全模块蒸馏策略汇总</h2>
+
+<table>
+  <thead>
+    <tr><th>模块</th><th>策略</th><th>教师模型</th><th>教师参数量</th><th>教师处理</th><th>学生/Adapter</th><th>进入系统</th><th>磁盘</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>变化检测</strong></td>
+      <td><span class="badge badge-purple">蒸馏</span></td>
+      <td>MCINet</td>
+      <td>~50M</td>
+      <td style="color:var(--red)">训练后删除</td>
+      <td>TinyCD</td>
+      <td style="color:var(--green)">5M, ~10MB</td>
+      <td class="check">✅</td>
+    </tr>
+    <tr>
+      <td><strong>目标计数</strong></td>
+      <td><span class="badge badge-purple">蒸馏</span></td>
+      <td>YOLOv8-L</td>
+      <td>~44M</td>
+      <td style="color:var(--red)">训练后删除</td>
+      <td>YOLO-Nano</td>
+      <td style="color:var(--green)">5M, ~10MB</td>
+      <td class="check">✅</td>
+    </tr>
+    <tr>
+      <td><strong>变化描述</strong></td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>—</td>
+      <td>—</td>
+      <td style="color:var(--dim)">无需教师</td>
+      <td>LoRA Adapter</td>
+      <td style="color:var(--green)">20M, ~40MB</td>
+      <td class="check">✅</td>
+    </tr>
+    <tr>
+      <td><strong>图像描述</strong></td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>—</td>
+      <td>—</td>
+      <td style="color:var(--dim)">无需教师</td>
+      <td>LoRA Adapter</td>
+      <td style="color:var(--green)">20M, ~40MB</td>
+      <td class="check">✅</td>
+    </tr>
+    <tr>
+      <td><strong>视觉问答</strong></td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>—</td>
+      <td>—</td>
+      <td style="color:var(--dim)">无需教师</td>
+      <td>LoRA Adapter</td>
+      <td style="color:var(--green)">20M, ~40MB</td>
+      <td class="check">✅</td>
+    </tr>
+    <tr>
+      <td><strong>视觉定位</strong></td>
+      <td><span class="badge badge-orange">直接训练</span></td>
+      <td>—</td>
+      <td>—</td>
+      <td style="color:var(--dim)">无需教师</td>
+      <td>Grounding Head</td>
+      <td style="color:var(--green)">20M, ~40MB</td>
+      <td class="check">✅</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ============================================================ -->
+<hr class="section-divider">
+
+<h2>九、一句话总结</h2>
+
+<div class="summary-grid">
+  <div class="summary-card">
+    <div class="label">教师模型</div>
+    <div class="value" style="color:var(--red)">❌ 删除</div>
+    <div class="label">训练完成后不保留</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">学生权重</div>
+    <div class="value" style="color:var(--green)">✅ 进入系统</div>
+    <div class="label">作为模块权重文件</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">系统总尺寸</div>
+    <div class="value">~1.68 GB</div>
+    <div class="label">含全部模块权重</div>
+  </div>
+  <div class="summary-card">
+    <div class="label">对调度中心</div>
+    <div class="value" style="font-size:1.2rem; color:var(--accent)">完全透明</div>
+    <div class="label">蒸馏零感知</div>
+  </div>
+</div>
+
+<div class="highlight-box" style="margin-top:2rem; text-align:center; font-size:1.1rem;">
+  <strong>蒸馏发生在训练阶段。最终进入系统的是蒸馏后的学生权重——<br>
+  它和普通权重文件对系统来说没有区别，只是精度更高。</strong><br>
+  <span style="color:var(--dim)">教师模型在蒸馏完成后删除，不占磁盘，不占显存，不出现在最终系统中。</span>
+</div>
+
+<!-- ============================================================ -->
+<hr class="section-divider">
+
+<h2>附录：蒸馏损失函数</h2>
+
+<div class="card">
+  <h3 style="margin-top:0">变化检测蒸馏（MCINet → TinyCD）</h3>
+  <pre><span class="kw">def</span> <span class="fn">distillation_loss</span>(student_logits, teacher_logits, ground_truth,
+                         alpha=0.3, T=4.0, beta=0.1):
+
+    <span class="cm"># 硬标签损失：学生 vs 真值</span>
+    L_hard = CrossEntropy(student_logits, ground_truth)
+
+    <span class="cm"># 软标签损失：学生 vs 教师（KL散度）</span>
+    L_soft = KL_div(
+        log_softmax(student_logits / T),
+        softmax(teacher_logits / T)
+    ) * (T ** 2)  <span class="cm"># 温度缩放补偿</span>
+
+    <span class="cm"># 特征对齐损失（可选）</span>
+    L_feat = MSE(student_features, teacher_features)
+
+    <span class="kw">return</span> alpha * L_hard + (1-alpha) * L_soft + beta * L_feat</pre>
+  <table style="margin-top:1rem">
+    <tr><td><strong>α = 0.3</strong></td><td>硬标签（真值）权重 — 保证学生方向不偏</td></tr>
+    <tr><td><strong>T = 4.0</strong></td><td>温度参数 — 软化教师输出，传递类间关系</td></tr>
+    <tr><td><strong>β = 0.1</strong></td><td>特征损失权重 — 对齐中间表示</td></tr>
+  </table>
+</div>
+
+<hr class="section-divider">
+
+<p style="color:var(--dim); text-align:center; margin-top:3rem;">
+  星瀚智算 &nbsp;|&nbsp; 面向太空计算的多模态遥感智能解译系统 &nbsp;|&nbsp; 2026年6月
+</p>
+
+</div>
+</body>
+</html>

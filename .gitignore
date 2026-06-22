@@ -1,0 +1,63 @@
+# 星瀚智算 — StarVision
+# 面向太空计算的多模态遥感智能解译系统
+# 赛题: XH-202603
+
+# ──── Python ────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+
+# ──── 虚拟环境 ────
+venv/
+env/
+.venv/
+
+# ──── 模型权重（Git LFS 管理）────
+*.pth
+*.pt
+*.bin
+*.safetensors
+*.ckpt
+*.h5
+*.hdf5
+*.onnx
+
+# ──── 数据集 ────
+datasets/
+data/
+
+# ──── 训练输出 ────
+outputs/
+runs/
+wandb/
+checkpoints/
+*.log
+
+# ──── 环境变量 ────
+.env
+.env.local
+
+# ──── IDE ────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ──── 操作系统 ────
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ──── 临时文件 ────
+*.tmp
+*.temp
+tmp/
+temp/
+
+# ──── 下载脚本 ────
+download_model.py
+
+# ──── Jupyter ────
+.ipynb_checkpoints/

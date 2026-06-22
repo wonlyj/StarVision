@@ -1,0 +1,88 @@
+# 变化描述模块 — JSON Schema
+
+> **模块名**: `change_captioning`  
+> **负责人**: 队员B  
+> **训练数据集**: LEVIR-MCI  
+> **评测指标**: BLEU-4, METEOR, ROUGE_L, CIDEr-D  
+
+---
+
+## 功能描述
+
+输入双时相遥感图像，输出描述变化内容的自然语言文本（中文或英文）。复用 MLLM 调度中心的文本生成能力，通过指令微调获得变化描述能力。
+
+---
+
+## 输入 Schema
+
+```json
+{
+  "type": "object",
+  "required": ["image_t1", "image_t2"],
+  "properties": {
+    "image_t1": {"type": "string", "description": "时相1图像路径"},
+    "image_t2": {"type": "string", "description": "时相2图像路径"},
+    "language": {
+      "type": "string",
+      "enum": ["zh", "en"],
+      "default": "zh"
+    },
+    "detailed": {
+      "type": "boolean",
+      "default": true,
+      "description": "是否生成详细描述"
+    }
+  }
+}
+```
+
+---
+
+## 输出 Schema
+
+```json
+{
+  "type": "object",
+  "required": ["status", "caption"],
+  "properties": {
+    "status": {"type": "string", "enum": ["success", "error"]},
+    "module": {"type": "string"},
+    "module_version": {"type": "string"},
+    "inference_time_ms": {"type": "number"},
+    "caption": {
+      "type": "string",
+      "description": "变化描述文本",
+      "minLength": 1
+    },
+    "language": {"type": "string", "enum": ["zh", "en"]},
+    "word_count": {"type": "integer"},
+    "error": {"type": "string"},
+    "error_type": {"type": "string"}
+  }
+}
+```
+
+---
+
+## Schema 使用说明
+
+### 必填输入字段
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `image_t1` | string | 时相1图像路径（早期） |
+| `image_t2` | string | 时相2图像路径（晚期） |
+
+### 核心输出字段
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `caption` | string | 变化描述文本（1-3句） |
+| `language` | string | 输出语言 |
+| `word_count` | integer | 描述词数 |
+
+---
+
+> **相关文档**:
+> - [接口规范](../interface-spec.md)
+> - [变化描述模块详细设计](../modules/change-captioning.md)

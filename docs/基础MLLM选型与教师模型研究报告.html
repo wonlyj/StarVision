@@ -1,0 +1,612 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>基础MLLM选型与教师模型研究报告 — 星瀚智算</title>
+<style>
+  :root {
+    --bg: #0d1117; --surface: #161b22; --border: #30363d;
+    --text: #c9d1d9; --dim: #8b949e; --accent: #58a6ff;
+    --green: #3fb950; --orange: #d2991d; --red: #f85149;
+    --purple: #a371f7; --cyan: #39c5cf; --pink: #f778ba;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans SC', sans-serif;
+    background: var(--bg); color: var(--text); line-height: 1.7; padding: 2rem;
+  }
+  .container { max-width: 1100px; margin: 0 auto; }
+  h1 {
+    font-size: 2rem; color: #fff; border-bottom: 2px solid var(--border);
+    padding-bottom: 1rem; margin-bottom: 0.5rem;
+  }
+  .subtitle { color: var(--dim); margin-bottom: 2rem; font-size: 0.95rem; }
+  h2 {
+    font-size: 1.4rem; color: var(--accent); margin: 2.8rem 0 1rem;
+    padding-left: 0.5rem; border-left: 3px solid var(--accent);
+  }
+  h3 { font-size: 1.15rem; color: #e6edf3; margin: 1.5rem 0 0.8rem; }
+
+  .card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.5rem; margin: 1rem 0;
+  }
+  .card-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+  .card-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin: 1rem 0; }
+  @media (max-width: 800px) { .card-grid, .card-grid-3 { grid-template-columns: 1fr; } }
+
+  table { width: 100%; border-collapse: collapse; margin: 1rem 0; font-size: 0.9rem; }
+  th, td { padding: 0.65rem 0.9rem; text-align: left; border: 1px solid var(--border); }
+  th { background: #21262d; color: #e6edf3; font-weight: 600; white-space: nowrap; }
+  tr:nth-child(even) td { background: #0d1117; }
+  tr.best td { background: #1b3a1b30; }
+
+  .badge {
+    display: inline-block; padding: 0.15em 0.6em; border-radius: 12px;
+    font-size: 0.78rem; font-weight: 600;
+  }
+  .badge-green { background: #1b3a1b; color: var(--green); }
+  .badge-purple { background: #2a1b3a; color: var(--purple); }
+  .badge-cyan { background: #1a2f33; color: var(--cyan); }
+  .badge-orange { background: #3a2f1b; color: var(--orange); }
+  .badge-red { background: #3a1b1b; color: var(--red); }
+  .badge-pink { background: #3a1b2f; color: var(--pink); }
+
+  .highlight-box {
+    background: #1a2b3a; border: 1px solid var(--accent);
+    border-radius: 8px; padding: 1.2rem 1.5rem; margin: 1.2rem 0;
+  }
+  .highlight-box strong { color: var(--accent); }
+
+  .star { color: var(--orange); }
+  .check { color: var(--green); }
+  .warn { color: var(--orange); }
+  .cross { color: var(--red); }
+
+  .rec-card {
+    border: 1px solid var(--green); border-radius: 8px;
+    background: #1b3a1b20; padding: 1.2rem 1.5rem; margin: 1rem 0;
+    position: relative;
+  }
+  .rec-card::before {
+    content: '★ 推荐'; position: absolute; top: -10px; left: 16px;
+    background: var(--green); color: #000; padding: 0.1em 0.8em;
+    border-radius: 8px; font-size: 0.78rem; font-weight: 700;
+  }
+
+  .flow-row {
+    display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+    margin: 0.5rem 0; font-size: 0.88rem;
+  }
+  .flow-box {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 6px; padding: 0.4rem 0.8rem; text-align: center;
+  }
+  .flow-arrow { color: var(--dim); font-weight: bold; }
+
+  .num-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--accent); color: #000; font-weight: 700;
+    font-size: 0.8rem; margin-right: 0.4rem;
+  }
+
+  .verdict-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; margin: 1rem 0; }
+  .verdict-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 1.2rem;
+  }
+  .verdict-card .name { font-size: 1.1rem; font-weight: 600; color: #e6edf3; }
+  .verdict-card .verdict { margin-top: 0.5rem; font-size: 0.92rem; }
+
+  .section-divider { border: none; border-top: 1px solid var(--border); margin: 2.5rem 0; }
+
+  .toc { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 1.2rem 1.5rem; margin: 1.5rem 0; }
+  .toc a { color: var(--accent); text-decoration: none; }
+  .toc a:hover { text-decoration: underline; }
+  .toc ul { list-style: none; padding-left: 0; }
+  .toc li { margin: 0.3rem 0; }
+
+  pre {
+    background: #0d1117; border: 1px solid var(--border);
+    border-radius: 6px; padding: 1rem; overflow-x: auto;
+    font-family: 'SF Mono', 'Consolas', monospace; font-size: 0.83rem;
+    line-height: 1.5; color: var(--text); margin: 0.8rem 0;
+  }
+  pre .kw { color: var(--red); }
+  pre .fn { color: var(--purple); }
+  pre .str { color: var(--green); }
+  pre .cm { color: var(--dim); font-style: italic; }
+  pre .num { color: var(--orange); }
+
+  .metric-row { display: flex; gap: 0.5rem; align-items: baseline; flex-wrap: wrap; }
+  .metric-val { font-size: 1.3rem; font-weight: 700; color: var(--green); }
+  .metric-label { font-size: 0.82rem; color: var(--dim); }
+</style>
+</head>
+<body>
+<div class="container">
+
+<h1>🔬 基础 MLLM 选型与教师模型研究报告</h1>
+<p class="subtitle">
+  面向星瀚智算系统的轻量基座模型调研 + 知识蒸馏教师模型评估 &nbsp;|&nbsp; 2026年6月
+</p>
+
+<!-- ============================================================ -->
+<div class="toc">
+  <strong>📑 目录</strong>
+  <ul>
+    <li><a href="#s1">一、基础 MLLM 替代选择（≤2B）</a></li>
+    <li><a href="#s2">二、用户提供的三个来源分析</a> — SkySense · HyperFree · GeoPix</li>
+    <li><a href="#s3">三、额外发现的教师模型（2025-2026）</a></li>
+    <li><a href="#s4">四、基础 MLLM 最终推荐</a></li>
+    <li><a href="#s5">五、教师-学生蒸馏路径推荐</a></li>
+    <li><a href="#s6">六、总结与下一步</a></li>
+  </ul>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s1">一、基础 MLLM 替代选择（≤2B 参数）</h2>
+
+<p>当前基准为 <strong>Qwen2-VL-2B</strong>（2.1B 参数，INT4 后约 1.5GB）。以下为 2024-2026 年间发布的 ≤2.8B 且值得考虑的替代方案：</p>
+
+<h3>1.1 综合对比表</h3>
+
+<table>
+  <thead>
+    <tr><th>模型</th><th>参数量</th><th>机构</th><th>发布时间</th><th>MMBench</th><th>核心优势</th><th>RS 适配性</th><th>INT4 估重</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Qwen2-VL-2B</strong></td>
+      <td>2.1B</td>
+      <td>阿里</td>
+      <td>2024.08</td>
+      <td>~69</td>
+      <td>当前基准，社区最成熟</td>
+      <td>⭐⭐⭐</td>
+      <td>~1.50 GB</td>
+    </tr>
+    <tr>
+      <td><strong>Qwen3-VL-2B</strong></td>
+      <td>2.8B</td>
+      <td>阿里</td>
+      <td>2025.04</td>
+      <td>~73</td>
+      <td>OCR/DocVQA 最强 (92.3)</td>
+      <td>⚠️ 超 2B 约束</td>
+      <td>~1.90 GB</td>
+    </tr>
+    <tr>
+      <td><strong>InternVL3.5-2B</strong></td>
+      <td>2.2B</td>
+      <td>上海 AI Lab</td>
+      <td>2025.06</td>
+      <td>~71</td>
+      <td>综合最均衡</td>
+      <td>⭐⭐⭐⭐</td>
+      <td>~1.55 GB</td>
+    </tr>
+    <tr>
+      <td><strong>InternVL2-2B</strong></td>
+      <td>2.2B</td>
+      <td>上海 AI Lab</td>
+      <td>2024.07</td>
+      <td>~70</td>
+      <td>成熟稳定，多 RS 微调版</td>
+      <td>⭐⭐⭐⭐</td>
+      <td>~1.55 GB</td>
+    </tr>
+    <tr>
+      <td><strong>SmolVLM2-2.2B</strong></td>
+      <td>2.2B</td>
+      <td>HuggingFace</td>
+      <td>2025.05</td>
+      <td>—</td>
+      <td>显存效率最高 (video 5.2GB)</td>
+      <td>⭐⭐</td>
+      <td>~1.50 GB</td>
+    </tr>
+    <tr class="best">
+      <td><strong>Florence-2-large</strong></td>
+      <td>0.77B</td>
+      <td>微软</td>
+      <td>2024.06</td>
+      <td>—</td>
+      <td>极轻量，0.23B/0.77B 双版本</td>
+      <td>⭐⭐⭐</td>
+      <td>~0.55 GB</td>
+    </tr>
+    <tr class="best">
+      <td><strong>TinyRS-R1</strong></td>
+      <td>~2B</td>
+      <td>学术界</td>
+      <td>2025</td>
+      <td>—</td>
+      <td>专为 RS 设计，⅓ 显存匹敌 7B</td>
+      <td>⭐⭐⭐⭐⭐</td>
+      <td>~1.50 GB</td>
+    </tr>
+    <tr>
+      <td><strong>Jina-VLM</strong></td>
+      <td>2.4B</td>
+      <td>Jina AI</td>
+      <td>2025</td>
+      <td>~74</td>
+      <td>多语言 VQA 最优</td>
+      <td>⚠️ 超 2B 约束</td>
+      <td>~1.70 GB</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1.2 重点模型详解</h3>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0">TinyRS-R1 <span class="badge badge-green">RS 专用</span></h3>
+    <p style="color:var(--dim)">IEEE GRSL 2025 · 中东技术大学</p>
+    <ul>
+      <li>基于 Qwen2-VL-2B 架构，专为遥感微调</li>
+      <li>声称 <strong>⅓ 显存即可匹敌 7B MLLM</strong> 在 RS 任务上的表现</li>
+      <li>引入 Chain-of-Thought 推理 + GRPO 强化学习</li>
+      <li>✅ 与本赛事需求最匹配，验证了 2B 在 RS 场景的可行性</li>
+      <li>⚠️ 具体权重是否公开待确认（论文代码仓库可能提供）</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">Florence-2-large <span class="badge badge-cyan">极轻量</span></h3>
+    <p style="color:var(--dim)">CVPR 2024 · 微软研究院 · MIT 协议</p>
+    <ul>
+      <li>仅 <strong>0.77B</strong> 参数，训练于 54 亿标注</li>
+      <li>DaViT 视觉编码器 + BERT 文本编码器</li>
+      <li>零样本超越 Kosmos-2 (1.6B) 在 COCO Caption 和 Detection 上</li>
+      <li>支持 captioning、检测、分割、OCR、VQA、grounding</li>
+      <li>✅ 如果 0.77B 够用，可释放 1GB+ 给独立模块</li>
+      <li>⚠️ 纯文本生成能力弱于 2B 级模型</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0">InternVL3.5-2B <span class="badge badge-purple">综合最强</span></h3>
+    <p style="color:var(--dim)">2025.06 · 上海人工智能实验室</p>
+    <ul>
+      <li>2.2B 参数，综合 benchmark 领先同尺寸</li>
+      <li>原生支持动态分辨率（RS 大图场景关键能力）</li>
+      <li>InternVL 系列在 RS 社区已有多个微调验证</li>
+      <li>✅ 作为 Qwen2-VL-2B 的直接替代，成熟度最高</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">SmolVLM2-2.2B <span class="badge badge-orange">边缘部署</span></h3>
+    <p style="color:var(--dim)">2025.05 · HuggingFace</p>
+    <ul>
+      <li>2.2B 参数，提供 500M/256M 更小版本</li>
+      <li>视频理解仅需 5.2GB 显存</li>
+      <li>MMMU: 42.0 · MMStar: 46.0 · AI2D: 70.0</li>
+      <li>✅ 如果需要极致显存优化，SmolVLM2-256M (256M!) 可作极端备选</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s2">二、用户提供的三个来源分析</h2>
+
+<h3>2.1 SkySense — Notion 链接分析</h3>
+
+<div class="card">
+  <table>
+    <tr><td style="width:120px"><strong>来源</strong></td><td>CVPR 2024 · 武汉大学 · <a href="https://github.com/Jack-bo1220/SkySense" style="color:var(--accent)">GitHub: Jack-bo1220/SkySense</a></td></tr>
+    <tr><td><strong>架构</strong></td><td>SwinV2-Huge (~600M backbone) + ViT-L (Sentinel-2/Sentinel-1 encoder)</td></tr>
+    <tr><td><strong>总参数量</strong></td><td><strong>1B+</strong>（多模态融合编码器 + 各 backbone 合计）</td></tr>
+    <tr><td><strong>预训练数据</strong></td><td>2150 万对多模态时序序列（光学 + SAR）</td></tr>
+    <tr><td><strong>任务覆盖</strong></td><td>场景分类 · 目标检测 · 语义分割 · <strong>变化检测</strong> · 土地覆盖 · 灾害评估</td></tr>
+    <tr><td><strong>权重</strong></td><td><span class="check">✅</span> HR backbone · Sentinel-2 backbone · Sentinel-1 backbone — 三个独立下载</td></tr>
+    <tr><td><strong>后续版本</strong></td><td><strong>SkySense++</strong> (Nature MI 2025) — 语义增强版，性能更强</td></tr>
+  </table>
+</div>
+
+<div class="highlight-box">
+  <strong>蒸馏评估：⭐⭐⭐⭐⭐ 最适合作为变化检测教师</strong><br>
+  SkySense 在变化检测任务上的表现超越 18 个竞品。其 HR backbone (SwinV2-Huge，~600M) 可抽取后作为教师特征提取器，对 TinyCD (5M) 进行知识蒸馏。但 teacher (~600M) 到 student (5M) 的跨越较大，需要仔细设计蒸馏策略。<br><br>
+  <strong>建议用法：</strong>下载 SkySense HR backbone → 在 LEVIR-MCI 上微调变化检测头 → 作为 MCINet 之上的第二教师（多教师蒸馏）→ 蒸馏到 TinyCD。
+</div>
+
+<h3>2.2 HyperFree — GitHub 链接分析</h3>
+
+<div class="card">
+  <table>
+    <tr><td style="width:120px"><strong>来源</strong></td><td>CVPR 2025 · 武汉大学 RSIDEA · <a href="https://github.com/Jingtao-Li-CVer/HyperFree" style="color:var(--accent)">GitHub: Jingtao-Li-CVer/HyperFree</a></td></tr>
+    <tr><td><strong>定位</strong></td><td><strong>高光谱</strong>遥感基础模型（Hyperspectral Foundation Model）</td></tr>
+    <tr><td><strong>特色</strong></td><td>Channel-adaptive + <strong>Tuning-free</strong> — 无需微调即可适配不同波段数</td></tr>
+    <tr><td><strong>架构</strong></td><td>基于 ViT 的通道自适应编码器（具体参数规模待确认，估计 ~300M）</td></tr>
+    <tr><td><strong>权重</strong></td><td><span class="check">✅</span> HuggingFace: <code>JingtaoLi/HyperFree</code></td></tr>
+    <tr><td><strong>适用场景</strong></td><td>高光谱图像分类 · 高光谱目标检测 · 跨传感器波段迁移</td></tr>
+  </table>
+</div>
+
+<div class="highlight-box">
+  <strong>蒸馏评估：⭐⭐ 匹配度有限</strong><br>
+  HyperFree 是一个优秀的高光谱基础模型，但其定位与我们的需求有偏差：<br>
+  ① 专注<strong>高光谱</strong>（几十到上百个波段），而我们使用的主要是 RGB/多光谱（3-4 波段）遥感图像<br>
+  ② Tuning-free 特性意味着它不适合作为需要微调的教师模型<br>
+  ③ 除非比赛数据包含高光谱影像（如 Sentinel-2 的 10+ 波段），否则不推荐采用
+</div>
+
+<h3>2.3 GeoPix — GitHub 链接分析</h3>
+
+<div class="card">
+  <table>
+    <tr><td style="width:120px"><strong>来源</strong></td><td>2025.01 · 北京邮电大学/北京大学 · <a href="https://github.com/Norman-Ou/GeoPix" style="color:var(--accent)">GitHub: Norman-Ou/GeoPix</a></td></tr>
+    <tr><td><strong>定位</strong></td><td><strong>像素级</strong>多模态遥感大语言模型（MLLM for Pixel-level RS Understanding）</td></tr>
+    <tr><td><strong>核心能力</strong></td><td>指称分割 · 图像描述 · VQA · 视觉定位 · 像素级对话</td></tr>
+    <tr><td><strong>训练数据</strong></td><td>GeoPixInstruct — 65,463 张图像，140,412 实例（文本+框+掩码）</td></tr>
+    <tr><td><strong>架构亮点</strong></td><td>Mask Predictor（由 LLM token 控制的掩码生成）+ CLM（类别可学习记忆模块）</td></tr>
+    <tr><td><strong>基础 LLM</strong></td><td>估计 7B+（具体 backbone 待确认），本身不能直接用作我们的基座</td></tr>
+    <tr><td><strong>权重</strong></td><td><span class="check">✅</span> HuggingFace: <code>Norman-ou/GeoPix-ft-sior_rsicap</code> + ModelScope</td></tr>
+  </table>
+</div>
+
+<div class="highlight-box">
+  <strong>蒸馏评估：⭐⭐⭐⭐ 覆盖我们最多的任务类型</strong><br>
+  GeoPix 是目前遥感 MLLM 中与我们系统重叠度最高的模型：<br>
+  ① 覆盖了我们 6 个模块中的 <strong>4 个</strong>（图像描述、VQA、视觉定位、间接覆盖变化描述）<br>
+  ② 其 GeoPixInstruct 数据集本身就可以用于训练我们的模块<br>
+  ③ 虽然其 backbone 太大(7B+)，不能直接使用，但其 <strong>Mask Predictor</strong> 和 <strong>CLM 模块</strong> 的设计可以借鉴<br>
+  ④ 可作为图像描述、VQA、视觉定位三个模块的<strong>软标签教师</strong>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s3">三、额外发现的教师模型（2025-2026）</h2>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0">MTKD-CD <span class="badge badge-green">变化检测专用</span></h3>
+    <p style="color:var(--dim)">IEEE TGRS 2026 · 多教师知识蒸馏</p>
+    <ul>
+      <li>获 <strong>2024"吉林一号"杯第 1 名</strong>（预赛）</li>
+      <li>多教师蒸馏框架：3 个教师 → 1 个学生</li>
+      <li>Origin-Partition 策略按变化面积比划分训练数据</li>
+      <li><span class="check">✅</span> 权重开源 <a href="https://github.com/circlelzy/mtkd-cd" style="color:var(--accent)">GitHub: circleLZY/MTKD-CD</a></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">DEO <span class="badge badge-purple">CVPR 2026</span></h3>
+    <p style="color:var(--dim)">CVPR 2026 · 双教师对比蒸馏</p>
+    <ul>
+      <li>双教师：多光谱教师 + 光学 VFM 教师</li>
+      <li>分割 <strong>+3.64pp</strong> · 变化检测 <strong>+1.2pp</strong> · 分类 <strong>+1.31pp</strong></li>
+      <li><span class="check">✅</span> 项目页 <a href="https://wolfilip.github.io/DEO/" style="color:var(--accent)">wolfilip.github.io/DEO/</a></li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">DB-SKDNet <span class="badge badge-orange">半监督自蒸馏</span></h3>
+    <p style="color:var(--dim)">IGARSS 2025 · 自知识蒸馏</p>
+    <ul>
+      <li>仅需 <strong>5% 标注</strong>即可达全监督 85.3% F1</li>
+      <li>教师-学生架构，图像模糊+通道 dropout 扰动</li>
+      <li><span class="check">✅</span> GitHub: cyl1238685387/DB-SKDNet</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">SkySense++ <span class="badge badge-pink">Nature MI 2025</span></h3>
+    <p style="color:var(--dim)">Nature Machine Intelligence 2025</p>
+    <ul>
+      <li>SkySense 语义增强版</li>
+      <li>更强的多任务性能</li>
+      <li><span class="check">✅</span> GitHub: kang-wu/SkySensePlusPlus</li>
+      <li>HuggingFace: BiliSakura/SkySensepp-fewshot</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s4">四、基础 MLLM 最终推荐</h2>
+
+<div class="verdict-grid">
+  <div class="rec-card">
+    <div class="name">🥇 首选：Qwen2-VL-2B（当前基准）</div>
+    <div class="verdict">
+      <strong>理由：</strong><br>
+      ① 2.1B 达项目自定目标（≤2B），INT4 后 ~1.5GB<br>
+      ② TinyRS-R1 已验证该架构在 RS 场景的可行性<br>
+      ③ QLoRA/LoRA 社区工具最成熟<br>
+      ④ INT4 量化后 ~1.5GB，给其他模块留 0.5GB 空间<br>
+      ⑤ 多语言（中/英）能力已验证，适合国内比赛场景<br>
+      <br>
+      <span class="warn">⚠️ 风险：</span>如果比赛评测发现 2B 精度不足，备选 InternVL3.5-2B
+    </div>
+  </div>
+
+  <div class="rec-card">
+    <div class="name">🥈 最推荐备选：InternVL3.5-2B（2025.06 最新）</div>
+    <div class="verdict">
+      <strong>仅比首选多 0.1B 参数，综合能力更强：</strong><br>
+      ① 2.2B，在目标 ≤2B / 上限 ≤2.5B 内 ✅<br>
+      ② 原生动态分辨率支持（RS 大图场景关键能力）<br>
+      ③ InternVL 系列在 RS 社区有多份微调验证<br>
+      ④ 2025 年 6 月发布，架构最新<br>
+      ⑤ MMBench ~71 vs Qwen2-VL-2B ~69<br>
+      <br>
+      <span class="check">✅ 推荐策略：</span>先用 Qwen2-VL-2B 快速训练验证可行性；若精度不足，切换 InternVL3.5-2B 成本仅 ~0.1GB
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="name">🥉 备选B：Qwen3-VL-2B</div>
+    <div class="verdict">
+      <strong>限制条件：</strong><br>
+      ① 实际 ~2.8B（vision encoder + LLM 合计），<strong>超出 2.5B 上限</strong><br>
+      ② 需进一步放宽约束才能采用<br>
+      ③ 优势：OCR/DocVQA 最强（但对 RS 用途有限）<br>
+      <br>
+      <span class="cross">❌ 当前不推荐：</span>需等待 Qwen2-VL-2B 和 InternVL3.5-2B 均不达标后再考虑
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="name">👀 观察：TinyRS-R1</div>
+    <div class="verdict">
+      <strong>最相关但需确认：</strong><br>
+      ① 专为遥感设计，声称 ⅓ 显存匹敌 7B 模型<br>
+      ② 基于 Qwen2-VL-2B + RS 微调 + GRPO<br>
+      ③ IEEE GRSL 2025<br>
+      <br>
+      <span class="warn">⚠️ 待确认：</span>权重是否公开可下载；若可用，可能直接替代 Qwen2-VL-2B
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="name">🔹 备选C：Florence-2-large (0.77B)</div>
+    <div class="verdict">
+      <strong>升级条件：</strong><br>
+      ① 独立模块需要更多参数余量（如 TinyCD 升级到 20M）<br>
+      ② 文本生成任务可通过独立模块补偿<br>
+      ③ 追求极致轻量（总系统 <1GB）<br>
+      <br>
+      <span class="warn">⚠️ 风险：</span>文本描述质量可能不足，需要额外验证
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s5">五、教师-学生蒸馏路径推荐</h2>
+
+<h3>5.1 更新后的蒸馏路径总表</h3>
+
+<table>
+  <thead>
+    <tr><th>模块</th><th>策略</th><th>推荐教师</th><th>教师来源</th><th>教师规模</th><th>学生</th><th>学生规模</th><th>预期收益</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>变化检测</strong></td>
+      <td><span class="badge badge-purple">多教师蒸馏</span></td>
+      <td>MCINet + SkySense backbone</td>
+      <td>LEVIR-CC + CVPR 2024</td>
+      <td>~50M + ~600M</td>
+      <td>TinyCD</td>
+      <td>5M</td>
+      <td class="check">MIoU +8~12pp</td>
+    </tr>
+    <tr>
+      <td><strong>目标计数</strong></td>
+      <td><span class="badge badge-purple">蒸馏</span></td>
+      <td>YOLOv8-L (RS 预训练)</td>
+      <td>Ultralytics</td>
+      <td>~44M</td>
+      <td>YOLO-Nano</td>
+      <td>5M</td>
+      <td class="check">Acc +5~8pp</td>
+    </tr>
+    <tr>
+      <td><strong>图像描述</strong></td>
+      <td><span class="badge badge-cyan">LoRA + 数据集增强</span></td>
+      <td>GeoPix (数据+软标签)</td>
+      <td>2025 · HF</td>
+      <td>间接使用</td>
+      <td>LoRA on Qwen2-VL-2B</td>
+      <td>20M</td>
+      <td class="check">CIDEr +3~5</td>
+    </tr>
+    <tr>
+      <td><strong>视觉问答</strong></td>
+      <td><span class="badge badge-cyan">LoRA + 数据集增强</span></td>
+      <td>GeoPix (数据+软标签)</td>
+      <td>2025 · HF</td>
+      <td>间接使用</td>
+      <td>LoRA on Qwen2-VL-2B</td>
+      <td>20M</td>
+      <td class="check">Acc +3~6pp</td>
+    </tr>
+    <tr>
+      <td><strong>变化描述</strong></td>
+      <td><span class="badge badge-cyan">LoRA</span></td>
+      <td>—（LEVIR-MCI 5条参考描述）</td>
+      <td>LEVIR-MCI</td>
+      <td>—</td>
+      <td>LoRA on Qwen2-VL-2B</td>
+      <td>20M</td>
+      <td>基线</td>
+    </tr>
+    <tr>
+      <td><strong>视觉定位</strong></td>
+      <td><span class="badge badge-orange">GeoPix 跨任务迁移</span></td>
+      <td>GeoPix Mask Predictor</td>
+      <td>2025 · HF</td>
+      <td>间接使用</td>
+      <td>Grounding Head</td>
+      <td>20M</td>
+      <td class="check">Acc@0.5 +5~10pp</td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>5.2 教师模型获取路径</h3>
+
+<div class="card-grid">
+  <div class="card">
+    <h3 style="margin-top:0">可直接下载权重的教师</h3>
+    <table>
+      <tr><td>SkySense backbone</td><td><a href="https://github.com/Jack-bo1220/SkySense" style="color:var(--accent); font-size:0.85rem">github.com/Jack-bo1220/SkySense</a></td></tr>
+      <tr><td>SkySense++</td><td><a href="https://huggingface.co/BiliSakura/SkySensepp-fewshot" style="color:var(--accent); font-size:0.85rem">huggingface.co/BiliSakura/SkySensepp-fewshot</a></td></tr>
+      <tr><td>MTKD-CD (JL1-CD)</td><td><a href="https://github.com/circlelzy/mtkd-cd" style="color:var(--accent); font-size:0.85rem">github.com/circleLZY/MTKD-CD</a></td></tr>
+      <tr><td>GeoPix</td><td><a href="https://huggingface.co/Norman-ou/GeoPix-ft-sior_rsicap" style="color:var(--accent); font-size:0.85rem">huggingface.co/Norman-ou/GeoPix-ft-sior_rsicap</a></td></tr>
+      <tr><td>HyperFree</td><td><a href="https://huggingface.co/JingtaoLi/HyperFree" style="color:var(--accent); font-size:0.85rem">huggingface.co/JingtaoLi/HyperFree</a></td></tr>
+      <tr><td>DEO (CVPR 2026)</td><td><a href="https://wolfilip.github.io/DEO/" style="color:var(--accent); font-size:0.85rem">wolfilip.github.io/DEO/</a></td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">需自行训练的教师</h3>
+    <table>
+      <tr><td style="width:140px">MCINet</td><td>LEVIR-CC 论文官方仓库提供代码，需在 LEVIR-MCI 上自行训练 (~8h)</td></tr>
+      <tr><td>YOLOv8-L (RS)</td><td>Ultralytics 提供预训练 backbone，需在 RS 检测数据上微调 (~4h)</td></tr>
+      <tr><td>ChangeFormer</td><td>GitHub 开源代码，可在 LEVIR-MCI 上训练替代 MCINet (~6h)</td></tr>
+    </table>
+  </div>
+</div>
+
+<!-- ============================================================ -->
+<h2 id="s6">六、总结与下一步</h2>
+
+<div class="card-grid-3">
+  <div class="card" style="text-align:center">
+    <div class="metric-label">基础 MLLM</div>
+    <div class="metric-val" style="font-size:1.2rem">Qwen2-VL-2B</div>
+    <div class="metric-label">保持当前选择，有充分验证支撑</div>
+  </div>
+  <div class="card" style="text-align:center">
+    <div class="metric-label">首选备选</div>
+    <div class="metric-val" style="font-size:1.2rem; color:var(--purple)">InternVL3.5-2B</div>
+    <div class="metric-label">精度更高时切换</div>
+  </div>
+  <div class="card" style="text-align:center">
+    <div class="metric-label">最佳教师模型</div>
+    <div class="metric-val" style="font-size:1.2rem; color:var(--orange)">SkySense + GeoPix</div>
+    <div class="metric-label">覆盖 5/6 模块</div>
+  </div>
+</div>
+
+<div class="highlight-box">
+  <strong>🗺️ 行动路线图</strong>
+  <ol style="margin-top:0.5rem">
+    <li><strong>第1步</strong> — 下载 SkySense HR backbone + GeoPix 权重，验证蒸馏可行性（2天）</li>
+    <li><strong>第2步</strong> — 训练 MCINet 教师模型（8h GPU）→ 蒸馏到 TinyCD（2h GPU）</li>
+    <li><strong>第3步</strong> — 基于 Qwen2-VL-2B + GeoPix 软标签，训练图像描述/VQA LoRA（各4h）</li>
+    <li><strong>第4步</strong> — 如果 Qwen2-VL-2B 精度不达预期，切换到 InternVL3.5-2B（需额外 1 天）</li>
+    <li><strong>第5步</strong> — 所有教师模型在蒸馏完成后删除，不进入最终系统</li>
+  </ol>
+</div>
+
+<hr class="section-divider">
+
+<p style="color:var(--dim); text-align:center; margin-top:3rem;">
+  星瀚智算 &nbsp;|&nbsp; 面向太空计算的多模态遥感智能解译系统 &nbsp;|&nbsp; 2026年6月
+</p>
+
+</div>
+</body>
+</html>

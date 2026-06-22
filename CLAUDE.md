@@ -1,0 +1,309 @@
+# CLAUDE.md — 星瀚智算 项目治理文件
+
+> **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
+> **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
+> **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
+
+---
+
+## 1. 项目核心约束（所有 Agent 必须遵守）
+
+### 1.1 最高优先级原则
+
+```
+原则0: 本文件是项目"宪法"。所有代码产出必须符合本文件规定。
+原则1: 所有模块必须继承 BaseModule 基类，不得绕过接口规范。
+原则2: 模块间不得直接相互调用。所有跨模块通信必须通过调度中心。
+原则3: 模块的输入/输出必须严格遵守其 JSON Schema，不得添加未定义的字段。
+原则4: 模型权重文件不入 Git 仓库，使用 Git LFS 或 HuggingFace Hub 管理。
+原则5: 每个模块必须有单元测试，测试文件位于 modules/<module>/tests/。
+```
+
+### 1.2 轻量化指标（分级目标）
+
+> 比赛官方未给出硬性参数上限，评分要求"任务性能与模型尺寸的最佳平衡"（尺寸维度占 40/100 分）。
+> 以下为自定分级目标——优先冲刺目标值，精度不达标时允许放宽至上限。
+
+| 约束项 | 🎯 目标 | ⚠️ 上限 | 说明 |
+|--------|---------|---------|------|
+| 调度中心 MLLM 参数量 | ≤ 2B | ≤ 2.5B | 目标 INT4 ~1.5GB；上限如 Qwen3-VL-4B 需评估 |
+| 单个独立工具模块参数量 | ≤ 20M | ≤ 30M | 仅变化检测/视觉定位/目标计数 |
+| 系统总权重文件大小 | ≤ 2GB | ≤ 2.5GB | 含 INT4 MLLM + LoRA + 独立模块 |
+| 推理峰值显存 | ≤ 6GB | ≤ 8GB | Lazy loading 后的复合任务峰值 |
+
+> **设计理念**：先用目标值训练并评测，若精度不达预期，在不超过上限的前提下升级模型/增加参数。
+> 
+> **基础 MLLM 选型**：
+> - 🥇 首选：**Qwen2-VL-2B**（2.1B, INT4 ~1.5GB）
+> - 🥈 备选：**InternVL3.5-2B**（2.2B，仅多 0.1B，综合 benchmark 更强）
+> - 👀 观察：**TinyRS-R1**（专为 RS 设计的 2B 模型，待确认权重公开）
+> - ❌ 暂不推荐：Qwen3-VL-2B（实际 ~2.8B，超上限）
+> - 升级路径：Qwen2-VL-2B → InternVL3.5-2B →（必要时）Qwen3-VL-4B
+
+---
+
+## 2. 项目目录结构
+
+```
+StarVision/
+├── CLAUDE.md                     # ← 本文件（项目治理）
+├── 约束文档.md                    # ← 索引页，指向 docs/ 下各规范文档
+├── 系统的模块化架构.md             # ← 架构设计文档（模块详细设计已拆分至 docs/modules/）
+├── README.md
+├── .gitignore
+├── .gitattributes                # Git LFS 配置
+│
+├── docs/                         # 📚 项目文档（按需加载，减少 Agent token 消耗）
+│   ├── interface-spec.md         # BaseModule 接口规范（全员必读）
+│   ├── coding-standards.md       # 编码规范 + Git 约定
+│   ├── compliance-checklist.md   # 提交前自检清单
+│   ├── schemas/                  # 各模块 JSON Schema（每人看自己的）
+│   │   ├── change-detection.md
+│   │   ├── change-captioning.md
+│   │   ├── image-captioning.md
+│   │   ├── visual-qa.md
+│   │   ├── visual-grounding.md
+│   │   └── object-counting.md
+│   └── modules/                  # 各模块详细设计（每人看自己的）
+│       ├── change-detection.md
+│       ├── change-captioning.md
+│       ├── image-captioning.md
+│       ├── visual-qa.md
+│       ├── visual-grounding.md
+│       └── object-counting.md
+│
+├── orchestrator/                 # 🧠 调度中心（队员A 负责）
+│   ├── src/
+│   │   ├── agent.py
+│   │   ├── tool_registry.py
+│   │   ├── lazy_loader.py
+│   │   └── prompts/
+│   ├── configs/
+│   └── tests/
+│
+├── modules/                      # 🧩 任务模块（队员B/C/D 负责）
+│   ├── base_module.py            # ⚠️ 模块基类，所有模块必须继承
+│   ├── __init__.py
+│   │
+│   ├── change_detection/         # 变化检测模块（队员B）
+│   ├── change_captioning/        # 变化描述模块（队员B）
+│   ├── image_captioning/         # 图像描述模块（队员C）
+│   ├── visual_qa/                # 视觉问答模块（队员C）
+│   ├── visual_grounding/         # 视觉定位模块（队员D）
+│   └── object_counting/          # 目标计数模块（队员D）
+│
+├── shared/                       # 🔗 共享组件
+│   ├── vision_encoder.py
+│   ├── data_utils.py
+│   └── metrics/                  # 评价指标实现
+│
+├── configs/
+│   └── default.yaml
+│
+├── scripts/
+│   ├── evaluate.py               # 统一评测入口
+│   └── train_module.py           # 统一训练入口
+│
+├── tests/                        # 集成测试
+│   └── test_integration.py
+│
+├── docs/                         # 文档
+└── datasets/                     # 数据集（.gitignore 排除）
+```
+
+---
+
+## 3. 模块接口规范（强制）
+
+### 3.1 BaseModule 基类
+
+文件位置：`modules/base_module.py`
+
+每个模块必须是一个继承 `BaseModule` 的类，实现以下方法：
+
+```python
+class BaseModule(ABC):
+    # ── 必须定义的类属性 ──
+    module_name: str           # 唯一标识符，如 "change_detection"
+    description: str           # 一句话功能描述
+    version: str               # 语义化版本 "0.1.0"
+    input_schema: Dict         # 输入 JSON Schema
+    output_schema: Dict        # 输出 JSON Schema
+    supported_datasets: List   # 训练该模块的数据集列表
+    weight_files: Dict         # 权重文件映射
+
+    # ── 必须实现的抽象方法 ──
+    def _load_model(self): ...         # 加载模型权重
+    def preprocess(self, inputs): ...  # 输入预处理
+    def infer(self, processed): ...    # 核心推理
+    def postprocess(self, raw, inputs): ... # 输出后处理
+
+    # ── 统一调用入口（不应覆写）──
+    def __call__(self, inputs) -> Dict:  # 统一调用 + 计时 + 异常处理
+```
+
+### 3.2 模块统一输出格式
+
+所有模块的 `__call__` 返回的 Dict 必须包含以下字段：
+
+```python
+{
+    "status": "success" | "error",   # 必填
+    "module": str,                    # 必填，模块名
+    "module_version": str,            # 必填
+    "inference_time_ms": float,       # 必填
+    # ... 模块特有字段 ...
+}
+```
+
+异常时：
+```python
+{
+    "status": "error",
+    "module": str,
+    "module_version": str,
+    "error": str,                     # 错误描述
+    "error_type": str,                # 异常类名
+    "inference_time_ms": float,
+}
+```
+
+---
+
+## 4. Agent 使用规则
+
+### 4.1 各队员的 Agent 工作边界
+
+```
+队员A 的 Agent（调度中心 + 系统集成）:
+  ✅ 可以修改: orchestrator/**, shared/**, configs/**, tests/test_integration.py
+  ❌ 不得修改: modules/change_detection/**, modules/image_captioning/**, ...
+  📖 只读参考: modules/base_module.py（基类定义）
+
+队员B 的 Agent（变化检测 + 变化描述）:
+  ✅ 可以修改: modules/change_detection/**, modules/change_captioning/**
+  ❌ 不得修改: orchestrator/**, modules/image_captioning/**, ...
+  📖 只读参考: modules/base_module.py
+
+队员C 的 Agent（图像描述 + VQA）:
+  ✅ 可以修改: modules/image_captioning/**, modules/visual_qa/**
+  ❌ 不得修改: orchestrator/**, modules/change_detection/**, ...
+  📖 只读参考: modules/base_module.py
+
+队员D 的 Agent（视觉定位 + 目标计数）:
+  ✅ 可以修改: modules/visual_grounding/**, modules/object_counting/**
+  ❌ 不得修改: orchestrator/**, modules/change_detection/**, ...
+  📖 只读参考: modules/base_module.py
+```
+
+### 4.2 Agent 指令模板
+
+每个队员启动 Agent 时，应该在 prompt 中包含以下信息：
+
+```
+【项目背景】
+星瀚智算系统，MLLM调度+独立任务模块的多模态遥感解译系统。
+请先阅读 CLAUDE.md 和 约束文档.md。
+
+【我的职责】
+我负责 modules/<module_name>/ 模块。
+我的模块要实现 <功能描述>，训练数据来自 <数据集名称>。
+
+【关键约束】
+1. 必须继承 modules/base_module.py 中的 BaseModule
+2. 输入/输出必须严格遵守 约束文档.md 中定义的 JSON Schema
+3. 不修改 orchestrator/ 和其他 modules/ 目录下的文件
+4. 模型权重文件放 modules/<module>/weights/（Git LFS管理）
+5. 单元测试放 modules/<module>/tests/
+
+【当前任务】
+<具体任务描述>
+```
+
+---
+
+## 5. 数据集使用规则
+
+| 数据集 | 用于训练 | 用于评测 | 优先级 |
+|--------|---------|---------|--------|
+| VRSBench | 图像描述、VQA、视觉定位 | 同左 + CHAIR | ⭐⭐⭐ 最高 |
+| LEVIR-MCI | 变化检测、变化描述 | 同左（MIoU, BLEU, CIDEr）| ⭐⭐⭐ 最高 |
+| MME-RealWorld RS | VQA、目标计数 | 同左（多选Accuracy）| ⭐⭐ 中等 |
+| XLRS-Bench | ⚠️ 不建议用于训练 | 16维能力压力测试 | ⭐ 仅评测 |
+
+---
+
+## 6. Git 工作流
+
+```
+main 分支（稳定版本，始终可运行）
+  ├── feat/change-detection    ← 队员B
+  ├── feat/image-captioning    ← 队员C
+  ├── feat/visual-grounding    ← 队员D
+  └── feat/<module-name>       ← 通用格式
+
+规则:
+  - 不要在 main 上直接提交
+  - feature 分支命名：feat/<模块名>
+  - 提交信息格式：<type>(<scope>): <description>
+    例: feat(change_detection): implement TinyCD model
+    例: fix(base_module): correct output schema validation
+  - 合并前需至少 1 人 Code Review
+```
+
+---
+
+## 7. 关键参考文件
+
+| 文件 | 内容 | 谁需要读 |
+|------|------|---------|
+| `CLAUDE.md` | 本文件（项目治理入口） | 全员 |
+| `约束文档.md` | 文档索引 + 约束总则 | 全员（从此出发按需跳转） |
+| `系统的模块化架构.md` | 系统架构、数据流、设计原理 | 全员 |
+| `docs/interface-spec.md` | BaseModule 完整源码 + 验证脚本 | 全员（队员B/C/D必须继承） |
+| `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
+| `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
+| `docs/training-guide.md` | 8-bit QLoRA 训练完整指南（环境/代码/调试） | 队员B/C/D（训练时必读） |
+| `docs/schemas/<module>.md` | 各模块 JSON Schema（6个独立文件） | 按模块分工查阅 |
+| `docs/modules/<module>.md` | 各模块详细设计（6个独立文件） | 按模块分工查阅 |
+| `modules/base_module.py` | BaseModule 基类源码 | 全员（队员B/C/D需要继承） |
+| `技术方案可行性分析与建议.html` | 赛题分析、技术选型理由 | 队员A参考 |
+| `数据集评价指标分析报告.html` | 四个数据集的评价指标详解 | 全员参考 |
+
+---
+
+## 8. 快速启动（新队员入职）
+
+```bash
+# 1. 克隆仓库
+git clone <repo-url>
+cd StarVision
+
+# 1.1 配置 Git（避免中文文件名在终端显示为乱码）
+git config core.quotepath false
+
+# 2. 安装依赖
+pip install -r requirements.txt
+
+# 3. 验证系统
+python -c "from modules.base_module import BaseModule; print('OK')"
+
+# 4. 阅读文档（按角色）
+#    全员: CLAUDE.md → 约束文档.md（索引）→ docs/interface-spec.md
+#    队员B: docs/schemas/change-detection.md, docs/schemas/change-captioning.md
+#           docs/modules/change-detection.md, docs/modules/change-captioning.md
+#    队员C: docs/schemas/image-captioning.md, docs/schemas/visual-qa.md
+#           docs/modules/image-captioning.md, docs/modules/visual-qa.md
+#    队员D: docs/schemas/visual-grounding.md, docs/schemas/object-counting.md
+#           docs/modules/visual-grounding.md, docs/modules/object-counting.md
+
+# 5. 阅读训练指南
+#    训练前必读: docs/training-guide.md（8-bit QLoRA 训练完整指南）
+
+# 6. 运行测试
+python -m pytest tests/ -v
+
+# 7. 开始开发
+# 确定自己负责的模块 → 阅读 docs/schemas/ 中对应 Schema
+#   → 阅读 docs/training-guide.md → 复制 模块开发模板 开始
+```
