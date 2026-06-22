@@ -27,6 +27,7 @@
 │   🚫 禁止 force push 到任何分支                              │
 │   🚫 禁止删除远程分支                                       │
 │   🚫 禁止修改其他队员负责的 modules/ 目录                     │
+│   🚫 禁止上传训练中间权重文件                                  │
 │   ✅ 只能 push 到自己的 feature 分支                          │
 │   ✅ 合并到 main 必须通过 Pull Request + 至少1人 Review       │
 │                                                            │
@@ -95,6 +96,49 @@ git push origin feat/change-detection
 # 模块开发完成 —— 在 GitHub 上创建 Pull Request
 # 至少1位队员 Review 通过后 → Merge 到 main
 ```
+
+### 2.5 权重文件管理
+
+| 阶段 | 操作 | 说明 |
+|------|------|------|
+| **日常训练** | ❌ 不上传 | 训练中间产物（.pth/.safetensors）放本地，重训即变，无需版本管理 |
+| **队内共享** | U盘/群文件 | 队友之间互相拷贝 `modules/<模块>/weights/` 目录 |
+| **最终提交** | ✅ Git LFS | 所有模块训练完毕、评测通过后，最终版权重通过 Git LFS 上传 |
+
+#### 训练阶段（不上传）
+
+队员训练期间，权重文件统一放在本地：
+
+```
+modules/<模块>/weights/
+├── lora_adapter/              ← LoRA 模块产物 (~40MB)
+│   ├── adapter_config.json
+│   └── adapter_model.safetensors
+├── change_detector.pth        ← 独立模块产物 (~10MB)
+└── ...
+```
+
+这些文件**不提交**，因为：
+- 每次重训都会变化，没有版本管理意义
+- 累计 ~180MB，频繁 push 浪费 Git LFS 带宽
+- `.gitignore` 已排除 `*.pth` `*.pt` `*.safetensors` `*.ckpt`
+
+#### 最终提交阶段（上传）
+
+所有模块评测通过后，队长统一收集**最终版权重**，放入各模块 `weights/` 目录，通过 Git LFS 上传：
+
+```bash
+# 最终版本提交（仅队长执行）
+git lfs track "modules/*/weights/*.pth"
+git lfs track "modules/*/weights/*.safetensors"
+git add modules/*/weights/
+git commit -m "release: final model weights for all modules"
+git push origin main
+```
+
+#### 基座模型（永远不上传）
+
+Qwen2-VL-2B-Instruct（4.2GB）**永远不进入仓库**。队员从 ModelScope 下载或 U盘互传。
 
 ---
 
@@ -304,7 +348,8 @@ git push origin main --force
 │    git push origin main          ← 直接推 main                   │
 │    git push --force              ← 强制推送                      │
 │    git push origin --delete xxx  ← 删除远程分支                   │
-│    git add . && git commit -m "update"                         │
+│    git add models/Qwen2-VL-2B-Instruct/  ← 添加基座模型           │
+│    git add modules/*/weights/    ← 添加训练中间权重              │
 │                                                                 │
 └─────────────────────────────────────────────────────────────────┘
 ```
