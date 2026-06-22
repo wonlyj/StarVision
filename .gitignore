@@ -14,7 +14,8 @@ venv/
 env/
 .venv/
 
-# ──── 模型权重（Git LFS 管理）────
+# ──── 模型权重（不进入仓库）────
+models/Qwen2-VL-2B-Instruct/
 *.pth
 *.pt
 *.bin
