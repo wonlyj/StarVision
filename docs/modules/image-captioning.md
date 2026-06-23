@@ -104,5 +104,5 @@ VRSBench 的描述**已通过人工验证**，比纯 GPT 生成的数据更可�
 > **相关文档**:
 > - [图像描述 JSON Schema](../schemas/image-captioning.md)
 > - [接口规范](../interface-spec.md)
-> - [基础 MLLM 选型与教师模型报告](../../基础MLLM选型与教师模型研究报告.html) — GeoPix 数据增强参考
+> - [基础 MLLM 选型与教师模型报告](../基础MLLM选型与教师模型研究报告.html) — GeoPix 数据增强参考
 - [训练指南](../training-guide.md) — 8-bit QLoRA 训练环境、代码、调试

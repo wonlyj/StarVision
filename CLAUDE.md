@@ -47,16 +47,23 @@
 ```
 StarVision/
 ├── CLAUDE.md                     # ← 本文件（项目治理）
+├── README.md                     # 项目说明
 ├── 约束文档.md                    # ← 索引页，指向 docs/ 下各规范文档
 ├── 系统的模块化架构.md             # ← 架构设计文档（模块详细设计已拆分至 docs/modules/）
-├── README.md
+├── 模块开发模板.md                 # ← 新模块开发模板（含 Agent prompt）
+├── 系统资源估算与可行性分析.md       # 资源估算与约束合规
 ├── .gitignore
 ├── .gitattributes                # Git LFS 配置
+├── requirements.txt
 │
 ├── docs/                         # 📚 项目文档（按需加载，减少 Agent token 消耗）
 │   ├── interface-spec.md         # BaseModule 接口规范（全员必读）
 │   ├── coding-standards.md       # 编码规范 + Git 约定
 │   ├── compliance-checklist.md   # 提交前自检清单
+│   ├── training-guide.md         # 8-bit QLoRA 训练完整指南
+│   ├── git-management.md         # Git 仓库管理约束（分支/提交/AI Agent 规则）
+│   ├── 基础MLLM选型与教师模型研究报告.html
+│   ├── 知识蒸馏在系统中的应用.html
 │   ├── schemas/                  # 各模块 JSON Schema（每人看自己的）
 │   │   ├── change-detection.md
 │   │   ├── change-captioning.md
@@ -72,18 +79,27 @@ StarVision/
 │       ├── visual-grounding.md
 │       └── object-counting.md
 │
+├── members/                      # 👥 队员定制化文档
+│   ├── 队员B/
+│   ├── 队员C/
+│   └── 队员D/
+│
+├── models/                       # 📦 基座模型获取说明（权重不在此处）
+│   └── README.md
+│
 ├── orchestrator/                 # 🧠 调度中心（队员A 负责）
 │   ├── src/
+│   │   ├── __init__.py
 │   │   ├── agent.py
 │   │   ├── tool_registry.py
-│   │   ├── lazy_loader.py
-│   │   └── prompts/
+│   │   └── lazy_loader.py
+│   ├── prompts/
 │   ├── configs/
 │   └── tests/
 │
 ├── modules/                      # 🧩 任务模块（队员B/C/D 负责）
 │   ├── base_module.py            # ⚠️ 模块基类，所有模块必须继承
-│   ├── __init__.py
+│   ├── __init__.py               # 模块注册入口
 │   │
 │   ├── change_detection/         # 变化检测模块（队员B）
 │   ├── change_captioning/        # 变化描述模块（队员B）
@@ -93,9 +109,10 @@ StarVision/
 │   └── object_counting/          # 目标计数模块（队员D）
 │
 ├── shared/                       # 🔗 共享组件
+│   ├── __init__.py
 │   ├── vision_encoder.py
 │   ├── data_utils.py
-│   └── metrics/                  # 评价指标实现
+│   └── metrics/
 │
 ├── configs/
 │   └── default.yaml
@@ -105,10 +122,7 @@ StarVision/
 │   └── train_module.py           # 统一训练入口
 │
 ├── tests/                        # 集成测试
-│   └── test_integration.py
-│
-├── docs/                         # 文档
-└── datasets/                     # 数据集（.gitignore 排除）
+└── datasets/                     # 数据集（.gitignore 排除，不入仓库）
 ```
 
 ---
@@ -261,16 +275,19 @@ main 分支（稳定版本，始终可运行）
 | `CLAUDE.md` | 本文件（项目治理入口） | 全员 |
 | `约束文档.md` | 文档索引 + 约束总则 | 全员（从此出发按需跳转） |
 | `系统的模块化架构.md` | 系统架构、数据流、设计原理 | 全员 |
+| `系统资源估算与可行性分析.md` | 参数/显存/训练资源估算 | 全员参考 |
+| `模块开发模板.md` | 新模块开发模板（含 Agent prompt） | 队员B/C/D |
 | `docs/interface-spec.md` | BaseModule 完整源码 + 验证脚本 | 全员（队员B/C/D必须继承） |
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
 | `docs/training-guide.md` | 8-bit QLoRA 训练完整指南（环境/代码/调试） | 队员B/C/D（训练时必读） |
 | `docs/git-management.md` | Git 仓库管理约束（分支/提交/AI Agent 规则） | 全员（开发前必读） |
+| `docs/基础MLLM选型与教师模型研究报告.html` | MLLM 选型对比 + 教师模型调研 | 全员参考 |
+| `docs/知识蒸馏在系统中的应用.html` | 蒸馏流程 + 全模块策略 | 全员参考 |
 | `docs/schemas/<module>.md` | 各模块 JSON Schema（6个独立文件） | 按模块分工查阅 |
 | `docs/modules/<module>.md` | 各模块详细设计（6个独立文件） | 按模块分工查阅 |
+| `members/<队员>/README.md` | 队员专属开发指南 | 按角色查阅 |
 | `modules/base_module.py` | BaseModule 基类源码 | 全员（队员B/C/D需要继承） |
-| `技术方案可行性分析与建议.html` | 赛题分析、技术选型理由 | 队员A参考 |
-| `数据集评价指标分析报告.html` | 四个数据集的评价指标详解 | 全员参考 |
 
 ---
 

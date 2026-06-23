@@ -155,5 +155,5 @@ LEVIR-MCI 每对图像有 **5条** 参考描述，全部可用于训练。
 > **相关文档**:
 > - [变化描述 JSON Schema](../schemas/change-captioning.md)
 > - [接口规范](../interface-spec.md)
-> - [基础 MLLM 选型与教师模型报告](../../基础MLLM选型与教师模型研究报告.html) — GeoPix 数据增强参考
+> - [基础 MLLM 选型与教师模型报告](../基础MLLM选型与教师模型研究报告.html) — GeoPix 数据增强参考
 - [训练指南](../training-guide.md) — 8-bit QLoRA 训练环境、代码、调试

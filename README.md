@@ -36,6 +36,8 @@ StarVision/
 ├── README.md                  # 本文件
 ├── 约束文档.md                 # 文档索引 + 约束总则
 ├── 系统的模块化架构.md          # 完整架构设计
+├── 模块开发模板.md              # 新模块开发模板
+├── 系统资源估算与可行性分析.md    # 资源估算报告
 ├── .gitignore / .gitattributes
 ├── requirements.txt
 │
@@ -44,6 +46,7 @@ StarVision/
 │   ├── coding-standards.md    # 编码规范
 │   ├── compliance-checklist.md
 │   ├── training-guide.md      # 8-bit QLoRA 训练指南
+│   ├── git-management.md      # Git 仓库管理约束
 │   ├── schemas/               # 模块 JSON Schema
 │   └── modules/               # 模块详细设计
 │
@@ -66,6 +69,7 @@ StarVision/
 ├── configs/                   # 全局配置
 ├── scripts/                   # 训练/评测脚本
 ├── models/                    # 模型获取说明
+├── datasets/                  # 数据集（不入仓库）
 └── tests/                     # 集成测试
 ```
 
@@ -83,4 +87,5 @@ StarVision/
 1. `CLAUDE.md` — 了解项目治理规则
 2. `约束文档.md` — 查看文档索引，按需跳转
 3. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
-4. `members/<你的角色>/README.md` — 查看你的专属开发指南
+4. `docs/git-management.md` — 阅读 Git 仓库管理约束
+5. `members/<你的角色>/README.md` — 查看你的专属开发指南
