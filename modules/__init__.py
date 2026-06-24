@@ -19,15 +19,13 @@ from modules.base_module import BaseModule
 # from modules.visual_grounding.src.module import VisualGroundingModule
 # from modules.object_counting.src.module import ObjectCountingModule
 
-from orchestrator.src.tool_registry import get_registry
-
-
 def register_all_modules(configs: dict = None):
     """
     注册所有任务模块到全局工具注册中心。
 
     在系统启动时调用一次。
     """
+    from orchestrator.src.tool_registry import get_registry
     registry = get_registry()
 
     # ──── 队员B 的模块 ────
