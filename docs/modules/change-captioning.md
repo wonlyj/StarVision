@@ -14,107 +14,54 @@
 | **功能** | 输入双时相遥感图像，输出描述变化内容的自然语言 |
 | **输入** | 两张同区域不同时期的遥感图像 |
 | **输出** | 1-3句英文/中文描述变化内容的文本 |
-| **实现方式** | 复用 MLLM 的文本生成能力（通过指令微调获得变化描述能力） |
+| **实现方式** | Qwen2-VL 基座 + 本模块 LoRA adapter |
 | **训练数据** | LEVIR-MCI (每对图像5条参考描述) |
 | **目标 BLEU-4** | > 60% |
 
 ---
 
-## 2. 实现方案
+## 2. 实现方案与接口契约
 
-变化描述模块**不单独加载模型**，而是作为 MLLM 调度中心的一个"技能"。通过指令微调，MLLM 学会在看到双时相图像时生成变化描述。
+输入/输出字段的唯一事实源是
+[`docs/schemas/change-captioning.md`](../schemas/change-captioning.md)。本设计文档不复制
+Schema，避免字段漂移。
+
+变化描述是独立任务模块。它可以复用与调度中心相同的 Qwen2-VL 基座文件，但必须自行加载本模块的 LoRA adapter，并从 `_load_model()` 返回可推理模型。模块不得导入或回调调度中心，也不得覆写 `BaseModule.__call__`。
+
+当前 `LazyModuleLoader` 负责模块级按需加载和卸载，并避免同一模块重复调用 `_load_model()`；它尚不保证多个 LoRA 模块共享同一个内存基座实例。因此实现必须先保证独立正确，跨模块基座实例复用属于后续运行时优化。
 
 ```python
 # modules/change_captioning/src/module.py
 
 class ChangeCaptioningModule(BaseModule):
-    """
-    变化描述模块。
-
-    注意：此模块依赖 MLLM 调度中心的文本生成能力。
-    它本身不加载独立模型，而是将任务委托给 MLLM。
-    """
     module_name = "change_captioning"
-    description = (
-        "Generate natural language descriptions of changes between "
-        "two remote sensing images of the same location."
-    )
     version = "0.1.0"
-
-    input_schema = {
-        "type": "object",
-        "required": ["image_t1", "image_t2"],
-        "properties": {
-            "image_t1": {"type": "string"},
-            "image_t2": {"type": "string"},
-            "language": {
-                "type": "string",
-                "enum": ["en", "zh"],
-                "default": "zh"
-            },
-            "detailed": {
-                "type": "boolean",
-                "description": "Whether to generate detailed descriptions",
-                "default": True
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "caption"],
-        "properties": {
-            "status": {"type": "string"},
-            "caption": {"type": "string", "description": "Change description text"},
-            "bleu4_estimate": {"type": "number"},
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
     supported_datasets = ["LEVIR-MCI"]
-    weight_files = {}  # 无独立权重，使用 MLLM
+    weight_files = {"adapter": "weights/lora_adapter"}
 
     def _load_model(self):
-        # 不加载独立模型
-        return None
+        base_model = load_quantized_qwen2_vl(self.config["model_path"])
+        return load_peft_adapter(base_model, self.config["adapter_path"])
 
-    def __call__(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
-        """
-        变化描述通过 MLLM 的 instruct 能力实现。
-        此模块作为 MLLM 的 "prompt wrapper"。
-        """
-        # 构建指令
-        prompt = self._build_captioning_prompt(
-            inputs["image_t1"],
-            inputs["image_t2"],
-            inputs.get("language", "zh"),
-            inputs.get("detailed", True),
-        )
+    def preprocess(self, inputs):
+        return build_dual_image_inputs(self.processor, inputs)
 
-        # 委托给 MLLM（通过全局引用或依赖注入）
-        # 实际调用由调度中心完成
+    def infer(self, processed_inputs):
+        return self.model.generate(**processed_inputs)
+
+    def postprocess(self, raw_outputs, inputs):
+        caption = self.processor.decode(raw_outputs[0], skip_special_tokens=True)
         return {
-            "status": "success",
-            "module": self.module_name,
-            "caption": "",  # 由 MLLM 填充
-            "prompt_for_mllm": prompt,
+            "caption": caption,
+            "language": inputs.get("language", "zh"),
+            "word_count": count_words(caption),
         }
-
-    def _build_captioning_prompt(self, img1, img2, lang, detailed):
-        if lang == "zh":
-            base = "请仔细观察以下两张同区域的遥感图像，"
-            if detailed:
-                base += "详细描述两时相之间的地表变化，包括变化的物体类型、数量、空间位置关系等。"
-            else:
-                base += "用1-2句话概括主要变化。"
-        else:
-            base = "Observe the two remote sensing images of the same location. "
-            if detailed:
-                base += "Describe the changes in detail, including object types, counts, and spatial relationships."
-            else:
-                base += "Summarize the main changes in 1-2 sentences."
-        return base
 ```
+
+上例中的加载和预处理函数为实现占位符。实际配置必须来自全局/模块 YAML 或 CLI，
+不能硬编码本机路径。`postprocess()` 只能返回 Schema 已声明的业务字段；状态和计时由
+`BaseModule.__call__` 注入。
 
 ---
 

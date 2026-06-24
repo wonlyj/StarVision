@@ -19,50 +19,24 @@
 
 ---
 
-## 2. 接口定义
+## 2. 接口契约
+
+输入/输出字段的唯一事实源是
+[`docs/schemas/image-captioning.md`](../schemas/image-captioning.md)。模块不得复制或扩展
+Schema，也不得覆写 `BaseModule.__call__`。
 
 ```python
 class ImageCaptioningModule(BaseModule):
     module_name = "image_captioning"
-    description = (
-        "Generate detailed descriptions of a single remote sensing image, "
-        "covering object types, counts, colors, sizes, positions, and scene characteristics."
-    )
     version = "0.1.0"
-
-    input_schema = {
-        "type": "object",
-        "required": ["image"],
-        "properties": {
-            "image": {"type": "string", "description": "Path to the remote sensing image"},
-            "language": {"type": "string", "enum": ["en", "zh"], "default": "zh"},
-            "style": {
-                "type": "string",
-                "enum": ["detailed", "concise", "bullet_points"],
-                "default": "detailed",
-                "description": "Output style of the caption"
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "caption"],
-        "properties": {
-            "status": {"type": "string"},
-            "caption": {"type": "string"},
-            "word_count": {"type": "integer"},
-            "chair_score": {
-                "type": "number",
-                "description": "Estimated CHAIR hallucination score (higher = fewer hallucinations)"
-            },
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
-    supported_datasets = ["VRSBench", "XLRS-Bench"]
-    weight_files = {}  # 使用 MLLM
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
+    supported_datasets = ["VRSBench"]
+    weight_files = {"adapter": "weights/lora_adapter"}
 ```
+
+CHAIR 是离线评测指标，不是模块应自行估计的输出字段；其数值表示幻觉率，越低越好。
+VRSBench 人工描述是监督金标准。教师生成描述只能作为软标签或额外样本，并记录模型、
+版本、Prompt、置信度和过滤规则。
 
 ---
 

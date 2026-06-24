@@ -2,7 +2,8 @@
 
 > **模块名**: `object_counting`  
 > **负责人**: 队员D  
-> **核心数据集**: VRSBench + MME-RealWorld RS + XLRS-Bench  
+> **训练数据集**: VRSBench + MME-RealWorld RS
+> **压力评测**: XLRS-Bench（仅评测）
 > **主要指标**: Accuracy, MAE, RMSE  
 
 ---
@@ -14,7 +15,7 @@
 | **功能** | 统计遥感图像中特定类型目标的数量（整体或区域） |
 | **输入** | 图像 + 目标类型描述 + （可选）区域描述 |
 | **输出** | 计数值 |
-| **训练数据** | VRSBench VQA (Quantity类6,374个) + MME-RealWorld RS (Counting子任务) + XLRS-Bench (OC+RC+CCR 3类计数共2,314个) |
+| **训练数据** | VRSBench VQA Quantity + MME-RealWorld RS Counting |
 | **目标参数量** | < 5M |
 | **目标 Accuracy** | > 85% |
 
@@ -28,62 +29,19 @@
 # 路径A: MLLM 直接计数（适合目标较大、数量较少的场景）
 # 依赖 MLLM 的视觉理解能力直接输出数值
 
-# 路径B: 专用轻量计数模块（推荐，适合XLRS-Bench级别的密集小目标）
+# 路径B: 专用轻量计数模块（推荐，用 XLRS-Bench 仅作压力评测）
 # 使用 YOLO-Nano 检测 → 统计检测框数量 → 返回计数值
 
 class ObjectCountingModule(BaseModule):
     module_name = "object_counting"
-    description = "Count objects of specified types in remote sensing images."
-
-    input_schema = {
-        "type": "object",
-        "required": ["image", "object_type"],
-        "properties": {
-            "image": {"type": "string"},
-            "object_type": {
-                "type": "string",
-                "description": "Type of object to count",
-                "example": "vehicle, ship, building, aircraft"
-            },
-            "region": {
-                "type": "string",
-                "description": "Optional: count only in a specific region",
-                "example": "top left corner of the image"
-            },
-            "counting_mode": {
-                "type": "string",
-                "enum": ["overall", "regional", "with_reasoning"],
-                "default": "overall"
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "count", "object_type"],
-        "properties": {
-            "status": {"type": "string"},
-            "count": {"type": "integer"},
-            "object_type": {"type": "string"},
-            "confidence": {"type": "number"},
-            "detection_details": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "bbox": {"type": "array", "items": {"type": "number"}},
-                        "confidence": {"type": "number"}
-                    }
-                },
-                "description": "Per-object detection details (optional)"
-            },
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
-    supported_datasets = ["VRSBench", "MME-RealWorld", "XLRS-Bench"]
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
+    supported_datasets = ["VRSBench", "MME-RealWorld"]
     weight_files = {"detector": "weights/object_detector.pth"}
 ```
+
+输入/输出字段的唯一事实源是
+[`docs/schemas/object-counting.md`](../schemas/object-counting.md)。模块不得复制或扩展
+Schema，也不得覆写 `BaseModule.__call__`。
 
 ---
 
@@ -127,13 +85,13 @@ class ObjectCountingModule(BaseModule):
 
 > 教师模型仅在训练阶段使用，训练完成后删除，不进入最终系统。
 
-### 蒸馏路径：YOLOv8-L → YOLO-Nano
+### 蒸馏路径：高精度 RS 检测教师 → 轻量学生
 
 ```
 训练阶段（离线）                              系统部署
 ┌──────────────────────────┐         ┌─────────────────┐
-│ YOLOv8-L (教师)           │         │ YOLO-Nano (学生) │
-│ ~44M 参数                │  蒸馏   │ ~5M 参数         │
+│ RS 检测教师               │         │ 轻量学生          │
+│ 固定划分上高精度          │  蒸馏   │ 目标 <5M 参数     │
 │ mAP50 52.3% (COCO)       │ ──────▶ │ ~10MB (INT8)     │
 │ 训练后删除 ❌             │         │ 进入系统 ✅       │
 └──────────────────────────┘         └─────────────────┘
@@ -143,15 +101,20 @@ class ObjectCountingModule(BaseModule):
 
 | 策略要素 | 说明 |
 |---------|------|
-| 输出蒸馏 | KL 散度：教师 soft label vs 学生预测 |
-| 特征蒸馏 | FPN 中间层特征图对齐（可选，β=0.05） |
+| 输出蒸馏 | 分类、objectness/置信度和边界框分布 |
+| 特征蒸馏 | FPN 中间层特征图对齐（按验证收益选用） |
+| 计数一致性 | 教师与学生按类别/区域聚合后的计数差异 |
 | 温度参数 | T=3.0（检测任务通常用较低温度） |
 | 损失权重 | α=0.5 硬标签 + 0.5 软标签 |
 
 ### 教师模型获取
 
-- **YOLOv8-L**：Ultralytics 官方预训练权重，在 RS 检测数据（DOTA/DIOR）上微调 ~4h
-- **备选教师**：YOLOv8-X（~68M，更高精度但训练更慢）
+- **Ultralytics OBB**：在项目锁定版本中选择可用的 DOTA 预训练检查点，例如官方
+  `yolo26x-obb.pt`；最大模型只是候选，必须先验证许可证、显存和目标数据性能。
+- **MMRotate**：可使用 Oriented R-CNN 等 Apache-2.0 实现，在目标标签空间微调。
+- 教师必须与学生使用相同训练/验证划分，并在固定验证集上显著优于学生基线。
+
+XLRS-Bench 不得用于教师微调、伪标签生成、阈值选择或超参数搜索。
 
 ---
 

@@ -20,60 +20,17 @@
 
 ---
 
-## 2. 接口定义
+## 2. 接口契约
+
+输入/输出字段的唯一事实源是
+[`docs/schemas/visual-grounding.md`](../schemas/visual-grounding.md)。模块不得复制或扩展
+Schema，也不得覆写 `BaseModule.__call__`。
 
 ```python
 class VisualGroundingModule(BaseModule):
     module_name = "visual_grounding"
-    description = (
-        "Locate specific objects in remote sensing images based on "
-        "natural language referring expressions. Returns bounding box coordinates."
-    )
     version = "0.1.0"
-
-    input_schema = {
-        "type": "object",
-        "required": ["image", "referring_expression"],
-        "properties": {
-            "image": {"type": "string"},
-            "referring_expression": {
-                "type": "string",
-                "description": "Natural language description of the target object",
-                "example": "The tennis court on the left side of the image, surrounded by a brownish surface"
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "bbox", "iou_confidence"],
-        "properties": {
-            "status": {"type": "string"},
-            "bbox": {
-                "type": "array",
-                "minItems": 4,
-                "maxItems": 4,
-                "items": {"type": "number"},
-                "description": "[x1, y1, x2, y2] normalized to [0, 1]"
-            },
-            "bbox_type": {
-                "type": "string",
-                "enum": ["horizontal", "oriented"],
-                "description": "HBB or OBB"
-            },
-            "angle": {
-                "type": "number",
-                "description": "Rotation angle in degrees (only for OBB)"
-            },
-            "iou_confidence": {"type": "number"},
-            "is_unique_target": {
-                "type": "boolean",
-                "description": "Whether the target is unique in its category"
-            },
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
     supported_datasets = ["VRSBench"]
     weight_files = {"grounding_head": "weights/grounding_head.pth"}
 ```
@@ -82,7 +39,10 @@ class VisualGroundingModule(BaseModule):
 
 ## 3. 实现方案
 
-视觉定位需要一个**独立的 Grounding Head**（轻量检测头），配合 MLLM 的视觉特征完成定位：
+视觉定位需要一个**独立的 Grounding Head**（轻量检测头），可通过
+`shared/vision_encoder.py` 抽象复用 MLLM 视觉特征。模块不得导入
+`orchestrator`，配置文件只保存编码器类型、模型路径等可序列化参数；单元测试应注入或
+mock 共享编码器行为。
 
 ```
  输入: 图像 + "The tennis court on the left side"

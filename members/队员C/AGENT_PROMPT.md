@@ -14,6 +14,11 @@
 - docs/coding-standards.md（编码 + 测试 + Git 规范）
 - docs/training-guide.md（8-bit QLoRA 训练指南）
 - docs/git-management.md（Git 仓库管理约束 + AI Agent 规则）
+- README.md（统一运行、训练与评测入口）
+- orchestrator/src/execution.py（只读；理解 task_id、depends_on、input_bindings）
+- configs/loader.py（只读；理解 YAML、环境变量和 CLI 配置覆盖）
+
+开始编码前先在当前功能分支执行 git fetch origin 和 git rebase origin/main。
 
 【我的职责】
 我负责以下两个模块：
@@ -40,9 +45,27 @@
 1. 必须继承 modules/base_module.py 中的 BaseModule
 2. 输入/输出必须严格遵守 docs/schemas/ 中对应模块的 JSON Schema
 3. 不得修改 orchestrator/ 和其他 modules/ 目录下的文件
-4. 模型权重文件放 modules/<module>/weights/（Git LFS管理）
+4. 开发期模型权重、数据集、缓存和训练输出不得提交 Git
 5. 单元测试放 modules/<module>/tests/
 6. 两个模块都用 8-bit QLoRA 训练，仅保存 LoRA adapter (~40MB/个)
+7. 类名必须是 ImageCaptioningModule / VisualQAModule，不得覆写 BaseModule.__call__
+8. 模块不得导入或调用 orchestrator，也不得直接调用其他任务模块
+9. 禁止向输入注入任何 Schema 外的 _xxx_result 字段；依赖结果由 input_bindings 处理
+10. 配置只能来自全局 YAML、模块 YAML、环境变量或 CLI --set，不得硬编码路径
+11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
+
+【数据与评测要求】
+- VRSBench 人工标注是金标准；GeoPix 等教师输出只能作软标签辅助
+- 教师数据必须记录模型、版本、Prompt、置信度和过滤规则
+- CHAIR 是幻觉率，越低越好
+- VQA 必须报告十类分项准确率、整体准确率和拒答表现
+
+【提交前验证】
+- python -m pytest modules/image_captioning/tests modules/visual_qa/tests -v
+- python -m pytest orchestrator/tests tests -q --import-mode=importlib
+- python scripts/train_module.py --module image_captioning --dry-run
+- python scripts/evaluate.py --module visual_qa --dataset VRSBench --dry-run
+- python scripts/run.py --list-tools
 
 【当前任务】
 <具体任务描述>

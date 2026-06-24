@@ -119,7 +119,10 @@ StarVision/
 ## 文档阅读顺序
 
 1. `CLAUDE.md` — 了解项目治理规则
-2. `约束文档.md` — 查看文档索引，按需跳转
-3. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
-4. `docs/git-management.md` — 阅读 Git 仓库管理约束
-5. `members/<你的角色>/README.md` — 查看你的专属开发指南
+2. `README.md` 本节和“统一入口” — 了解运行、训练与评测命令
+3. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
+4. `configs/loader.py` — 理解配置覆盖规则
+5. `约束文档.md` — 查看文档索引，按需跳转
+6. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
+7. `docs/git-management.md` — 阅读 Git 仓库管理约束
+8. `members/<你的角色>/README.md` — 查看你的专属开发指南

@@ -1,6 +1,6 @@
 # 合规检查清单 — 模块提交前自检
 
-> **版本**: v1.0  
+> **版本**: v2.0
 > **适用范围**: 所有队员提交 PR 前必须逐项确认
 
 ---
@@ -22,9 +22,19 @@
 □ 10. Schema合规验证通过
 □ 11. 模块可正常实例化：from modules.<module>.src.module import XXXModule
 □ 12. __call__ 返回正确格式的字典
-□ 13. 模型权重文件由 Git LFS 管理，不在 Git 历史中
+□ 13. 开发期模型权重、数据集、缓存和训练输出未提交 Git；最终权重由队长统一发布
 □ 14. 代码无 print 调试语句残留
 □ 15. README.md 已更新（模块功能、依赖、使用示例）
+□ 16. 未覆写 BaseModule.__call__
+□ 17. 类名与 modules/__init__.py 的 MODULE_SPECS 完全一致
+□ 18. 未向输入注入 _xxx_result 或其他 Schema 外字段
+□ 19. 模块未导入 orchestrator，也未直接调用其他任务模块
+□ 20. 配置来自全局/模块 YAML、环境变量或 CLI，无本机路径硬编码
+□ 21. scripts/train.py 和 scripts/evaluate.py 提供 main(argv=None) -> int
+□ 22. 训练和评测脚本支持 --dry-run
+□ 23. 统一入口 dry-run 通过
+□ 24. python scripts/run.py --list-tools 可发现本模块
+□ 25. 全局契约测试通过：pytest orchestrator/tests tests -q --import-mode=importlib
 ```
 
 ---
@@ -39,6 +49,10 @@
 - 缺少抽象方法实现
 - 输入/输出不符合 JSON Schema
 - module_name 命名不规范
+- 覆写 BaseModule.__call__
+- 类名与动态注册表不一致
+- 向输入注入 Schema 外依赖结果
+- 绕过统一配置或训练/评测入口
 - 修改了其他队员负责的目录
 
 ### 编码规范违规（等级2）

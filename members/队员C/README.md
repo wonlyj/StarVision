@@ -10,9 +10,20 @@
 ## 开发前必读
 
 1. `CLAUDE.md` — 项目治理规则
-2. `docs/interface-spec.md` — BaseModule 接口规范
-3. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
-4. `docs/training-guide.md` — 8-bit QLoRA 训练指南（必读！）
+2. `README.md` — 统一运行、训练与评测入口
+3. `orchestrator/src/execution.py` — `task_id`、依赖和 `input_bindings` 契约
+4. `configs/loader.py` — 配置合并和命令行覆盖规则
+5. `docs/interface-spec.md` — BaseModule 接口规范
+6. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
+7. `docs/training-guide.md` — QLoRA 训练指南
+8. `docs/git-management.md` — 分支和 PR 规则
+
+开始开发前，在自己的功能分支执行：
+
+```bash
+git fetch origin
+git rebase origin/main
+```
 
 ## 模块文档
 
@@ -38,7 +49,29 @@ modules/visual_qa/           ← 独占
 
 ## 数据增强
 
-可用 GeoPix 模型生成额外的软标签，提升训练数据质量。参见 `docs/基础MLLM选型与教师模型研究报告.html`。
+VRSBench 人工标注是监督金标准。GeoPix 或其他教师生成内容只能作为软标签或额外样本，必须保留教师名称、版本、Prompt、置信度和过滤规则，且不得覆盖人工标签。
+
+图像描述评测中 CHAIR 是幻觉率，**越低越好**。VQA 必须报告整体准确率、十类分项准确率和拒答表现。
+
+## 集成契约
+
+- 类名必须分别为 `ImageCaptioningModule` 和 `VisualQAModule`。
+- 不得覆写 `BaseModule.__call__`。
+- 不得向输入中注入任何 Schema 外的 `_xxx_result` 字段；跨任务依赖由调度中心 `input_bindings` 处理。
+- 模块不得导入或调用 `orchestrator`，也不得直接调用其他任务模块。
+- 配置仅来自全局 YAML、模块 YAML 和 CLI `--set`；不得硬编码本机路径。
+- `scripts/train.py` 与 `scripts/evaluate.py` 必须暴露 `main(argv=None) -> int`，并支持 `--dry-run`。
+- 开发期权重、数据集、缓存和训练输出不得提交 Git。
+
+## PR 前验证
+
+```bash
+python -m pytest modules/image_captioning/tests modules/visual_qa/tests -v
+python -m pytest orchestrator/tests tests -q --import-mode=importlib
+python scripts/train_module.py --module image_captioning --dry-run
+python scripts/evaluate.py --module visual_qa --dataset VRSBench --dry-run
+python scripts/run.py --list-tools
+```
 
 ## 启动 Agent
 

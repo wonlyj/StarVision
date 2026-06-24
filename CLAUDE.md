@@ -15,7 +15,7 @@
 原则1: 所有模块必须继承 BaseModule 基类，不得绕过接口规范。
 原则2: 模块间不得直接相互调用。所有跨模块通信必须通过调度中心。
 原则3: 模块的输入/输出必须严格遵守其 JSON Schema，不得添加未定义的字段。
-原则4: 模型权重文件不入 Git 仓库，使用 Git LFS 或 HuggingFace Hub 管理。
+原则4: 开发期模型权重文件不入 Git 仓库；最终发布权重由队长统一决定 Git LFS 或 HuggingFace Hub 方案。
 原则5: 每个模块必须有单元测试，测试文件位于 modules/<module>/tests/。
 ```
 
@@ -118,6 +118,8 @@ StarVision/
 │   └── default.yaml
 │
 ├── scripts/
+│   ├── run.py                    # 统一推理入口
+│   ├── module_dispatch.py        # 模块脚本分发器
 │   ├── evaluate.py               # 统一评测入口
 │   └── train_module.py           # 统一训练入口
 │
@@ -169,6 +171,30 @@ class BaseModule(ABC):
     # ... 模块特有字段 ...
 }
 ```
+
+### 3.3 调度执行契约
+
+- 每个计划任务必须有唯一 `task_id`；依赖项使用 `depends_on` 引用任务 ID，不能用模块名代替任务身份。
+- 同一模块可在一个计划中调用多次，结果按 `task_id` 隔离。
+- 跨任务数据只能通过 `input_bindings` 映射到目标模块 `input_schema` 已声明字段。
+- 禁止向模块输入注入 `_change_detection_result`、`_xxx_result` 等 Schema 外字段。
+- 前置任务失败时，下游依赖任务标记为 `skipped`，不得继续使用缺失结果。
+- 详细执行状态由 `ExecutionContext` 记录；模块返回 `status="error"` 视为任务失败。
+
+实现与测试以 `orchestrator/src/execution.py` 和
+`orchestrator/tests/test_execution_contract.py` 为准。
+
+### 3.4 注册、配置与统一入口
+
+- 动态注册类名固定为：`ChangeDetectionModule`、`ChangeCaptioningModule`、
+  `ImageCaptioningModule`、`VisualQAModule`、`VisualGroundingModule`、
+  `ObjectCountingModule`。
+- 模块不得覆写 `BaseModule.__call__`。
+- 配置优先级为：默认 `configs/default.yaml` < 自定义 YAML < 环境变量
+  `STARVISION__...` < CLI `--set`。
+- 模块训练和评测脚本必须提供 `main(argv=None) -> int`，并支持 `--dry-run`。
+- 统一入口是 `scripts/run.py`、`scripts/train_module.py` 和
+  `scripts/evaluate.py`；不得另建绕过配置加载器的团队级入口。
 
 异常时：
 ```python
@@ -320,7 +346,7 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 #    训练前必读: docs/training-guide.md（8-bit QLoRA 训练完整指南）
 
 # 6. 运行测试
-python -m pytest tests/ -v
+python -m pytest orchestrator/tests tests -q --import-mode=importlib
 
 # 7. 开始开发
 # 确定自己负责的模块 → 阅读 docs/schemas/ 中对应 Schema

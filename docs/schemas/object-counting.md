@@ -2,7 +2,8 @@
 
 > **模块名**: `object_counting`  
 > **负责人**: 队员D  
-> **训练数据集**: VRSBench + MME-RealWorld RS + XLRS-Bench (计数子集)  
+> **训练数据集**: VRSBench + MME-RealWorld RS
+> **压力评测**: XLRS-Bench（仅评测，不参与训练或调参）
 > **评测指标**: Accuracy, MAE, RMSE  
 
 ---

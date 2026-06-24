@@ -14,6 +14,11 @@
 - docs/coding-standards.md（编码 + 测试 + Git 规范）
 - docs/training-guide.md（8-bit QLoRA 训练指南）
 - docs/git-management.md（Git 仓库管理约束 + AI Agent 规则）
+- README.md（统一运行、训练与评测入口）
+- orchestrator/src/execution.py（只读；理解 task_id、depends_on、input_bindings）
+- configs/loader.py（只读；理解 YAML、环境变量和 CLI 配置覆盖）
+
+开始编码前先在当前功能分支执行 git fetch origin 和 git rebase origin/main。
 
 【我的职责】
 我负责以下两个模块：
@@ -23,7 +28,7 @@
 - 训练数据: LEVIR-MCI (10,077对)
 - JSON Schema: docs/schemas/change-detection.md
 - 详细设计: docs/modules/change-detection.md（含知识蒸馏方案）
-- 模型: TinyCD (~5M)，MCINet (~50M) 作蒸馏教师
+- 模型: TinyCD (~5M)，MCI model 作优先蒸馏教师
 - 评测指标: MIoU
 
 模块2: change_captioning（变化描述）
@@ -39,9 +44,27 @@
 1. 必须继承 modules/base_module.py 中的 BaseModule
 2. 输入/输出必须严格遵守 docs/schemas/ 中对应模块的 JSON Schema
 3. 不得修改 orchestrator/ 和其他 modules/ 目录下的文件
-4. 模型权重文件放 modules/<module>/weights/（Git LFS管理）
+4. 开发期模型权重、数据集、缓存和训练输出不得提交 Git
 5. 单元测试放 modules/<module>/tests/
 6. 变化描述用 8-bit QLoRA 训练，仅保存 LoRA adapter (~40MB)
+7. 类名必须是 ChangeDetectionModule / ChangeCaptioningModule，不得覆写 BaseModule.__call__
+8. 模块不得导入或调用 orchestrator，也不得直接调用其他任务模块
+9. 禁止向输入注入 _change_detection_result 等 Schema 外字段；依赖结果由 input_bindings 处理
+10. 配置只能来自全局 YAML、模块 YAML、环境变量或 CLI --set，不得硬编码路径
+11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
+12. 变化描述模块必须从 _load_model() 返回可推理的基座+LoRA 模型，不能把推理回传给调度中心
+
+【蒸馏要求】
+- 教师与学生必须使用相同数据划分、标签空间和评测实现
+- 教师必须在相同验证集上显著强于学生基线
+- 至少交付学生基线、教师基线和蒸馏结果；消融实验为建议项
+
+【提交前验证】
+- python -m pytest modules/change_detection/tests modules/change_captioning/tests -v
+- python -m pytest orchestrator/tests tests -q --import-mode=importlib
+- python scripts/train_module.py --module change_detection --dry-run
+- python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
+- python scripts/run.py --list-tools
 
 【当前任务】
 <具体任务描述>

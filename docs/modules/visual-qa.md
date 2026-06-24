@@ -20,67 +20,23 @@
 
 ---
 
-## 2. 接口定义
+## 2. 接口契约
+
+输入/输出字段的唯一事实源是
+[`docs/schemas/visual-qa.md`](../schemas/visual-qa.md)。模块不得复制或扩展 Schema，
+不得覆写 `BaseModule.__call__`。
 
 ```python
 class VisualQAModule(BaseModule):
     module_name = "visual_qa"
-    description = (
-        "Answer natural language questions about remote sensing images. "
-        "Supports 10 question types including object category, presence, "
-        "quantity, color, shape, size, position, direction, scene, and reasoning."
-    )
     version = "0.1.0"
-
-    input_schema = {
-        "type": "object",
-        "required": ["image", "question"],
-        "properties": {
-            "image": {"type": "string", "description": "Path to the remote sensing image"},
-            "question": {"type": "string", "description": "Natural language question"},
-            "question_type": {
-                "type": "string",
-                "enum": [
-                    "object_category", "presence", "quantity",
-                    "color", "shape", "size", "position",
-                    "direction", "scene", "reasoning"
-                ],
-                "description": "Optional: helps model select reasoning strategy"
-            },
-            "language": {
-                "type": "string",
-                "enum": ["en", "zh"],
-                "default": "zh"
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "answer", "question_type"],
-        "properties": {
-            "status": {"type": "string"},
-            "answer": {"type": "string", "description": "Answer text"},
-            "question_type": {
-                "type": "string",
-                "enum": [
-                    "object_category", "presence", "quantity",
-                    "color", "shape", "size", "position",
-                    "direction", "scene", "reasoning"
-                ]
-            },
-            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
-            "refusal": {
-                "type": "boolean",
-                "description": "True if the model cannot answer (E option equivalent)"
-            },
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
     supported_datasets = ["VRSBench", "MME-RealWorld"]
-    weight_files = {}  # 使用 MLLM
+    weight_files = {"adapter": "weights/lora_adapter"}
 ```
+
+教师生成 QA 只能作为辅助数据，必须记录教师名称、版本、Prompt、置信度和过滤规则。
+评测必须分别报告十类问题准确率、整体准确率和拒答表现，不能只给单一总体分数。
 
 ---
 

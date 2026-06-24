@@ -149,7 +149,7 @@
 │        ├──────────────────────┐                                 │
 │        ▼                      ▼                                 │
 │   ┌──────────────┐      ┌──────────────┐                        │
-│   │  <span class="p">MCINet</span>       │      │  <span class="g">TinyCD</span>       │                        │
+│   │  <span class="p">MCI model</span>     │      │  <span class="g">TinyCD</span>       │                        │
 │   │  <span class="o">教师模型</span>      │  蒸馏 │  <span class="g">学生模型</span>      │                        │
 │   │  ~50M 参数    │ ────▶ │  ~5M 参数     │                        │
 │   │  MIoU 86.43% │ 软标签 │  MIoU ~80%   │                        │
@@ -179,7 +179,7 @@
 
 <div class="card-grid">
   <div class="card">
-    <h3 style="margin-top:0">❌ 教师模型（MCINet）</h3>
+    <h3 style="margin-top:0">❌ 教师模型（MCI model）</h3>
     <table>
       <tr><td>参数量</td><td>~50M</td></tr>
       <tr><td>MIoU</td><td>86.43%</td></tr>
@@ -231,7 +231,7 @@
  <span class="hl">训练阶段</span>                          <span class="hl">系统部署</span>
  ┌──────────────────────────────┐     ┌──────────────────────────┐
  │                              │     │                          │
- │  <span class="p">MCINet (50M)</span> ──蒸馏──▶ <span class="g">TinyCD (5M)</span>  │────▶│  <span class="g">TinyCD (5M, 10MB)</span>    │ 变化检测
+ │  <span class="p">MCI model</span> ──蒸馏──▶ <span class="g">TinyCD (5M)</span>     │────▶│  <span class="g">TinyCD (5M, 10MB)</span>    │ 变化检测
  │                              │     │                          │
  │  <span class="p">YOLOv8-L (44M)</span> ──蒸馏──▶ <span class="g">YOLO-Nano (5M)</span>│────▶│  <span class="g">YOLO-Nano (5M, 10MB)</span> │ 目标计数
  │                              │     │                          │
@@ -264,7 +264,7 @@
     </ul>
     <p style="margin-top:0.8rem"><strong>教师 → 学生</strong></p>
     <div class="flow-row">
-      <span class="flow-box">MCINet<br>50M</span>
+      <span class="flow-box">MCI model<br>teacher</span>
       <span class="flow-arrow">→</span>
       <span class="flow-box" style="border-color:var(--green)">TinyCD<br>5M</span>
     </div>
@@ -369,7 +369,7 @@
   <thead><tr><th>教师模型</th><th>用途</th><th>参数量</th><th>性能</th><th>来源</th></tr></thead>
   <tbody>
     <tr>
-      <td><strong>MCINet</strong></td>
+      <td><strong>MCI model</strong></td>
       <td>变化检测蒸馏</td>
       <td>~50M</td>
       <td>MIoU 86.43%</td>
@@ -423,7 +423,7 @@
     <tr>
       <td><strong>变化检测</strong></td>
       <td><span class="badge badge-purple">蒸馏</span></td>
-      <td>MCINet</td>
+      <td>MCI model</td>
       <td>~50M</td>
       <td style="color:var(--red)">训练后删除</td>
       <td>TinyCD</td>
@@ -523,7 +523,7 @@
 <h2>附录：蒸馏损失函数</h2>
 
 <div class="card">
-  <h3 style="margin-top:0">变化检测蒸馏（MCINet → TinyCD）</h3>
+  <h3 style="margin-top:0">变化检测蒸馏（MCI model → TinyCD）</h3>
   <pre><span class="kw">def</span> <span class="fn">distillation_loss</span>(student_logits, teacher_logits, ground_truth,
                          alpha=0.3, T=4.0, beta=0.1):
 

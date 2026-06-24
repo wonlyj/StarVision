@@ -14,98 +14,27 @@
 | **功能** | 输入双时相遥感图像，输出像素级变化区域掩码 |
 | **输入** | 两张同区域不同时期的遥感图像 (256×256 或更大) |
 | **输出** | 变化掩码图 + 变化目标列表 + 逐类IoU |
-| **模型选项** | 学生: TinyCD (5M) / ChangeFormer-Lite (5M)；教师: MCINet (50M) / SkySense (backbone 600M) / MTKD-CD |
+| **模型选项** | 学生: TinyCD / ChangeFormer-Lite；教师候选: MCI model / ChangeMamba / SkySense 特征 |
 | **训练数据** | LEVIR-MCI (10,077对双时相图像 + 掩码) |
 | **目标参数量** | < 10M (轻量版) |
 | **目标 MIoU** | > 80% |
 
 ---
 
-## 2. 接口定义
+## 2. 接口契约
+
+输入/输出字段的唯一事实源是
+[`docs/schemas/change-detection.md`](../schemas/change-detection.md)。不得在实现中使用旧字段
+`change_mask`、`class_iou` 或 `miou`；当前规范字段包括
+`change_mask_data`、`changed_objects` 和 `estimated_miou`。
 
 ```python
 # modules/change_detection/src/module.py
 
 class ChangeDetectionModule(BaseModule):
     module_name = "change_detection"
-    description = (
-        "Detect pixel-level changes between two remote sensing images "
-        "of the same location taken at different times. Outputs a change "
-        "mask with classes: 0=background, 1=changed_road, 2=changed_building."
-    )
     version = "0.1.0"
-
-    input_schema = {
-        "type": "object",
-        "required": ["image_t1", "image_t2"],
-        "properties": {
-            "image_t1": {
-                "type": "string",
-                "description": "Path to the first temporal image (earlier time)"
-            },
-            "image_t2": {
-                "type": "string",
-                "description": "Path to the second temporal image (later time)"
-            },
-            "return_mask_image": {
-                "type": "boolean",
-                "description": "Whether to return the mask as a base64-encoded image",
-                "default": True
-            },
-            "confidence_threshold": {
-                "type": "number",
-                "description": "Confidence threshold for change classification",
-                "default": 0.5,
-                "minimum": 0.0,
-                "maximum": 1.0
-            }
-        }
-    }
-
-    output_schema = {
-        "type": "object",
-        "required": ["status", "change_mask"],
-        "properties": {
-            "status": {"type": "string"},
-            "change_mask": {
-                "type": "string",
-                "description": "Base64-encoded PNG of the change mask "
-                               "(0=unchanged, 1=changed_road, 2=changed_building)"
-            },
-            "changed_objects": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "class": {"type": "string", "enum": ["road", "building"]},
-                        "count": {"type": "integer"},
-                        "bbox_list": {
-                            "type": "array",
-                            "items": {
-                                "type": "array",
-                                "minItems": 4,
-                                "maxItems": 4,
-                                "items": {"type": "number"}
-                            }
-                        },
-                        "total_area_pixels": {"type": "integer"}
-                    }
-                }
-            },
-            "class_iou": {
-                "type": "object",
-                "description": "Estimated per-class IoU (model confidence)",
-                "properties": {
-                    "background": {"type": "number"},
-                    "road": {"type": "number"},
-                    "building": {"type": "number"}
-                }
-            },
-            "miou": {"type": "number", "description": "Estimated Mean IoU"},
-            "inference_time_ms": {"type": "number"}
-        }
-    }
-
+    # input_schema/output_schema 必须与对应 Schema 文档逐字段一致。
     supported_datasets = ["LEVIR-MCI"]
     weight_files = {"detector": "weights/change_detector.pth"}
 ```
@@ -148,7 +77,7 @@ class ChangeDetectionModule(BaseModule):
   MIoU目标: > 80%
 ```
 
-### 方案B（高精度，可选蒸馏教师）: MCINet
+### 方案B（高精度，可选蒸馏教师）: MCI model
 
 参考 LEVIR-CC 论文的 MCI 模型结构：
 - Siamese Segformer-B1 backbone
@@ -160,7 +89,7 @@ class ChangeDetectionModule(BaseModule):
 |------|-----|
 | 参数量 | ~50M |
 | 训练时间 | ~8小时 (单张RTX 4090) |
-| MIoU | 86.43% (论文报告) |
+| MIoU | 以官方论文结果为参考，必须在本项目固定划分上重新复现 |
 
 ---
 
@@ -170,7 +99,7 @@ class ChangeDetectionModule(BaseModule):
 # modules/change_detection/scripts/distill.py
 
 """
-变化检测知识蒸馏：MCINet (教师 ~50M, MIoU 86.43%) → TinyCD (学生 ~5M)
+变化检测知识蒸馏：MCI model（教师）→ TinyCD（学生）
 
 蒸馏策略：
   - 输出层蒸馏：KL散度损失 + 硬标签交叉熵损失的加权组合
@@ -188,7 +117,7 @@ class ChangeDetectionModule(BaseModule):
 """
 
 def train_student_with_distillation(
-    teacher_model,      # 预训练的 MCINet
+    teacher_model,      # 在相同数据划分上复现的 MCI model
     student_model,      # 待训练的 TinyCD
     train_loader,       # LEVIR-MCI 训练数据
     epochs=200,
@@ -223,19 +152,20 @@ def train_student_with_distillation(
 
 ### 备选教师模型
 
-除 MCINet 外，以下模型也可作为蒸馏教师（训练后删除，不进入系统）：
+除 MCI model 外，以下模型也可作为教师候选（训练后删除，不进入系统）：
 
 | 教师模型 | 规模 | MIoU/F1 | 来源 | 适用场景 |
 |---------|------|---------|------|---------|
-| **SkySense backbone** | ~600M (SwinV2-H) | 多任务 SOTA | CVPR 2024, 权重已开源 | 特征蒸馏：抽取 backbone 特征监督 TinyCD 中间层 |
-| **MTKD-CD** | 多教师集成 | 比赛第1名 | IEEE TGRS 2026, 权重已开源 | 多教师框架：3个按变化面积分区的教师联合蒸馏 |
-| **ChangeFormer** | ~85M | F1 90.5% | GitHub 开源 | 备选教师：比 MCINet 更重但可能更高精度 |
-| **DEO (CVPR 2026)** | 双教师 | +1.2pp vs baseline | 项目页 open | 对比蒸馏：多光谱+光学 VFM 双教师 |
+| **ChangeMamba** | 以官方配置为准 | 官方代码/检查点 | 变化检测专用模型 | 输出或特征教师候选 |
+| **SkySense backbone** | 以官方配置为准 | CVPR 2024 官方仓库 | 遥感基础模型 | 仅在同数据划分微调后作为特征教师 |
+| **ChangeFormer** | 以官方配置为准 | 官方/作者仓库 | 变化检测模型 | 备选输出教师 |
+| **MTKD-CD** | 框架，不是单一模型 | 2025 预印本与官方代码 | 多教师知识蒸馏 | 可借鉴教师划分和联合蒸馏流程 |
 
 > **推荐策略**（按优先级）：
-> 1. 首选 MCINet → TinyCD（已验证路径，MIoU 86%→80%）
-> 2. 如果精度不足，加入 SkySense backbone 作为第二教师（多教师蒸馏，**MTKD-CD 框架**可直接复用）
-> 3. ChangeFormer 作为 MCINet 推理失败时的替补教师
+> 1. 首选 MCI model → TinyCD，并先完成学生、教师的同划分基线。
+> 2. 只有教师在固定验证集上显著优于学生时才开始蒸馏。
+> 3. 精度不足时再评估 ChangeMamba 或 SkySense 特征教师；MTKD-CD 仅作为流程参考，不能当作可直接下载的单一教师检查点。
+> 4. 至少交付学生基线、教师基线和蒸馏结果；消融实验为建议项。
 
 ---
 > - [变化检测 JSON Schema](../schemas/change-detection.md)

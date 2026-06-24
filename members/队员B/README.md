@@ -10,9 +10,20 @@
 ## 开发前必读
 
 1. `CLAUDE.md` — 项目治理规则
-2. `docs/interface-spec.md` — BaseModule 接口规范
-3. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
-4. `docs/training-guide.md` — 8-bit QLoRA 训练指南
+2. `README.md` — 统一运行、训练与评测入口
+3. `orchestrator/src/execution.py` — `task_id`、依赖和 `input_bindings` 契约
+4. `configs/loader.py` — 配置合并和命令行覆盖规则
+5. `docs/interface-spec.md` — BaseModule 接口规范
+6. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
+7. `docs/training-guide.md` — QLoRA 训练指南
+8. `docs/git-management.md` — 分支和 PR 规则
+
+开始开发前，在自己的功能分支同步最新 `main`：
+
+```bash
+git fetch origin
+git rebase origin/main
+```
 
 ## 模块文档
 
@@ -32,10 +43,34 @@ modules/change_captioning/   ← 独占
 
 | 模型 | 用途 | 获取方式 |
 |------|------|---------|
-| MCINet (~50M) | 变化检测蒸馏 | LEVIR-CC 官方仓库，需在 LEVIR-MCI 上训练 ~8h |
+| MCI model | 变化检测蒸馏 | 官方 Change-Agent 仓库；必须在相同 LEVIR-MCI 划分和标签空间复现 |
 | SkySense backbone (~600M) | 变化检测多教师蒸馏 | CVPR 2024, 权重已开源 |
 
 > 教师模型训练完成后删除，不进入最终系统。
+
+蒸馏交付至少包含学生基线、教师基线和蒸馏结果；消融实验为建议项。教师必须在相同验证集上显著优于学生基线，否则不得仅因模型更大就作为教师。
+
+变化描述模块必须自行加载其 LoRA adapter，并从 `_load_model()` 返回可推理模型，不能把任务回传给调度中心。当前 `LazyModuleLoader` 只管理模块级加载和卸载，不保证不同 LoRA 模块共享同一个基座实例。
+
+## 集成契约
+
+- 类名必须分别为 `ChangeDetectionModule` 和 `ChangeCaptioningModule`。
+- 不得覆写 `BaseModule.__call__`。
+- 不得向输入中注入 `_change_detection_result` 等 Schema 外字段；跨任务结果只由调度中心通过 `input_bindings` 绑定到目标 Schema 已声明字段。
+- 模块不得导入或调用 `orchestrator`，也不得直接调用其他任务模块。
+- 模块配置来自 `configs/default.yaml`、模块 YAML 和 CLI `--set`，不得硬编码数据集、权重或设备路径。
+- `scripts/train.py` 与 `scripts/evaluate.py` 必须暴露 `main(argv=None) -> int`，并支持 `--dry-run`。
+- 开发期权重、数据集、缓存和训练输出不得提交 Git。
+
+## PR 前验证
+
+```bash
+python -m pytest modules/change_detection/tests modules/change_captioning/tests -v
+python -m pytest orchestrator/tests tests -q --import-mode=importlib
+python scripts/train_module.py --module change_detection --dry-run
+python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
+python scripts/run.py --list-tools
+```
 
 ## 启动 Agent
 

@@ -281,7 +281,10 @@ git commit -m "修改了一些东西"       # 中文 + 模糊
 | 至少 1 人 Approve | 队员或队长通过 Review |
 | 无合并冲突 | 与 main 无冲突，或已解决 |
 | 模块测试通过 | `pytest modules/<模块>/tests/ -v` |
-| Schema 合规 | `validate_module.py` 验证通过 |
+| 全局契约测试通过 | `pytest orchestrator/tests tests -q --import-mode=importlib` |
+| Schema 合规 | 模块 Schema 测试通过，字段与 `docs/schemas/` 一致 |
+| 统一入口通过 | 训练/评测 `--dry-run` 和 `scripts/run.py --list-tools` 通过 |
+| 动态注册通过 | 类名与 `modules/__init__.py` 的 `MODULE_SPECS` 一致 |
 | 提交信息规范 | 符合 §3 的格式 |
 
 ### 5.3 合并后
@@ -357,7 +360,6 @@ git push origin main --force
 ---
 
 > **相关文档**:
-> - [GitHub 仓库创建流程](github-repo-guide.md)
 > - [编码规范](coding-standards.md)
 > - [合规检查清单](compliance-checklist.md)
 > - [CLAUDE.md](../CLAUDE.md) — 项目治理

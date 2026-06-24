@@ -1,6 +1,6 @@
 # 训练指南 — QLoRA 量化微调
 
-> **版本**: v1.0  
+> **版本**: v1.1
 > **创建日期**: 2026年6月  
 > **适用范围**: 队员B/C/D 的 MLLM 模块训练（变化描述、图像描述、视觉问答）
 
@@ -120,13 +120,36 @@ conda create -n starvision python=3.11 -y
 conda activate starvision
 ```
 
+项目负责人本机统一解释器：
+
+```text
+D:\anaconda3\envs\starvision\python.exe
+```
+
+所有 `pip`、训练和评测命令必须通过目标环境的 `python -m ...` 执行，避免把依赖
+安装到系统 Python。
+
 ### 3.2 安装依赖
 
-```bash
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
-pip install transformers accelerate peft bitsandbytes datasets
-pip install tensorboard wandb  # 可选：训练监控
+```powershell
+& 'D:\anaconda3\envs\starvision\python.exe' -m pip install -r requirements.txt
+& 'D:\anaconda3\envs\starvision\python.exe' -m pip check
 ```
+
+负责人环境已验证的核心运行栈（2026-06-24）：
+
+| 组件 | 版本 |
+|------|------|
+| Python | 3.11 |
+| PyTorch | 2.11.0+cu128 |
+| torchvision | 0.26.0+cu128 |
+| transformers | 5.12.1 |
+| bitsandbytes | 0.49.2 |
+| accelerate | 1.14.0 |
+| GPU | NVIDIA GeForce RTX 5060 8GB |
+
+`peft`、`datasets` 等训练依赖必须在训练前单独验证；不能因为推理模型加载成功就认定
+QLoRA 训练环境完整。
 
 ### 3.3 验证安装
 
@@ -156,7 +179,7 @@ print("✅ 环境就绪")
 import torch
 from transformers import (
     Qwen2VLForConditionalGeneration,
-    AutoProcessor,
+    Qwen2VLProcessor,
     BitsAndBytesConfig,
 )
 
@@ -175,7 +198,7 @@ model = Qwen2VLForConditionalGeneration.from_pretrained(
 )
 
 # ── 加载处理器 ──
-processor = AutoProcessor.from_pretrained("Qwen/Qwen2-VL-2B-Instruct")
+processor = Qwen2VLProcessor.from_pretrained("Qwen/Qwen2-VL-2B-Instruct")
 ```
 
 ### 4.2 4-bit 加载（备选，显存紧张时使用）
@@ -214,6 +237,7 @@ print_memory()
 
 ```python
 from peft import LoraConfig, get_peft_model, TaskType
+from peft import prepare_model_for_kbit_training
 
 lora_config = LoraConfig(
     r=64,                    # 秩 — 越大表达能力越强，越大越重
@@ -231,6 +255,7 @@ lora_config = LoraConfig(
     task_type=TaskType.CAUSAL_LM,
 )
 
+model = prepare_model_for_kbit_training(model)
 model = get_peft_model(model, lora_config)
 model.print_trainable_parameters()
 # trainable params: 20,185,088 || all params: 2,020,185,088 || trainable%: 0.999%
@@ -276,12 +301,17 @@ import argparse
 import torch
 from transformers import (
     Qwen2VLForConditionalGeneration,
-    AutoProcessor,
+    Qwen2VLProcessor,
     BitsAndBytesConfig,
     Trainer,
     TrainingArguments,
 )
-from peft import LoraConfig, get_peft_model, TaskType
+from peft import (
+    LoraConfig,
+    get_peft_model,
+    prepare_model_for_kbit_training,
+    TaskType,
+)
 from datasets import load_dataset
 import os
 
@@ -345,10 +375,16 @@ lora_config = LoraConfig(
     task_type=TaskType.CAUSAL_LM,
 )
 
+model = prepare_model_for_kbit_training(model)
+
 if args.resume_from:
     # 从已有 adapter 继续训练
     from peft import PeftModel
-    model = PeftModel.from_pretrained(model, args.resume_from)
+    model = PeftModel.from_pretrained(
+        model,
+        args.resume_from,
+        is_trainable=True,
+    )
     print(f"从 {args.resume_from} 恢复训练")
 else:
     model = get_peft_model(model, lora_config)
@@ -624,7 +660,7 @@ watch -n 1 nvidia-smi
 
 > **相关文档**:
 > - [接口规范](interface-spec.md)
-> - [系统资源估算](../../系统资源估算与可行性分析.md)
+> - [系统资源估算](../系统资源估算与可行性分析.md)
 > - [变化检测模块设计](modules/change-detection.md) — 蒸馏训练
 > - [视觉定位模块设计](modules/visual-grounding.md) — 跨任务迁移
 > - [目标计数模块设计](modules/object-counting.md) — 蒸馏训练

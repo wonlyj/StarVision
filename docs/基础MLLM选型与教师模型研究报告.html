@@ -312,7 +312,7 @@
 <div class="highlight-box">
   <strong>蒸馏评估：⭐⭐⭐⭐⭐ 最适合作为变化检测教师</strong><br>
   SkySense 在变化检测任务上的表现超越 18 个竞品。其 HR backbone (SwinV2-Huge，~600M) 可抽取后作为教师特征提取器，对 TinyCD (5M) 进行知识蒸馏。但 teacher (~600M) 到 student (5M) 的跨越较大，需要仔细设计蒸馏策略。<br><br>
-  <strong>建议用法：</strong>下载 SkySense HR backbone → 在 LEVIR-MCI 上微调变化检测头 → 作为 MCINet 之上的第二教师（多教师蒸馏）→ 蒸馏到 TinyCD。
+  <strong>建议用法：</strong>下载 SkySense HR backbone → 在 LEVIR-MCI 固定划分上微调变化检测头 → 作为 MCI model 之外的候选特征教师 → 验证显著优于学生基线后再蒸馏到 TinyCD。
 </div>
 
 <h3>2.2 HyperFree — GitHub 链接分析</h3>
@@ -365,12 +365,12 @@
 <div class="card-grid">
   <div class="card">
     <h3 style="margin-top:0">MTKD-CD <span class="badge badge-green">变化检测专用</span></h3>
-    <p style="color:var(--dim)">IEEE TGRS 2026 · 多教师知识蒸馏</p>
+    <p style="color:var(--dim)">2025 预印本 · 多教师知识蒸馏框架</p>
     <ul>
       <li>获 <strong>2024"吉林一号"杯第 1 名</strong>（预赛）</li>
       <li>多教师蒸馏框架：3 个教师 → 1 个学生</li>
       <li>Origin-Partition 策略按变化面积比划分训练数据</li>
-      <li><span class="check">✅</span> 权重开源 <a href="https://github.com/circlelzy/mtkd-cd" style="color:var(--accent)">GitHub: circleLZY/MTKD-CD</a></li>
+      <li><span class="check">✅</span> 代码与配置公开 <a href="https://github.com/circlelzy/mtkd-cd" style="color:var(--accent)">GitHub: circleLZY/MTKD-CD</a>；它是框架，不是单一教师检查点</li>
     </ul>
   </div>
   <div class="card">
@@ -379,7 +379,7 @@
     <ul>
       <li>双教师：多光谱教师 + 光学 VFM 教师</li>
       <li>分割 <strong>+3.64pp</strong> · 变化检测 <strong>+1.2pp</strong> · 分类 <strong>+1.31pp</strong></li>
-      <li><span class="check">✅</span> 项目页 <a href="https://wolfilip.github.io/DEO/" style="color:var(--accent)">wolfilip.github.io/DEO/</a></li>
+      <li><span class="check">✅</span> 项目页 <a href="https://wolfilip.github.io/DEO/" style="color:var(--accent)">wolfilip.github.io/DEO/</a>；代码可用性需在采用前单独核验</li>
     </ul>
   </div>
   <div class="card">
@@ -485,7 +485,7 @@
     <tr>
       <td><strong>变化检测</strong></td>
       <td><span class="badge badge-purple">多教师蒸馏</span></td>
-      <td>MCINet + SkySense backbone</td>
+      <td>MCI model + SkySense backbone</td>
       <td>LEVIR-CC + CVPR 2024</td>
       <td>~50M + ~600M</td>
       <td>TinyCD</td>
@@ -562,9 +562,9 @@
   <div class="card">
     <h3 style="margin-top:0">需自行训练的教师</h3>
     <table>
-      <tr><td style="width:140px">MCINet</td><td>LEVIR-CC 论文官方仓库提供代码，需在 LEVIR-MCI 上自行训练 (~8h)</td></tr>
+      <tr><td style="width:140px">MCI model</td><td>官方 Change-Agent 仓库提供实现，需在 LEVIR-MCI 固定划分上自行复现</td></tr>
       <tr><td>YOLOv8-L (RS)</td><td>Ultralytics 提供预训练 backbone，需在 RS 检测数据上微调 (~4h)</td></tr>
-      <tr><td>ChangeFormer</td><td>GitHub 开源代码，可在 LEVIR-MCI 上训练替代 MCINet (~6h)</td></tr>
+      <tr><td>ChangeFormer</td><td>GitHub 开源代码，可在 LEVIR-MCI 上训练并作为 MCI model 的备选教师</td></tr>
     </table>
   </div>
 </div>
@@ -594,7 +594,7 @@
   <strong>🗺️ 行动路线图</strong>
   <ol style="margin-top:0.5rem">
     <li><strong>第1步</strong> — 下载 SkySense HR backbone + GeoPix 权重，验证蒸馏可行性（2天）</li>
-    <li><strong>第2步</strong> — 训练 MCINet 教师模型（8h GPU）→ 蒸馏到 TinyCD（2h GPU）</li>
+    <li><strong>第2步</strong> — 在固定划分上复现 MCI model 教师与 TinyCD 学生基线，确认教师显著更强后再蒸馏</li>
     <li><strong>第3步</strong> — 基于 Qwen2-VL-2B + GeoPix 软标签，训练图像描述/VQA LoRA（各4h）</li>
     <li><strong>第4步</strong> — 如果 Qwen2-VL-2B 精度不达预期，切换到 InternVL3.5-2B（需额外 1 天）</li>
     <li><strong>第5步</strong> — 所有教师模型在蒸馏完成后删除，不进入最终系统</li>
