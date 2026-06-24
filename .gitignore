@@ -57,6 +57,15 @@ desktop.ini
 tmp/
 temp/
 
+# ──── Claude Code ────
+.claude/
+AGENTS.md
+
+# ──── 其他 AI 工具 ────
+.codex/
+.agents/
+.pytest_cache/
+
 # ──── 下载脚本 ────
 download_model.py
 
