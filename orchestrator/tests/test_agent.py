@@ -182,3 +182,26 @@ def test_end_to_end_counting_passes_image_and_object_type():
     assert tools["object_counting"].calls[-1]["image"] == "ship.png"
     assert tools["object_counting"].calls[-1]["object_type"] == "ship"
     assert "完成 1 项任务" in response
+
+
+def test_external_system_prompt_is_loaded(tmp_path):
+    prompt = tmp_path / "system.txt"
+    prompt.write_text(
+        "Custom orchestrator\n{module_list}",
+        encoding="utf-8",
+    )
+    registry = ToolRegistry()
+    registry.register(DummyTool("image_captioning", ["image"]))
+
+    agent = StarVisionAgent(
+        registry,
+        config={
+            "orchestrator": {
+                "system_prompt_path": str(prompt),
+            },
+        },
+    )
+
+    rendered = agent.get_system_prompt()
+    assert rendered.startswith("Custom orchestrator")
+    assert "image_captioning" in rendered

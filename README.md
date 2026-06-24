@@ -28,6 +28,40 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 # 方式B: 团队成员互传（U盘/移动硬盘）
 ```
 
+## 统一入口
+
+```bash
+# 查看当前已经实现并可注册的模块
+python scripts/run.py --list-tools
+
+# 自然语言推理
+python scripts/run.py \
+  --query "图中有多少艘船？" \
+  --image image=examples/ships.png
+
+# 双时相推理
+python scripts/run.py \
+  --query "检测并描述两期图像的变化" \
+  --image image_t1=examples/before.png \
+  --image image_t2=examples/after.png
+
+# 训练与评测分发
+python scripts/train_module.py --module change_detection --precision fp16
+python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
+
+# 仅检查分发计划，不实际执行
+python scripts/train_module.py --module change_detection --dry-run
+python scripts/evaluate.py --module all --dataset all --dry-run
+```
+
+配置默认从 `configs/default.yaml` 加载。命令行可通过
+`--set system.device=cpu` 覆盖配置；环境变量使用
+`STARVISION__SYSTEM__DEVICE=cpu` 格式。
+
+各模块的 `scripts/train.py` 和 `scripts/evaluate.py` 应提供
+`main(argv=None) -> int`，供统一入口调用。模块尚未实现时，统一入口会返回明确错误，
+不会将空占位脚本视为成功。
+
 ## 项目结构
 
 ```
@@ -67,7 +101,7 @@ StarVision/
 ├── orchestrator/              # 调度中心
 ├── shared/                    # 共享组件
 ├── configs/                   # 全局配置
-├── scripts/                   # 训练/评测脚本
+├── scripts/                   # 统一推理/训练/评测入口
 ├── models/                    # 模型获取说明
 ├── datasets/                  # 数据集（不入仓库）
 └── tests/                     # 集成测试

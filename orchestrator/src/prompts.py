@@ -51,9 +51,16 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 {{
     "tasks": [
         {{
+            "task_id": "此任务的唯一标识，如 count_ships",
             "tool": "模块名（必须在上述列表中）",
             "inputs": {{"参数名": "参数值"}},
-            "depends_on": ["依赖的前置任务tool名"],
+            "depends_on": ["依赖的前置任务task_id"],
+            "input_bindings": {{
+                "目标模块已声明的输入字段": {{
+                    "task_id": "来源任务task_id",
+                    "output": "来源结果中的可选点分路径"
+                }}
+            }},
             "label": "此步骤的简短中文描述"
         }}
     ],
@@ -70,15 +77,19 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 {{
     "tasks": [
         {{
+            "task_id": "detect_changes",
             "tool": "change_detection",
             "inputs": {{"image_t1": "<from_user>", "image_t2": "<from_user>"}},
             "depends_on": [],
+            "input_bindings": {{}},
             "label": "检测变化区域"
         }},
         {{
+            "task_id": "describe_changes",
             "tool": "change_captioning",
             "inputs": {{"image_t1": "<from_user>", "image_t2": "<from_user>"}},
             "depends_on": [],
+            "input_bindings": {{}},
             "label": "描述变化内容"
         }}
     ],
@@ -93,9 +104,11 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 {{
     "tasks": [
         {{
+            "task_id": "count_ships",
             "tool": "object_counting",
             "inputs": {{"image": "<from_user>", "object_type": "ship", "counting_mode": "overall"}},
             "depends_on": [],
+            "input_bindings": {{}},
             "label": "统计船只数量"
         }}
     ],
@@ -110,9 +123,11 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 {{
     "tasks": [
         {{
+            "task_id": "locate_tanker",
             "tool": "visual_grounding",
             "inputs": {{"image": "<from_user>", "referring_expression": "红色的油罐车"}},
             "depends_on": [],
+            "input_bindings": {{}},
             "label": "定位红色油罐车"
         }}
     ],
@@ -127,9 +142,11 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 {{
     "tasks": [
         {{
+            "task_id": "describe_image",
             "tool": "image_captioning",
             "inputs": {{"image": "<from_user>", "style": "detailed", "language": "zh"}},
             "depends_on": [],
+            "input_bindings": {{}},
             "label": "生成图像描述"
         }}
     ],

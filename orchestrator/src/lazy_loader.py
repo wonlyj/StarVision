@@ -50,12 +50,23 @@ class LazyModuleLoader:
         if module is None:
             raise ValueError(f"Module '{module_name}' not found in registry")
 
+        # BaseModule v1 initializes eagerly. Treat an existing model as loaded
+        # instead of calling _load_model() a second time.
+        if getattr(module, "model", None) is not None:
+            self.loaded_modules.add(module_name)
+            self._last_used[module_name] = 0
+            return
+
         logger.info(f"[LazyLoader] Loading {module_name}...")
         module.model = module._load_model()
+        if module.model is None:
+            raise RuntimeError(
+                f"Module '{module_name}' returned no model from _load_model()"
+            )
         self.loaded_modules.add(module_name)
         self._last_used[module_name] = 0
         logger.info(f"[LazyLoader] {module_name} loaded "
-                    f"(GPU: {torch.cuda.memory_allocated()/1024**3:.1f} GB)")
+                    f"(GPU: {self._allocated_gb():.1f} GB)")
 
     def unload(self, module_name: str):
         """
@@ -71,17 +82,17 @@ class LazyModuleLoader:
         if module is None:
             return
 
-        del module.model
         module.model = None
         self.loaded_modules.discard(module_name)
         self._last_used.pop(module_name, None)
 
         import gc
         gc.collect()
-        torch.cuda.empty_cache()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
         logger.info(f"[LazyLoader] {module_name} unloaded "
-                    f"(GPU: {torch.cuda.memory_allocated()/1024**3:.1f} GB)")
+                    f"(GPU: {self._allocated_gb():.1f} GB)")
 
     def unload_idle(self, max_idle_calls: int = 10):
         """
@@ -104,7 +115,22 @@ class LazyModuleLoader:
         """返回当前显存使用情况"""
         gb = 1024 ** 3
         return {
-            "allocated_gb": round(torch.cuda.memory_allocated() / gb, 2),
-            "reserved_gb": round(torch.cuda.memory_reserved() / gb, 2),
+            "allocated_gb": (
+                round(torch.cuda.memory_allocated() / gb, 2)
+                if torch.cuda.is_available()
+                else 0.0
+            ),
+            "reserved_gb": (
+                round(torch.cuda.memory_reserved() / gb, 2)
+                if torch.cuda.is_available()
+                else 0.0
+            ),
             "loaded_modules": list(self.loaded_modules),
         }
+
+    @staticmethod
+    def _allocated_gb() -> float:
+        """Return allocated CUDA memory without requiring a CUDA device."""
+        if not torch.cuda.is_available():
+            return 0.0
+        return torch.cuda.memory_allocated() / 1024 ** 3

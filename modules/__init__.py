@@ -1,61 +1,97 @@
-"""
-modules/ — 任务模块注册
+"""Task module discovery and registration."""
 
-所有模块通过 Tool Registry 注册到调度中心。
-各队员负责实现各自模块，队员A负责集成。
-"""
+from __future__ import annotations
+
+from importlib import import_module
+from typing import Any, Dict, Optional, Tuple
+import logging
 
 from modules.base_module import BaseModule
 
-# 队员B 的模块（待实现后取消注释）
-# from modules.change_detection.src.module import ChangeDetectionModule
-# from modules.change_captioning.src.module import ChangeCaptioningModule
 
-# 队员C 的模块（待实现后取消注释）
-# from modules.image_captioning.src.module import ImageCaptioningModule
-# from modules.visual_qa.src.module import VisualQAModule
+logger = logging.getLogger(__name__)
 
-# 队员D 的模块（待实现后取消注释）
-# from modules.visual_grounding.src.module import VisualGroundingModule
-# from modules.object_counting.src.module import ObjectCountingModule
+MODULE_SPECS: Dict[str, Tuple[str, str]] = {
+    "change_detection": (
+        "modules.change_detection.src.module",
+        "ChangeDetectionModule",
+    ),
+    "change_captioning": (
+        "modules.change_captioning.src.module",
+        "ChangeCaptioningModule",
+    ),
+    "image_captioning": (
+        "modules.image_captioning.src.module",
+        "ImageCaptioningModule",
+    ),
+    "visual_qa": (
+        "modules.visual_qa.src.module",
+        "VisualQAModule",
+    ),
+    "visual_grounding": (
+        "modules.visual_grounding.src.module",
+        "VisualGroundingModule",
+    ),
+    "object_counting": (
+        "modules.object_counting.src.module",
+        "ObjectCountingModule",
+    ),
+}
 
-def register_all_modules(configs: dict = None):
+
+class ModuleRegistrationError(RuntimeError):
+    """Raised when an enabled module cannot be registered."""
+
+
+def register_all_modules(
+    configs: Optional[Dict[str, Dict[str, Any]]] = None,
+    registry=None,
+    strict: bool = False,
+):
     """
-    注册所有任务模块到全局工具注册中心。
+    Discover and register enabled task modules.
 
-    在系统启动时调用一次。
+    During parallel development, missing module implementations are reported
+    and skipped unless ``strict`` is enabled.
     """
-    from orchestrator.src.tool_registry import get_registry
-    registry = get_registry()
+    if registry is None:
+        from orchestrator.src.tool_registry import get_registry
+        registry = get_registry()
 
-    # ──── 队员B 的模块 ────
-    # registry.register(ChangeDetectionModule(
-    #     configs.get("change_detection", {})
-    # ))
-    # registry.register(ChangeCaptioningModule(
-    #     configs.get("change_captioning", {})
-    # ))
+    configs = configs or {}
+    errors = []
 
-    # ──── 队员C 的模块 ────
-    # registry.register(ImageCaptioningModule(
-    #     configs.get("image_captioning", {})
-    # ))
-    # registry.register(VisualQAModule(
-    #     configs.get("visual_qa", {})
-    # ))
+    for module_name, (module_path, class_name) in MODULE_SPECS.items():
+        module_config = dict(configs.get(module_name, {}))
+        if not module_config.get("enabled", True):
+            continue
+        if registry.get(module_name) is not None:
+            continue
 
-    # ──── 队员D 的模块 ────
-    # registry.register(VisualGroundingModule(
-    #     configs.get("visual_grounding", {})
-    # ))
-    # registry.register(ObjectCountingModule(
-    #     configs.get("object_counting", {})
-    # ))
+        try:
+            imported = import_module(module_path)
+            module_class = getattr(imported, class_name)
+            if not issubclass(module_class, BaseModule):
+                raise TypeError(
+                    f"{class_name} must inherit modules.base_module.BaseModule"
+                )
+            registry.register(module_class(module_config))
+        except Exception as error:
+            message = f"{module_name}: {error}"
+            errors.append(message)
+            logger.warning("[Modules] Cannot register %s", message)
 
-    print(f"[System] Registered {len(registry._tools)} modules: "
-          f"{list(registry._tools.keys())}")
-    print("[System] (Module implementations pending — "
-          "uncomment register_all_modules when ready)")
+    if errors and strict:
+        raise ModuleRegistrationError(
+            "Failed to register enabled modules:\n- "
+            + "\n- ".join(errors)
+        )
+    return registry
 
 
-__all__ = ["BaseModule", "register_all_modules"]
+__all__ = [
+    "BaseModule",
+    "MODULE_SPECS",
+    "ModuleRegistrationError",
+    "register_all_modules",
+]

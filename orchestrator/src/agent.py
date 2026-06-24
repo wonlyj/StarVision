@@ -14,13 +14,22 @@
 队员A 负责维护。
 """
 
+from collections import defaultdict
 from typing import Dict, List, Any, Optional
-from dataclasses import dataclass, field
 from pathlib import Path
 import json
 import re
 import logging
+import time
 
+from orchestrator.src.execution import (
+    ExecutionContext,
+    ExecutionStep,
+    PlanValidationError,
+    ProcessResult,
+    ResultBinding,
+    TaskPlan,
+)
 from orchestrator.src.tool_registry import ToolRegistry
 from orchestrator.src.lazy_loader import LazyModuleLoader
 from orchestrator.src.prompts import (
@@ -33,29 +42,6 @@ from orchestrator.src.prompts import (
 )
 
 logger = logging.getLogger(__name__)
-
-
-# ═══════════════════════════════════════════════
-# 数据类
-# ═══════════════════════════════════════════════
-
-@dataclass
-class TaskPlan:
-    """单个任务的执行计划"""
-    tool_name: str
-    inputs: Dict[str, Any]
-    depends_on: List[str] = field(default_factory=list)
-    label: str = ""
-
-
-@dataclass
-class ExecutionStep:
-    """执行步骤（含结果）"""
-    plan: TaskPlan
-    status: str = "pending"  # pending | running | success | failed
-    result: Optional[Dict[str, Any]] = None
-    error: Optional[str] = None
-    duration_ms: Optional[float] = None
 
 
 # ═══════════════════════════════════════════════
@@ -87,6 +73,8 @@ class StarVisionAgent:
         self.registry = tool_registry
         self.loader = lazy_loader or LazyModuleLoader(tool_registry)
         self.config = config or {}
+        self.system_prompt_template = self._load_system_prompt_template()
+        self.last_execution_context: Optional[ExecutionContext] = None
 
         # ── MLLM 状态 ──
         self.mllm = None
@@ -250,19 +238,40 @@ class StarVisionAgent:
         Returns:
             自然语言回复
         """
-        # Step 1: 意图解析
+        return self.process_detailed(user_query, images).response
+
+    def process_detailed(
+        self,
+        user_query: str,
+        images: Optional[Dict[str, Any]] = None,
+    ) -> ProcessResult:
+        """Process a query and return the plan, execution report, and response."""
         intent = self._parse_intent(user_query)
 
-        # Step 2: 任务分解 + 生成执行计划
-        plan = self._decompose_task(intent, images or {})
+        try:
+            plan = self._decompose_task(intent, images or {})
+        except PlanValidationError as error:
+            logger.error("[Agent] Invalid task plan: %s", error)
+            context = ExecutionContext(plan=[])
+            self.last_execution_context = context
+            response = f"任务规划失败：{error}"
+            return ProcessResult(
+                query=user_query,
+                intent=intent,
+                plan=[],
+                context=context,
+                response=response,
+            )
 
-        # Step 3: 执行计划（处理依赖关系）
-        steps = self._execute_plan(plan)
-
-        # Step 4: 生成回复
-        response = self._generate_response(user_query, steps)
-
-        return response
+        context = self.execute_plan(plan)
+        response = self._generate_response(user_query, context.steps)
+        return ProcessResult(
+            query=user_query,
+            intent=intent,
+            plan=plan,
+            context=context,
+            response=response,
+        )
 
     # ═══════════════════════════════════════════════
     # 意图解析
@@ -324,7 +333,13 @@ class StarVisionAgent:
 
         # 调用 MLLM（纯文本模式，不需要图像）
         messages = [
-            {"role": "system", "content": "You are a JSON output assistant. Output valid JSON only."},
+            {
+                "role": "system",
+                "content": (
+                    self.get_system_prompt()
+                    + "\n仅输出符合要求的 JSON，不要输出解释。"
+                ),
+            },
             {"role": "user", "content": prompt},
         ]
         raw_output = self._call_mllm_text(messages)
@@ -528,8 +543,14 @@ class StarVisionAgent:
         """
         plans: List[TaskPlan] = []
         available = set(self.registry.list_tools().keys())
+        raw_tasks = [
+            task for task in intent.get("tasks", [])
+            if isinstance(task, dict)
+        ]
+        tool_counts: Dict[str, int] = defaultdict(int)
+        raw_dependencies: Dict[str, List[str]] = {}
 
-        for task in intent.get("tasks", []):
+        for task in raw_tasks:
             tool_name = task.get("tool", "")
 
             # 验证工具存在
@@ -540,32 +561,142 @@ class StarVisionAgent:
                 )
                 continue
 
+            tool_counts[tool_name] += 1
+            task_id = task.get("task_id") or (
+                f"{tool_name}_{tool_counts[tool_name]}"
+            )
+            self._validate_task_id(task_id)
+
             # 解析输入参数
             inputs = self._resolve_inputs(task.get("inputs", {}), images, tool_name)
 
-            # 验证 depends_on 引用的工具存在
-            depends_on = []
-            for dep in task.get("depends_on", []):
-                if dep in available:
-                    depends_on.append(dep)
-                else:
-                    logger.warning(f"[Agent] Dependency '{dep}' not found, ignoring")
+            raw_bindings = task.get("input_bindings", {})
+            if not isinstance(raw_bindings, dict):
+                raise PlanValidationError(
+                    f"Task '{task_id}' input_bindings must be an object"
+                )
+            bindings = {
+                field_name: ResultBinding.from_value(binding)
+                for field_name, binding in raw_bindings.items()
+            }
+
+            dependencies = task.get("depends_on", [])
+            if not isinstance(dependencies, list) or not all(
+                isinstance(dependency, str) for dependency in dependencies
+            ):
+                raise PlanValidationError(
+                    f"Task '{task_id}' depends_on must be a string array"
+                )
 
             plan = TaskPlan(
                 tool_name=tool_name,
                 inputs=inputs,
-                depends_on=depends_on,
+                depends_on=[],
                 label=task.get("label", tool_name),
+                task_id=task_id,
+                input_bindings=bindings,
             )
             plans.append(plan)
+            raw_dependencies[task_id] = dependencies
 
-        # 拓扑排序：确保依赖的任务排在前面
+        self._resolve_dependency_references(plans, raw_dependencies)
         plans = self._topological_sort(plans)
 
         logger.info(
             f"[Agent] Task plan: {' → '.join(p.tool_name for p in plans) if plans else 'empty'}"
         )
         return plans
+
+    @staticmethod
+    def _validate_task_id(task_id: Any) -> None:
+        """Validate the stable identifier used by dependencies and results."""
+        if not isinstance(task_id, str) or not re.fullmatch(
+            r"[A-Za-z][A-Za-z0-9_-]*", task_id
+        ):
+            raise PlanValidationError(
+                f"Invalid task_id '{task_id}'. Use letters, numbers, '_' or '-' "
+                "and start with a letter."
+            )
+
+    def _resolve_dependency_references(
+        self,
+        plans: List[TaskPlan],
+        raw_dependencies: Dict[str, List[str]],
+    ) -> None:
+        """Resolve task IDs and unambiguous legacy tool-name dependencies."""
+        task_ids = {plan.task_id for plan in plans}
+        if len(task_ids) != len(plans):
+            raise PlanValidationError("Task IDs must be unique within one plan")
+
+        tool_to_task_ids: Dict[str, List[str]] = defaultdict(list)
+        for plan in plans:
+            tool_to_task_ids[plan.tool_name].append(plan.task_id)
+
+        for plan in plans:
+            resolved: List[str] = []
+            for dependency in raw_dependencies.get(plan.task_id, []):
+                if dependency in task_ids:
+                    resolved.append(dependency)
+                    continue
+
+                candidates = tool_to_task_ids.get(dependency, [])
+                if len(candidates) == 1:
+                    resolved.append(candidates[0])
+                    continue
+                if len(candidates) > 1:
+                    raise PlanValidationError(
+                        f"Dependency '{dependency}' for task '{plan.task_id}' "
+                        "is ambiguous; reference a task_id instead"
+                    )
+                raise PlanValidationError(
+                    f"Dependency '{dependency}' for task '{plan.task_id}' "
+                    "does not exist"
+                )
+
+            plan.depends_on = list(dict.fromkeys(resolved))
+            normalized_bindings: Dict[str, ResultBinding] = {}
+            for field_name, binding in plan.input_bindings.items():
+                source_task_id = self._resolve_task_reference(
+                    binding.source_task_id,
+                    task_ids,
+                    tool_to_task_ids,
+                    plan.task_id,
+                )
+                normalized_binding = ResultBinding(
+                    source_task_id=source_task_id,
+                    source_path=binding.source_path,
+                )
+                normalized_bindings[field_name] = normalized_binding
+                if source_task_id not in task_ids:
+                    raise PlanValidationError(
+                        f"Binding source '{source_task_id}' for task "
+                        f"'{plan.task_id}' does not exist"
+                    )
+                if source_task_id not in plan.depends_on:
+                    plan.depends_on.append(source_task_id)
+            plan.input_bindings = normalized_bindings
+
+    @staticmethod
+    def _resolve_task_reference(
+        reference: str,
+        task_ids: set,
+        tool_to_task_ids: Dict[str, List[str]],
+        owner_task_id: str,
+    ) -> str:
+        """Resolve an exact task ID or an unambiguous legacy tool name."""
+        if reference in task_ids:
+            return reference
+        candidates = tool_to_task_ids.get(reference, [])
+        if len(candidates) == 1:
+            return candidates[0]
+        if len(candidates) > 1:
+            raise PlanValidationError(
+                f"Reference '{reference}' for task '{owner_task_id}' is "
+                "ambiguous; use task_id"
+            )
+        raise PlanValidationError(
+            f"Reference '{reference}' for task '{owner_task_id}' does not exist"
+        )
 
     def _resolve_inputs(
         self, raw_inputs: Dict[str, Any], images: Dict[str, Any], tool_name: str
@@ -640,33 +771,118 @@ class StarVisionAgent:
         if not plans:
             return plans
 
-        name_to_plan = {p.tool_name: p for p in plans}
-        in_degree: Dict[str, int] = {p.tool_name: 0 for p in plans}
-        adj: Dict[str, List[str]] = {p.tool_name: [] for p in plans}
+        self._assign_missing_task_ids(plans)
+        task_to_plan = {plan.task_id: plan for plan in plans}
+        if len(task_to_plan) != len(plans):
+            raise PlanValidationError("Task IDs must be unique within one plan")
+
+        self._resolve_legacy_plan_dependencies(plans)
+        in_degree: Dict[str, int] = {plan.task_id: 0 for plan in plans}
+        adjacency: Dict[str, List[str]] = {
+            plan.task_id: [] for plan in plans
+        }
 
         for plan in plans:
-            for dep in plan.depends_on:
-                if dep in adj:
-                    adj[dep].append(plan.tool_name)
-                    in_degree[plan.tool_name] += 1
+            if plan.task_id in plan.depends_on:
+                raise PlanValidationError(
+                    f"Task '{plan.task_id}' cannot depend on itself"
+                )
+            for dependency in plan.depends_on:
+                if dependency not in adjacency:
+                    raise PlanValidationError(
+                        f"Task '{plan.task_id}' depends on unknown task "
+                        f"'{dependency}'"
+                    )
+                adjacency[dependency].append(plan.task_id)
+                in_degree[plan.task_id] += 1
 
         # Kahn 算法
-        queue = [name for name, deg in in_degree.items() if deg == 0]
-        sorted_names = []
+        queue = [
+            plan.task_id for plan in plans
+            if in_degree[plan.task_id] == 0
+        ]
+        sorted_task_ids: List[str] = []
 
         while queue:
-            name = queue.pop(0)
-            sorted_names.append(name)
-            for neighbor in adj[name]:
+            task_id = queue.pop(0)
+            sorted_task_ids.append(task_id)
+            for neighbor in adjacency[task_id]:
                 in_degree[neighbor] -= 1
                 if in_degree[neighbor] == 0:
                     queue.append(neighbor)
 
-        # 未排序的（循环依赖或依赖不存在）追加到末尾
-        remaining = [name for name in name_to_plan if name not in sorted_names]
-        sorted_names.extend(remaining)
+        if len(sorted_task_ids) != len(plans):
+            cyclic = [
+                task_id for task_id, degree in in_degree.items()
+                if degree > 0
+            ]
+            raise PlanValidationError(
+                "Task plan contains a dependency cycle involving: "
+                + ", ".join(cyclic)
+            )
 
-        return [name_to_plan[name] for name in sorted_names]
+        return [task_to_plan[task_id] for task_id in sorted_task_ids]
+
+    def _assign_missing_task_ids(self, plans: List[TaskPlan]) -> None:
+        """Assign deterministic IDs to plans created through the Python API."""
+        counts: Dict[str, int] = defaultdict(int)
+        used = {plan.task_id for plan in plans if plan.task_id}
+        for plan in plans:
+            if plan.task_id:
+                self._validate_task_id(plan.task_id)
+                continue
+            counts[plan.tool_name] += 1
+            candidate = f"{plan.tool_name}_{counts[plan.tool_name]}"
+            while candidate in used:
+                counts[plan.tool_name] += 1
+                candidate = f"{plan.tool_name}_{counts[plan.tool_name]}"
+            plan.task_id = candidate
+            used.add(candidate)
+
+    def _resolve_legacy_plan_dependencies(
+        self, plans: List[TaskPlan]
+    ) -> None:
+        """Resolve tool-name dependencies for callers using the old API."""
+        task_ids = {plan.task_id for plan in plans}
+        tool_to_task_ids: Dict[str, List[str]] = defaultdict(list)
+        for plan in plans:
+            tool_to_task_ids[plan.tool_name].append(plan.task_id)
+
+        for plan in plans:
+            resolved: List[str] = []
+            for dependency in plan.depends_on:
+                if dependency in task_ids:
+                    resolved.append(dependency)
+                    continue
+                candidates = tool_to_task_ids.get(dependency, [])
+                if len(candidates) == 1:
+                    resolved.append(candidates[0])
+                    continue
+                if len(candidates) > 1:
+                    raise PlanValidationError(
+                        f"Dependency '{dependency}' is ambiguous; use task_id"
+                    )
+                raise PlanValidationError(
+                    f"Unknown dependency '{dependency}'"
+                )
+            plan.depends_on = list(dict.fromkeys(resolved))
+
+            normalized_bindings: Dict[str, ResultBinding] = {}
+            for field_name, raw_binding in plan.input_bindings.items():
+                binding = ResultBinding.from_value(raw_binding)
+                source_task_id = self._resolve_task_reference(
+                    binding.source_task_id,
+                    task_ids,
+                    tool_to_task_ids,
+                    plan.task_id,
+                )
+                normalized_bindings[field_name] = ResultBinding(
+                    source_task_id,
+                    binding.source_path,
+                )
+                if source_task_id not in plan.depends_on:
+                    plan.depends_on.append(source_task_id)
+            plan.input_bindings = normalized_bindings
 
     # ═══════════════════════════════════════════════
     # 执行计划
@@ -674,55 +890,56 @@ class StarVisionAgent:
 
     def _execute_plan(self, plan: List[TaskPlan]) -> List[ExecutionStep]:
         """
-        按依赖顺序执行计划。
+        Execute a plan and return its steps for backward compatibility.
 
-        支持:
-          - 依赖检查（depends_on 先于当前任务执行）
-          - 依赖结果注入（前置任务的输出作为当前任务输入）
-          - 单任务失败不阻断后续无依赖任务
+        New callers should prefer :meth:`execute_plan`, which also returns the
+        isolated execution context.
+        """
+        return self.execute_plan(plan).steps
+
+    def execute_plan(self, plan: List[TaskPlan]) -> ExecutionContext:
+        """
+        Execute tasks in dependency order.
+
+        Dependencies control ordering and failure propagation. Previous results
+        remain in ``ExecutionContext`` and enter module inputs only through an
+        explicit binding to a field declared by that module's input Schema.
 
         Args:
             plan: 有序的 TaskPlan 列表
 
         Returns:
-            ExecutionStep 列表（含执行结果）
+            Complete execution context.
         """
-        results: Dict[str, Dict] = {}
-        steps: List[ExecutionStep] = []
+        sorted_plan = self._topological_sort(plan)
+        context = ExecutionContext(plan=sorted_plan)
+        self.last_execution_context = context
 
-        for task in plan:
+        for task in sorted_plan:
             # 检查依赖是否满足
-            deps_ok = True
-            for dep in task.depends_on:
-                if dep not in results:
-                    logger.error(
-                        f"[Agent] Dependency '{dep}' not satisfied "
-                        f"for task '{task.tool_name}'"
-                    )
-                    step = ExecutionStep(
-                        plan=task,
-                        status="failed",
-                        error=f"Dependency '{dep}' not satisfied",
-                    )
-                    steps.append(step)
-                    deps_ok = False
-                    break
-
-            if not deps_ok:
+            unsatisfied = [
+                dependency for dependency in task.depends_on
+                if not context.is_successful(dependency)
+            ]
+            if unsatisfied:
+                error = (
+                    "Dependencies not satisfied: " + ", ".join(unsatisfied)
+                )
+                logger.error(
+                    "[Agent] %s for task '%s'", error, task.task_id
+                )
+                context.record(ExecutionStep(
+                    plan=task,
+                    status="skipped",
+                    error=error,
+                    error_type="DependencyError",
+                ))
                 continue
 
-            # 注入依赖结果
-            inputs = {**task.inputs}
-            for dep in task.depends_on:
-                inputs[f"_{dep}_result"] = results[dep]
-
-            # 确保模块已加载
-            self.loader.ensure_loaded(task.tool_name)
-
-            # 调用工具
-            import time
             start = time.time()
             try:
+                inputs = self._resolve_input_bindings(task, context)
+                self.loader.ensure_loaded(task.tool_name)
                 result = self.registry.call(task.tool_name, inputs)
                 duration = round((time.time() - start) * 1000, 2)
 
@@ -732,23 +949,61 @@ class StarVisionAgent:
                     status="success" if result_status == "success" else "failed",
                     result=result,
                     error=result.get("error") if result_status != "success" else None,
+                    error_type=(
+                        result.get("error_type")
+                        if result_status != "success"
+                        else None
+                    ),
                     duration_ms=duration,
                 )
-                if result_status == "success":
-                    results[task.tool_name] = result
             except Exception as e:
                 duration = round((time.time() - start) * 1000, 2)
                 step = ExecutionStep(
                     plan=task,
                     status="failed",
                     error=str(e),
+                    error_type=type(e).__name__,
                     duration_ms=duration,
                 )
-                logger.error(f"[Agent] {task.tool_name} failed: {e}")
+                logger.error(
+                    "[Agent] Task '%s' (%s) failed: %s",
+                    task.task_id,
+                    task.tool_name,
+                    e,
+                )
 
-            steps.append(step)
+            context.record(step)
 
-        return steps
+        return context
+
+    def _resolve_input_bindings(
+        self,
+        task: TaskPlan,
+        context: ExecutionContext,
+    ) -> Dict[str, Any]:
+        """Resolve explicit result bindings without adding undeclared fields."""
+        inputs = dict(task.inputs)
+        if not task.input_bindings:
+            return inputs
+
+        module = self.registry.get(task.tool_name)
+        if module is None:
+            raise KeyError(f"Tool '{task.tool_name}' is not registered")
+        declared_fields = set(
+            module.input_schema.get("properties", {}).keys()
+        )
+
+        for target_field, binding in task.input_bindings.items():
+            if target_field not in declared_fields:
+                raise PlanValidationError(
+                    f"Task '{task.task_id}' binds undeclared input field "
+                    f"'{target_field}' for tool '{task.tool_name}'"
+                )
+            inputs[target_field] = context.get_output(
+                binding.source_task_id,
+                binding.source_path,
+            )
+        return inputs
 
     # ═══════════════════════════════════════════════
     # 回复生成
@@ -886,8 +1141,9 @@ class StarVisionAgent:
                 result.pop("error_type", None)
                 parts.append(f"状态: 成功 ({step.duration_ms}ms)")
                 parts.append(f"结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
-            elif step.status == "failed":
-                parts.append(f"状态: 失败")
+            elif step.status in ("failed", "skipped"):
+                status_text = "失败" if step.status == "failed" else "跳过"
+                parts.append(f"状态: {status_text}")
                 parts.append(f"错误: {step.error or '未知错误'}")
             else:
                 parts.append(f"状态: {step.status}")
@@ -1035,8 +1291,41 @@ class StarVisionAgent:
         """检查 MLLM 是否可用。"""
         return self._mllm_available
 
+    def _load_system_prompt_template(self) -> str:
+        """Load an optional external system prompt with a safe fallback."""
+        prompt_path = (
+            self.config.get("orchestrator", {}).get("system_prompt_path")
+        )
+        if not prompt_path:
+            return SYSTEM_PROMPT
+
+        path = Path(prompt_path)
+        if not path.is_absolute():
+            project_root = Path(
+                self.config.get("_meta", {}).get(
+                    "project_root",
+                    Path.cwd(),
+                )
+            )
+            path = project_root / path
+
+        try:
+            content = path.read_text(encoding="utf-8").strip()
+        except OSError as error:
+            logger.warning(
+                "[Agent] Cannot read system prompt '%s': %s. "
+                "Using built-in prompt.",
+                path,
+                error,
+            )
+            return SYSTEM_PROMPT
+        return content or SYSTEM_PROMPT
+
     def get_system_prompt(self) -> str:
         """生成完整的系统 Prompt（含工具描述）。"""
-        return SYSTEM_PROMPT.format(
-            tool_descriptions=self.registry.get_tool_prompts()
+        tool_descriptions = self.registry.get_tool_prompts()
+        return (
+            self.system_prompt_template
+            .replace("{tool_descriptions}", tool_descriptions)
+            .replace("{module_list}", tool_descriptions)
         )
