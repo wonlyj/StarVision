@@ -1,1 +1,52 @@
-# object_counting
+# Object-counting module defaults.
+enabled: true
+mock_mode: false
+device: "cuda:0"
+precision: "fp16"
+
+detector: "yolo_nano"
+checkpoint: "weights/object_detector.pth"
+input_size: [640, 640]
+model_width: 24
+min_confidence: 0.3
+nms_iou_threshold: 0.5
+max_detections: 300
+
+class_names:
+  - "vehicle"
+  - "ship"
+  - "airplane"
+  - "building"
+  - "tennis-court"
+  - "harbor"
+  - "bridge"
+  - "storage-tank"
+  - "baseball-diamond"
+  - "windmill"
+  - "ground-track-field"
+  - "overpass"
+  - "basketball-court"
+  - "swimming-pool"
+  - "stadium"
+  - "expressway-service-area"
+  - "trainstation"
+  - "roundabout"
+  - "airport"
+  - "expressway-toll-station"
+  - "chimney"
+  - "soccer-ball-field"
+  - "dam"
+  - "golffield"
+  - "helicopter"
+  - "container-crane"
+  - "helipad"
+
+data:
+  vrsbench_path: "datasets/VRSBench"
+  mme_realworld_path: "datasets/MME-Real-RS"
+
+training:
+  batch_size: 32
+  learning_rate: 0.001
+  epochs: 300
+  output_dir: "modules/object_counting/outputs"
