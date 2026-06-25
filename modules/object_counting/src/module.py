@@ -1,1 +1,306 @@
-# object_counting module.py — 待实现
+"""Object-counting task module."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Dict
+
+import torch
+from jsonschema import Draft7Validator
+
+from modules.base_module import BaseModule
+from modules.object_counting.src.model import (
+    DEFAULT_CLASS_NAMES,
+    DeterministicMockDetector,
+    TinyObjectDetector,
+    load_detector_checkpoint,
+)
+from modules.object_counting.src.utils import (
+    decode_detector_output,
+    filter_detections_by_region,
+    load_image_tensor,
+    normalize_object_type,
+    parse_input_size,
+    resolve_class_index,
+    validate_detection,
+)
+
+
+MODULE_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+
+class ObjectCountingModule(BaseModule):
+    """Count instances of a requested object category in a remote-sensing image."""
+
+    module_name = "object_counting"
+    description = (
+        "统计遥感图像中指定类型目标的数量，支持整图、区域和推理计数模式"
+    )
+    version = "0.1.0"
+
+    input_schema = {
+        "type": "object",
+        "required": ["image", "object_type"],
+        "properties": {
+            "image": {"type": "string", "description": "遥感图像路径"},
+            "object_type": {
+                "type": "string",
+                "description": (
+                    "目标类型，如 'vehicle', 'ship', 'building', "
+                    "'aircraft', 'harbor'"
+                ),
+            },
+            "region": {
+                "type": "string",
+                "description": (
+                    "可选：指定区域（自然语言描述），不填则计数整张图像"
+                ),
+            },
+            "counting_mode": {
+                "type": "string",
+                "enum": ["overall", "regional", "with_reasoning"],
+                "default": "overall",
+                "description": (
+                    "overall=整图计数, regional=区域计数, "
+                    "with_reasoning=需推理的计数"
+                ),
+            },
+        },
+        "additionalProperties": False,
+    }
+
+    output_schema = {
+        "type": "object",
+        "required": [
+            "status",
+            "module",
+            "module_version",
+            "inference_time_ms",
+            "count",
+            "object_type",
+        ],
+        "properties": {
+            "status": {"type": "string", "enum": ["success", "error"]},
+            "module": {"type": "string"},
+            "module_version": {"type": "string"},
+            "inference_time_ms": {"type": "number"},
+            "count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "目标数量",
+            },
+            "object_type": {"type": "string"},
+            "confidence": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 1.0,
+            },
+            "counting_mode": {"type": "string"},
+            "detection_details": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "bbox": {
+                            "type": "array",
+                            "items": {"type": "number"},
+                            "minItems": 4,
+                            "maxItems": 4,
+                        },
+                        "confidence": {"type": "number"},
+                    },
+                },
+                "description": "逐目标检测详情（可选）",
+            },
+            "error": {"type": "string"},
+            "error_type": {"type": "string"},
+        },
+    }
+
+    supported_datasets = ["VRSBench", "MME-RealWorld"]
+    weight_files = {"detector": "weights/object_detector.pth"}
+
+    def _load_model(self) -> Any:
+        """Load an explicit mock detector or a trained production checkpoint."""
+        if bool(self.config.get("mock_mode", False)):
+            return DeterministicMockDetector()
+
+        checkpoint = self._resolve_checkpoint_path()
+        if not checkpoint.is_file():
+            raise FileNotFoundError(
+                "Object-counting detector checkpoint not found: "
+                f"{checkpoint}. Set mock_mode=true only for interface tests."
+            )
+
+        detector_name = str(
+            self.config.get("detector", "yolo_nano")
+        ).lower()
+        if detector_name not in {"yolo_nano", "tiny_object_detector"}:
+            raise ValueError(
+                f"Unsupported detector '{detector_name}'"
+            )
+
+        class_names = self.config.get("class_names", DEFAULT_CLASS_NAMES)
+        width = int(self.config.get("model_width", 24))
+        model, metadata = load_detector_checkpoint(
+            str(checkpoint),
+            class_names=class_names,
+            width=width,
+        )
+        self.checkpoint_metadata = metadata
+        self._move_model_to_runtime(model)
+        model.eval()
+        return model
+
+    def preprocess(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
+        """Validate inputs and load the image tensor."""
+        Draft7Validator(self.input_schema).validate(inputs)
+
+        image_path = inputs["image"].strip()
+        object_type = inputs["object_type"].strip()
+        if not image_path:
+            raise ValueError("image must not be empty")
+        if not object_type:
+            raise ValueError("object_type must not be empty")
+
+        counting_mode = inputs.get("counting_mode", "overall")
+        region = inputs.get("region")
+        if counting_mode == "regional" and (
+            not isinstance(region, str) or not region.strip()
+        ):
+            raise ValueError(
+                "region is required when counting_mode='regional'"
+            )
+
+        input_size = parse_input_size(
+            self.config.get("input_size", [640, 640])
+        )
+        image_tensor, original_size = load_image_tensor(
+            image_path,
+            input_size,
+        )
+        return {
+            "image": image_tensor,
+            "image_path": image_path,
+            "original_size": original_size,
+            "object_type": object_type,
+            "normalized_object_type": normalize_object_type(object_type),
+            "region": region.strip() if isinstance(region, str) else None,
+            "counting_mode": counting_mode,
+        }
+
+    def infer(self, processed_inputs: Dict[str, Any]) -> list[Dict[str, Any]]:
+        """Run mock or production detector inference."""
+        if isinstance(self.model, DeterministicMockDetector):
+            return self.model.predict(processed_inputs)
+        if not isinstance(self.model, TinyObjectDetector):
+            raise TypeError(
+                "Loaded detector does not implement the expected model contract"
+            )
+
+        class_index = resolve_class_index(
+            processed_inputs["object_type"],
+            self.model.class_names,
+        )
+        image = processed_inputs["image"].to(self.device)
+        if self._runtime_dtype() != torch.float32:
+            image = image.to(dtype=self._runtime_dtype())
+
+        with torch.inference_mode():
+            raw_output = self.model(image)
+        return decode_detector_output(
+            raw_output.float().cpu(),
+            class_index=class_index,
+            min_confidence=self._threshold(
+                "min_confidence", 0.3
+            ),
+            nms_iou_threshold=self._threshold(
+                "nms_iou_threshold", 0.5
+            ),
+            max_detections=self._positive_int(
+                "max_detections", 300
+            ),
+        )
+
+    def postprocess(
+        self,
+        raw_outputs: list[Dict[str, Any]],
+        inputs: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Filter detections and assemble the canonical output payload."""
+        detections = [
+            validate_detection(detection)
+            for detection in raw_outputs
+        ]
+        min_confidence = self._threshold("min_confidence", 0.3)
+        detections = [
+            detection
+            for detection in detections
+            if detection["confidence"] >= min_confidence
+        ]
+
+        counting_mode = inputs.get("counting_mode", "overall")
+        if counting_mode == "regional":
+            detections = filter_detections_by_region(
+                detections,
+                inputs["region"],
+            )
+
+        count = len(detections)
+        aggregate_confidence = (
+            sum(item["confidence"] for item in detections) / count
+            if count
+            else 0.0
+        )
+        return {
+            "count": count,
+            "object_type": inputs["object_type"],
+            "confidence": round(aggregate_confidence, 6),
+            "counting_mode": counting_mode,
+            "detection_details": detections,
+        }
+
+    def _resolve_checkpoint_path(self) -> Path:
+        configured = self.config.get(
+            "checkpoint",
+            self.weight_files["detector"],
+        )
+        path = Path(str(configured)).expanduser()
+        if path.is_absolute():
+            return path.resolve()
+        if path.parts and path.parts[0] == "modules":
+            return (PROJECT_ROOT / path).resolve()
+        return (MODULE_ROOT / path).resolve()
+
+    def _move_model_to_runtime(self, model: TinyObjectDetector) -> None:
+        if self.device.startswith("cuda") and not torch.cuda.is_available():
+            raise RuntimeError(
+                f"CUDA device requested but unavailable: {self.device}"
+            )
+        dtype = self._runtime_dtype()
+        model.to(device=self.device, dtype=dtype)
+
+    def _runtime_dtype(self) -> torch.dtype:
+        precision = str(self.precision).lower()
+        if precision == "fp32":
+            return torch.float32
+        if precision == "fp16":
+            return torch.float16 if self.device.startswith("cuda") else torch.float32
+        if precision == "bf16":
+            return torch.bfloat16
+        raise ValueError(
+            "object_counting supports fp32, fp16, or bf16 precision"
+        )
+
+    def _threshold(self, key: str, default: float) -> float:
+        value = float(self.config.get(key, default))
+        if not 0.0 <= value <= 1.0:
+            raise ValueError(f"{key} must be in [0, 1]")
+        return value
+
+    def _positive_int(self, key: str, default: int) -> int:
+        value = int(self.config.get(key, default))
+        if value <= 0:
+            raise ValueError(f"{key} must be positive")
+        return value

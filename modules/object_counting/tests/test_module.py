@@ -1,1 +1,135 @@
-# object_counting
+"""Object-counting module behavior tests."""
+
+from pathlib import Path
+
+import pytest
+import torch
+from PIL import Image
+
+from modules.base_module import BaseModule
+from modules.object_counting.src.model import TinyObjectDetector
+from modules.object_counting.src.module import ObjectCountingModule
+
+
+@pytest.fixture
+def sample_image(tmp_path: Path) -> Path:
+    path = tmp_path / "scene.png"
+    Image.new("RGB", (80, 60), color=(32, 64, 96)).save(path)
+    return path
+
+
+@pytest.fixture
+def module() -> ObjectCountingModule:
+    return ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": True,
+        "input_size": [64, 64],
+        "min_confidence": 0.3,
+    })
+
+
+def test_module_contract(module: ObjectCountingModule) -> None:
+    assert isinstance(module, BaseModule)
+    assert module.module_name == "object_counting"
+    assert module.version == "0.1.0"
+    assert "__call__" not in ObjectCountingModule.__dict__
+
+
+def test_mock_pipeline_is_deterministic(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    inputs = {
+        "image": str(sample_image),
+        "object_type": "ship",
+    }
+    first = module(inputs)
+    second = module(inputs)
+
+    assert first["status"] == "success"
+    assert first["count"] == 3
+    assert first["object_type"] == "ship"
+    assert first["counting_mode"] == "overall"
+    assert first["detection_details"] == second["detection_details"]
+    assert first["confidence"] == second["confidence"]
+
+
+def test_regional_counting_filters_by_box_center(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "vehicle",
+        "region": "图像左侧",
+        "counting_mode": "regional",
+    })
+
+    assert result["status"] == "success"
+    assert result["count"] == 2
+    assert result["counting_mode"] == "regional"
+
+
+def test_with_reasoning_mode_preserves_contract(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "building",
+        "counting_mode": "with_reasoning",
+    })
+
+    assert result["status"] == "success"
+    assert result["count"] == 3
+    assert result["counting_mode"] == "with_reasoning"
+
+
+def test_production_mode_requires_checkpoint(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="checkpoint not found"):
+        ObjectCountingModule({
+            "device": "cpu",
+            "precision": "fp32",
+            "mock_mode": False,
+            "checkpoint": str(tmp_path / "missing.pth"),
+        })
+
+
+def test_explicit_checkpoint_runs_production_chain(
+    tmp_path: Path,
+    sample_image: Path,
+) -> None:
+    checkpoint = tmp_path / "detector.pth"
+    trained_shape = TinyObjectDetector(["ship"], width=8)
+    torch.save({
+        "state_dict": trained_shape.state_dict(),
+        "class_names": ["ship"],
+        "model_config": {"width": 8},
+    }, checkpoint)
+
+    module = ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": False,
+        "checkpoint": str(checkpoint),
+        "input_size": [32, 32],
+        "min_confidence": 0.0,
+        "max_detections": 5,
+    })
+    result = module({
+        "image": str(sample_image),
+        "object_type": "ship",
+    })
+
+    assert result["status"] == "success"
+    assert result["object_type"] == "ship"
+    assert 0 <= result["count"] <= 5
+
+
+def test_detector_stays_below_parameter_target() -> None:
+    model = TinyObjectDetector()
+    parameter_count = sum(
+        parameter.numel() for parameter in model.parameters()
+    )
+    assert parameter_count < 5_000_000

@@ -1,1 +1,9 @@
-# object_counting
+# Object-counting evaluation defaults.
+dataset: "VRSBench"
+split: "val"
+batch_size: 1
+metrics:
+  - "accuracy"
+  - "mae"
+  - "rmse"
+min_confidence: 0.3

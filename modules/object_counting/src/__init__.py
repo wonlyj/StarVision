@@ -1,1 +1,5 @@
-"""object_counting — 模块源码（待队员实现）"""
+"""Object counting module implementation."""
+
+from .module import ObjectCountingModule
+
+__all__ = ["ObjectCountingModule"]
