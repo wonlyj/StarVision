@@ -36,6 +36,14 @@ def test_module_configs_include_shared_mllm_runtime():
         config["system"]["device"]
     )
     assert captioning["shared_mllm"]["max_loaded_adapters"] == 1
+    grounding = module_configs["visual_grounding"]
+    assert grounding["vision_encoder"]["shared_mllm"] == (
+        grounding["shared_mllm"]
+    )
+    assert grounding["visual_feature_dim"] == (
+        grounding["vision_encoder"]["feature_dim"]
+    )
+    assert grounding["precision"] == "fp32"
 
 
 def test_module_config_cannot_override_shared_base_runtime():
@@ -95,5 +103,22 @@ def test_invalid_override_and_config_are_rejected():
     with pytest.raises(ConfigError, match="mock_mode"):
         load_config(
             overrides=["modules.visual_qa.mock_mode=invalid"],
+            environ={},
+        )
+
+    with pytest.raises(ConfigError, match="feature_dim"):
+        load_config(
+            overrides=[
+                "modules.visual_grounding."
+                "vision_encoder.feature_dim=0"
+            ],
+            environ={},
+        )
+
+    with pytest.raises(ConfigError, match="must match"):
+        load_config(
+            overrides=[
+                "modules.visual_grounding.visual_feature_dim=512"
+            ],
             environ={},
         )

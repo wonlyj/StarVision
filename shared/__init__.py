@@ -10,6 +10,7 @@ from .mllm_runtime import (
     get_shared_mllm_handle,
     get_shared_mllm_runtime,
 )
+from .vision_encoder import SharedVisionEncoder, VisionEncoderError
 
 __all__ = [
     "MLLMRuntimeBusyError",
@@ -20,4 +21,6 @@ __all__ = [
     "clear_shared_mllm_runtimes",
     "get_shared_mllm_handle",
     "get_shared_mllm_runtime",
+    "SharedVisionEncoder",
+    "VisionEncoderError",
 ]

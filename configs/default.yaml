@@ -62,8 +62,18 @@ modules:
   visual_grounding:
     enabled: true
     mock_mode: false
+    checkpoint: "modules/visual_grounding/weights/grounding_head.pth"
+    precision: "fp32"           # Grounding Head 当前在池化阶段使用 FP32
     iou_threshold: 0.5
     bbox_type: "horizontal"
+    visual_feature_dim: 1024
+    hidden_dim: 256
+    text_vocabulary_size: 4096
+    max_text_tokens: 32
+    vision_encoder:
+      type: "shared_mllm"
+      feature_dim: 1024
+      projection: "adaptive_avg_pool"
 
   object_counting:
     enabled: true

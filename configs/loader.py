@@ -66,7 +66,7 @@ def load_module_config(
     overrides: Optional[Iterable[str] | Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Return one module's merged configuration."""
-    modules = global_config.get("modules", {})
+    modules = build_module_configs(global_config)
     if module_name not in modules:
         raise ConfigError(f"Unknown module '{module_name}'")
 
@@ -106,13 +106,24 @@ def build_module_configs(
         "trust_remote_code": True,
     }
 
-    for module_config in modules.values():
+    for module_name, module_config in modules.items():
         module_config.setdefault("device", system.get("device", "cuda:0"))
         module_config.setdefault(
             "precision",
             system.get("precision", "fp16"),
         )
         module_config["shared_mllm"] = deepcopy(shared_mllm)
+        if module_name == "visual_grounding":
+            vision_encoder = module_config.setdefault(
+                "vision_encoder",
+                {},
+            )
+            if not isinstance(vision_encoder, MutableMapping):
+                raise ConfigError(
+                    "modules.visual_grounding.vision_encoder "
+                    "must be an object"
+                )
+            vision_encoder["shared_mllm"] = deepcopy(shared_mllm)
     return modules
 
 
@@ -287,6 +298,32 @@ def _validate_config(config: Mapping[str, Any]) -> None:
             raise ConfigError(
                 f"modules.{module_name}.mock_mode must be boolean"
             )
+        if module_name == "visual_grounding":
+            vision_encoder = module_config.get("vision_encoder", {})
+            if not isinstance(vision_encoder, Mapping):
+                raise ConfigError(
+                    "modules.visual_grounding.vision_encoder "
+                    "must be an object"
+                )
+            feature_dim = vision_encoder.get("feature_dim")
+            if (
+                not isinstance(feature_dim, int)
+                or isinstance(feature_dim, bool)
+                or feature_dim <= 0
+            ):
+                raise ConfigError(
+                    "modules.visual_grounding.vision_encoder.feature_dim "
+                    "must be a positive integer"
+                )
+            head_feature_dim = module_config.get(
+                "visual_feature_dim",
+                feature_dim,
+            )
+            if head_feature_dim != feature_dim:
+                raise ConfigError(
+                    "modules.visual_grounding.visual_feature_dim must "
+                    "match vision_encoder.feature_dim"
+                )
 
 
 def _normalize_paths(config: MutableMapping[str, Any]) -> None:
