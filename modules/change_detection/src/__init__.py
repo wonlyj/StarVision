@@ -1,1 +1,6 @@
-"""change_detection — 模块源码（待队员实现）"""
+"""Change detection module exports."""
+
+from modules.change_detection.src.module import ChangeDetectionModule
+
+
+__all__ = ["ChangeDetectionModule"]
