@@ -71,6 +71,12 @@ class ChangeCaptioningModule(BaseModule):
 不能硬编码本机路径。`postprocess()` 只能返回 Schema 已声明的业务字段；状态和计时由
 `BaseModule.__call__` 注入。
 
+真实 Qwen2-VL 预处理必须使用 processor 的 chat template 表达两张图像，例如消息
+content 中依次包含两个 `image` 项和一个 `text` 项。禁止只向 processor 传普通文本和
+`images=[image_t1, image_t2]`，因为这可能生成 `pixel_values` 却没有在 `input_ids`
+中生成对应 image token。单元测试应验证图像 token 数与输入图像数一致。生成后只解码
+新增 token，避免把输入 prompt 混入变化描述。
+
 ---
 
 ## 3. 训练数据格式

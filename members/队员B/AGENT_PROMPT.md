@@ -54,6 +54,9 @@
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
 12. 变化描述模块必须从 _load_model() 返回 get_shared_mllm_handle() 句柄，不得自行加载 Qwen2-VL 基座，也不能把推理回传给调度中心
 13. 模块必须支持显式 mock_mode；生产模式缺权重/adapter 时必须失败，不得静默回退
+14. 每个模块目录必须包含 README.md，说明配置、mock、生产权重、运行和验收方式
+15. Qwen2-VL 双图预处理必须通过 chat template 放入两个 image content/image token；测试断言图像 token 数与图像数一致
+16. 生成结果只解码新增 token；中文 word_count 不得把整句连续中文统计为 1
 
 【Mock 联调要求】
 - change_captioning: mock_mode=true 时使用确定性 Dummy MLLM handle，模拟 processor/generate；不得使用裸 MLLM 代替缺失 adapter
@@ -72,8 +75,8 @@
 - python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
 - python scripts/run.py --list-tools
 - python scripts/accept_module.py --module change_captioning
-- python scripts/accept_module.py --module change_detection --smoke --mock --input '<有效双时相 JSON>'
-- python scripts/accept_module.py --module change_captioning --smoke --mock --input '<有效双时相 JSON>'
+- python scripts/accept_module.py --module change_detection --smoke --mock --input-file modules/change_detection/tests/fixtures/smoke_input.json
+- python scripts/accept_module.py --module change_captioning --smoke --mock --input-file modules/change_captioning/tests/fixtures/smoke_input.json
 
 【当前任务】
 <具体任务描述>

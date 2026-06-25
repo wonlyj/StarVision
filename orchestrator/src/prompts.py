@@ -204,7 +204,7 @@ TOOL_CARD_TEMPLATE = """[{tool_name}]
 RULE_PATTERNS = [
     # 变化检测
     (
-        ["变化检测", "变化区域", "哪里变了", "发生了什么变化",
+        ["变化检测", "变化区域", "哪里变了",
          "change detection", "detect change", "changed area",
          "检测变化", "检测.*变化", "识别变化"],
         "change_detection",
@@ -298,7 +298,8 @@ COMPOSITE_PATTERNS = [
         "先检测变化区域，再统计变化对象数量"
     ),
     (
-        ["检测变化.*描述", "变化.*描述", "分析变化",
+        ["检测变化.*描述", "检测.*描述.*变化", "检测并描述",
+         "变化.*描述", "分析变化",
          "detect.*describe change", "analyze change"],
         ["change_detection", "change_captioning"],
         "先检测变化区域，再描述变化内容"

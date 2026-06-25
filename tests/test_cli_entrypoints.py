@@ -17,11 +17,30 @@ def test_parse_images_supports_named_and_unnamed_paths():
     }
 
 
-def test_run_list_tools_succeeds_before_modules_are_integrated(capsys):
-    code = run_main(["--list-tools", "--no-mllm", "--json"])
+def test_run_list_tools_discovers_integrated_mock_modules(capsys):
+    code = run_main([
+        "--list-tools",
+        "--no-mllm",
+        "--json",
+        "--set",
+        "modules.change_detection.mock_mode=true",
+        "--set",
+        "modules.change_captioning.mock_mode=true",
+        "--set",
+        "modules.image_captioning.enabled=false",
+        "--set",
+        "modules.visual_qa.enabled=false",
+        "--set",
+        "modules.visual_grounding.enabled=false",
+        "--set",
+        "modules.object_counting.enabled=false",
+    ])
 
     assert code == 0
-    assert json.loads(capsys.readouterr().out) == {}
+    assert set(json.loads(capsys.readouterr().out)) == {
+        "change_detection",
+        "change_captioning",
+    }
 
 
 def test_training_dry_run_reports_dispatch_plan(capsys):
@@ -65,7 +84,7 @@ def test_unimplemented_module_script_fails_explicitly(capsys):
     assert "not implemented" in capsys.readouterr().err
 
 
-def test_acceptance_cli_reports_placeholder_module(capsys):
+def test_acceptance_cli_reports_integrated_module(capsys):
     code = accept_main([
         "--module",
         "change_detection",
@@ -73,9 +92,9 @@ def test_acceptance_cli_reports_placeholder_module(capsys):
         "--skip-script-dry-run",
     ])
 
-    assert code == 1
+    assert code == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["status"] == "fail"
+    assert report["status"] == "pass"
     assert report["reports"][0]["module"] == "change_detection"
 
 

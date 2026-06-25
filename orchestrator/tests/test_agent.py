@@ -86,12 +86,28 @@ def test_rule_inputs_keep_text_fields_out_of_image_mapping():
 
 def test_composite_rules_use_regex():
     agent, _ = build_agent()
-    intent = agent._parse_intent("检测这两张图像的变化并描述变化内容")
+    for query in (
+        "检测这两张图像的变化并描述变化内容",
+        "请检测并描述这两张图之间的变化",
+    ):
+        intent = agent._parse_intent(query)
+        assert [task["tool"] for task in intent["tasks"]] == [
+            "change_detection",
+            "change_captioning",
+        ]
+        assert intent["query_type"] == "composite"
+
+
+def test_change_description_does_not_route_to_detection():
+    agent, _ = build_agent()
+
+    intent = agent._parse_intent(
+        "描述这两张遥感图像发生了什么变化"
+    )
+
     assert [task["tool"] for task in intent["tasks"]] == [
-        "change_detection",
-        "change_captioning",
+        "change_captioning"
     ]
-    assert intent["query_type"] == "composite"
 
 
 def test_counting_has_priority_over_generic_visual_qa():

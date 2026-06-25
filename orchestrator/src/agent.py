@@ -963,11 +963,11 @@ class StarVisionAgent:
             return (
                 "未能识别您的查询意图。请尝试更明确地描述您想要执行的操作。\n\n"
                 "支持的查询类型：\n"
-                "  • 检测遥感图像中的变化区域\n"
-                "  • 描述图像中的场景内容\n"
-                "  • 回答关于图像的特定问题\n"
-                "  • 定位图像中的特定目标\n"
-                "  • 统计图像中特定对象的数量"
+                "  - 检测遥感图像中的变化区域\n"
+                "  - 描述图像中的场景内容\n"
+                "  - 回答关于图像的特定问题\n"
+                "  - 定位图像中的特定目标\n"
+                "  - 统计图像中特定对象的数量"
             )
 
         if self._mllm_available:
@@ -1008,7 +1008,9 @@ class StarVisionAgent:
 
         # 成功任务
         if success_steps:
-            lines.append(f"✅ 共完成 {len(success_steps)} 项任务：\n")
+            lines.append(
+                f"[SUCCESS] 共完成 {len(success_steps)} 项任务：\n"
+            )
             for i, step in enumerate(success_steps, 1):
                 label = step.plan.label or step.plan.tool_name
                 duration = f" ({step.duration_ms}ms)" if step.duration_ms else ""
@@ -1026,11 +1028,11 @@ class StarVisionAgent:
 
         # 失败任务
         if failed_steps:
-            lines.append(f"\n❌ {len(failed_steps)} 项任务失败：")
+            lines.append(f"\n[FAILED] {len(failed_steps)} 项任务失败：")
             for step in failed_steps:
                 label = step.plan.label or step.plan.tool_name
                 error = step.error or (step.result or {}).get("error") or "未知错误"
-                lines.append(f"  • [{label}]: {error}")
+                lines.append(f"  - [{label}]: {error}")
 
         return "\n".join(lines) if lines else "无任务执行结果。"
 

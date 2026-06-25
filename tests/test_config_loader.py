@@ -21,6 +21,15 @@ def test_load_config_resolves_project_paths():
     assert Path(
         config["modules"]["visual_qa"]["adapter_path"]
     ).is_absolute()
+    assert Path(
+        config["modules"]["change_detection"]["checkpoint"]
+    ) == (
+        PROJECT_ROOT
+        / "modules"
+        / "change_detection"
+        / "weights"
+        / "change_detector.pth"
+    )
 
 
 def test_module_configs_include_shared_mllm_runtime():
