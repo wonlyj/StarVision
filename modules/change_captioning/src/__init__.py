@@ -1,1 +1,6 @@
-"""change_captioning — 模块源码（待队员实现）"""
+"""Change captioning module exports."""
+
+from modules.change_captioning.src.module import ChangeCaptioningModule
+
+
+__all__ = ["ChangeCaptioningModule"]
