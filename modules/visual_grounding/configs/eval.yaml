@@ -1,1 +1,8 @@
-# visual_grounding
+# Visual-grounding evaluation defaults.
+dataset: "VRSBench"
+split: "val"
+batch_size: 1
+metrics:
+  - "acc_at_0.5"
+  - "acc_at_0.7"
+  - "mean_iou"
