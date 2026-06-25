@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Sequence
+from typing import Any, Dict, Optional, Sequence
 import hashlib
+import math
+import re
 
 import torch
 from torch import nn
@@ -21,7 +23,10 @@ def encode_text_tokens(
     if max_tokens <= 0:
         raise ValueError("max_tokens must be positive")
 
-    words = text.strip().lower().split()
+    words = re.findall(
+        r"[a-z0-9]+(?:-[a-z0-9]+)*|[\u4e00-\u9fff]",
+        text.strip().lower(),
+    )
     if not words:
         words = [text.strip().lower()]
     token_ids = []
@@ -68,6 +73,11 @@ class GroundingHead(nn.Module):
             nn.LayerNorm(self.hidden_dim),
             nn.GELU(),
         )
+        self.position_projection = nn.Sequential(
+            nn.Linear(4, self.hidden_dim),
+            nn.LayerNorm(self.hidden_dim),
+            nn.GELU(),
+        )
         self.text_embedding = nn.Embedding(
             self.text_vocabulary_size,
             self.hidden_dim,
@@ -78,7 +88,7 @@ class GroundingHead(nn.Module):
             nn.GELU(),
         )
         self.fusion = nn.Sequential(
-            nn.Linear(self.hidden_dim * 4, self.hidden_dim * 2),
+            nn.Linear(self.hidden_dim * 5, self.hidden_dim * 2),
             nn.GELU(),
             nn.Dropout(0.1),
             nn.Linear(self.hidden_dim * 2, self.hidden_dim),
@@ -93,31 +103,72 @@ class GroundingHead(nn.Module):
         self,
         visual_features: torch.Tensor,
         text_token_ids: torch.Tensor,
+        visual_mask: Optional[torch.Tensor] = None,
+        grid_sizes: Optional[Sequence[Sequence[int]]] = None,
     ) -> Dict[str, torch.Tensor]:
         """Return raw bbox, confidence, uniqueness, and angle predictions."""
-        pooled_visual = self._pool_visual_features(visual_features)
-        if pooled_visual.shape[-1] != self.visual_feature_dim:
+        tokens = self._normalize_visual_features(visual_features)
+        tokens = tokens.to(
+            device=self.visual_projection[0].weight.device,
+            dtype=self.visual_projection[0].weight.dtype,
+        )
+        if tokens.shape[-1] != self.visual_feature_dim:
             raise ValueError(
                 "Shared encoder feature dimension mismatch: expected "
-                f"{self.visual_feature_dim}, got {pooled_visual.shape[-1]}"
+                f"{self.visual_feature_dim}, got {tokens.shape[-1]}"
             )
 
-        visual = self.visual_projection(pooled_visual)
+        batch_size, token_count, _ = tokens.shape
+        mask = self._normalize_mask(
+            visual_mask,
+            batch_size,
+            token_count,
+            tokens.device,
+        )
+        positions = self._build_positions(
+            mask,
+            grid_sizes,
+            dtype=tokens.dtype,
+        )
+        visual = (
+            self.visual_projection(tokens)
+            + self.position_projection(positions)
+        )
         token_ids = text_token_ids.to(
             device=visual.device,
             dtype=torch.long,
         )
+        if token_ids.ndim == 1:
+            token_ids = token_ids.unsqueeze(0)
+        if token_ids.shape[0] != batch_size:
+            raise ValueError(
+                "text_token_ids batch size must match visual_features"
+            )
         embedded = self.text_embedding(token_ids)
         valid = token_ids.ne(0).unsqueeze(-1)
         denominator = valid.sum(dim=1).clamp_min(1)
         text = (embedded * valid).sum(dim=1) / denominator
         text = self.text_projection(text)
 
+        attention_logits = (
+            visual * text.unsqueeze(1)
+        ).sum(dim=-1) / math.sqrt(self.hidden_dim)
+        attention_logits = attention_logits.masked_fill(~mask, -1e4)
+        attention = attention_logits.softmax(dim=1)
+        attended_visual = (
+            visual * attention.unsqueeze(-1)
+        ).sum(dim=1)
+        mask_values = mask.unsqueeze(-1).to(visual.dtype)
+        global_visual = (
+            visual * mask_values
+        ).sum(dim=1) / mask_values.sum(dim=1).clamp_min(1.0)
+
         fused = self.fusion(torch.cat([
-            visual,
+            attended_visual,
+            global_visual,
             text,
-            visual * text,
-            torch.abs(visual - text),
+            attended_visual * text,
+            torch.abs(attended_visual - text),
         ], dim=-1))
         return {
             "bbox_raw": self.bbox_head(fused),
@@ -127,21 +178,107 @@ class GroundingHead(nn.Module):
         }
 
     @staticmethod
-    def _pool_visual_features(features: torch.Tensor) -> torch.Tensor:
+    def _normalize_visual_features(
+        features: torch.Tensor,
+    ) -> torch.Tensor:
         if not isinstance(features, torch.Tensor):
             features = torch.as_tensor(features)
-        features = features.float()
+        if not torch.is_floating_point(features):
+            features = features.float()
         if features.ndim == 1:
-            return features.unsqueeze(0)
+            return features.unsqueeze(0).unsqueeze(0)
         if features.ndim == 2:
-            return features.mean(dim=0, keepdim=True)
+            return features.unsqueeze(0)
         if features.ndim == 3:
-            return features.mean(dim=1)
+            return features
         if features.ndim == 4:
-            return features.mean(dim=(-2, -1))
+            return features.flatten(2).transpose(1, 2)
         raise ValueError(
             "Shared encoder features must have 1 to 4 dimensions"
         )
+
+    @staticmethod
+    def _normalize_mask(
+        mask: Optional[torch.Tensor],
+        batch_size: int,
+        token_count: int,
+        device: torch.device,
+    ) -> torch.Tensor:
+        if mask is None:
+            return torch.ones(
+                (batch_size, token_count),
+                dtype=torch.bool,
+                device=device,
+            )
+        normalized = torch.as_tensor(
+            mask,
+            dtype=torch.bool,
+            device=device,
+        )
+        if normalized.shape != (batch_size, token_count):
+            raise ValueError(
+                "visual_mask must have shape "
+                f"[{batch_size}, {token_count}]"
+            )
+        if not normalized.any(dim=1).all():
+            raise ValueError(
+                "Every sample must contain at least one visual token"
+            )
+        return normalized
+
+    @staticmethod
+    def _build_positions(
+        mask: torch.Tensor,
+        grid_sizes: Optional[Sequence[Sequence[int]]],
+        *,
+        dtype: torch.dtype,
+    ) -> torch.Tensor:
+        batch_size, token_count = mask.shape
+        if grid_sizes is None:
+            inferred = []
+            for sample_index in range(batch_size):
+                valid_count = int(mask[sample_index].sum().item())
+                height = max(1, int(math.sqrt(valid_count)))
+                while valid_count % height:
+                    height -= 1
+                inferred.append((height, valid_count // height))
+            grid_sizes = inferred
+        if len(grid_sizes) != batch_size:
+            raise ValueError(
+                "grid_sizes length must match batch size"
+            )
+
+        positions = torch.zeros(
+            (batch_size, token_count, 4),
+            dtype=dtype,
+            device=mask.device,
+        )
+        for sample_index, raw_size in enumerate(grid_sizes):
+            if len(raw_size) != 2:
+                raise ValueError("Each grid size must be [height, width]")
+            height, width = int(raw_size[0]), int(raw_size[1])
+            valid_count = int(mask[sample_index].sum().item())
+            if height <= 0 or width <= 0 or height * width != valid_count:
+                raise ValueError(
+                    "grid_size must match the number of valid visual tokens"
+                )
+            ys = (
+                torch.arange(height, device=mask.device, dtype=dtype)
+                + 0.5
+            ) / height
+            xs = (
+                torch.arange(width, device=mask.device, dtype=dtype)
+                + 0.5
+            ) / width
+            grid_y, grid_x = torch.meshgrid(ys, xs, indexing="ij")
+            coordinates = torch.stack([
+                grid_x.flatten(),
+                grid_y.flatten(),
+                grid_x.flatten().square(),
+                grid_y.flatten().square(),
+            ], dim=-1)
+            positions[sample_index, :valid_count] = coordinates
+        return positions
 
 
 class DeterministicMockGrounder:
@@ -174,34 +311,32 @@ def decode_grounding_output(
     raw_outputs: Dict[str, torch.Tensor],
 ) -> Dict[str, Any]:
     """Convert raw model outputs into normalized geometric predictions."""
-    bbox_raw = raw_outputs["bbox_raw"][0].sigmoid()
-    center_x, center_y, width, height = (
-        float(value) for value in bbox_raw.tolist()
-    )
-    width = min(width, 1.0)
-    height = min(height, 1.0)
-    x1 = max(0.0, center_x - width / 2.0)
-    y1 = max(0.0, center_y - height / 2.0)
-    x2 = min(1.0, center_x + width / 2.0)
-    y2 = min(1.0, center_y + height / 2.0)
-
-    epsilon = 1e-6
-    if x2 <= x1:
-        x2 = min(1.0, x1 + epsilon)
-    if y2 <= y1:
-        y2 = min(1.0, y1 + epsilon)
-
+    bbox = bbox_from_raw(raw_outputs["bbox_raw"])[0].tolist()
     confidence = float(raw_outputs["iou_logit"][0].sigmoid().item())
     uniqueness = bool(
         raw_outputs["uniqueness_logit"][0].sigmoid().item() >= 0.5
     )
     angle = float(raw_outputs["angle_logit"][0].tanh().item() * 90.0)
     return {
-        "bbox": [x1, y1, x2, y2],
+        "bbox": [float(value) for value in bbox],
         "iou_confidence": confidence,
         "is_unique_target": uniqueness,
         "angle": angle,
     }
+
+
+def bbox_from_raw(raw_bbox: torch.Tensor) -> torch.Tensor:
+    """Differentiably convert raw ``cx, cy, w, h`` logits to clipped xyxy."""
+    values = raw_bbox.sigmoid()
+    center_x, center_y, width, height = values.unbind(dim=-1)
+    x1 = (center_x - width / 2.0).clamp(0.0, 1.0)
+    y1 = (center_y - height / 2.0).clamp(0.0, 1.0)
+    x2 = (center_x + width / 2.0).clamp(0.0, 1.0)
+    y2 = (center_y + height / 2.0).clamp(0.0, 1.0)
+    epsilon = torch.finfo(values.dtype).eps
+    x2 = torch.maximum(x2, (x1 + epsilon).clamp(max=1.0))
+    y2 = torch.maximum(y2, (y1 + epsilon).clamp(max=1.0))
+    return torch.stack([x1, y1, x2, y2], dim=-1)
 
 
 def load_grounding_checkpoint(

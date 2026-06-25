@@ -164,6 +164,14 @@ class VisualGroundingModule(BaseModule):
             processed_inputs["image_path"]
         )
         visual_features = extract_visual_features(encoded).to(self.device)
+        grid_size = encoded.get("grid_size")
+        if (
+            not isinstance(grid_size, (tuple, list))
+            or len(grid_size) != 2
+        ):
+            raise ValueError(
+                "Shared vision encoder output has invalid grid_size"
+            )
         text_token_ids = processed_inputs["text_token_ids"].to(self.device)
         dtype = self._runtime_dtype()
         if dtype != torch.float32:
@@ -173,6 +181,7 @@ class VisualGroundingModule(BaseModule):
             raw_outputs = self.model(
                 visual_features,
                 text_token_ids,
+                grid_sizes=[grid_size],
             )
         return decode_grounding_output({
             key: value.float().cpu()
