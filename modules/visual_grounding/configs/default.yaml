@@ -2,7 +2,7 @@
 enabled: true
 mock_mode: false
 device: "cuda:0"
-precision: "fp16"
+precision: "fp32"
 
 checkpoint: "weights/grounding_head.pth"
 bbox_type: "horizontal"
@@ -14,6 +14,7 @@ max_text_tokens: 32
 vision_encoder:
   type: "shared_mllm"
   feature_dim: 1024
+  projection: "adaptive_avg_pool"
 
 data:
   dataset_path: "datasets/VRSBench"
@@ -23,5 +24,14 @@ data:
 training:
   batch_size: 16
   learning_rate: 0.0001
+  weight_decay: 0.01
   epochs: 50
-  output_dir: "modules/visual_grounding/outputs"
+  num_workers: 4
+  seed: 42
+  gradient_clip_norm: 1.0
+  output_dir: "modules/visual_grounding/outputs/vrsbench_baseline"
+  loss:
+    bbox_weight: 5.0
+    giou_weight: 2.0
+    iou_weight: 1.0
+    uniqueness_weight: 0.5

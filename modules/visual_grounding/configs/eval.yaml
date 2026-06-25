@@ -2,6 +2,7 @@
 dataset: "VRSBench"
 split: "val"
 batch_size: 1
+num_workers: 4
 metrics:
   - "acc_at_0.5"
   - "acc_at_0.7"

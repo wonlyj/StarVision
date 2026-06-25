@@ -66,5 +66,44 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
   --module visual_grounding
 ```
 
-训练和评测脚本已提供 `main(argv=None) -> int` 与 `--dry-run`。真实训练需等待共享视觉
-编码器的训练期接口稳定后接入。
+## VRSBench 人工标注基线训练
+
+训练流程分为三层：
+
+1. 将 `Annotations_train/val` 转成每个指代目标一行的 JSONL manifest。
+2. 使用冻结的共享 Qwen2-VL 视觉编码器，每张图只提取一次特征并缓存。
+3. 使用缓存特征训练轻量 Grounding Head。
+
+```powershell
+# 只生成 manifest 并缓存视觉特征
+python modules/visual_grounding/scripts/prepare_data.py
+
+# 正式训练
+python scripts/train_module.py --module visual_grounding
+
+# 小样本链路检查
+python modules/visual_grounding/scripts/train.py `
+  --max-train-samples 32 --max-val-samples 16 --epochs 1
+
+# 评测训练产物
+python scripts/evaluate.py --module visual_grounding `
+  --dataset VRSBench `
+  --checkpoint modules/visual_grounding/outputs/vrsbench_baseline/grounding_head.pth
+```
+
+训练产物默认位于：
+
+```text
+modules/visual_grounding/outputs/vrsbench_baseline/
+├── manifests/
+├── feature_cache/
+├── grounding_head.pth
+├── grounding_head_last.pth
+└── training_history.jsonl
+```
+
+`grounding_head.pth` 是不含优化器状态的紧凑部署权重；
+`grounding_head_last.pth` 保留优化器、调度器和 AMP 状态，用于 `--resume`。
+
+报告指标为 `Acc@0.5`、`Acc@0.7`、`Mean IoU` 和唯一性判断准确率。当前阶段仅使用
+VRSBench 人工标注，不引入 GeoPix 伪标签。

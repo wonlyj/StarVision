@@ -97,6 +97,7 @@ def test_explicit_checkpoint_runs_with_mocked_shared_encoder(
                 "features": torch.ones(4, 8),
                 "grid_size": (2, 2),
                 "original_size": (96, 64),
+                "feature_dim": 8,
             }
 
     monkeypatch.setattr(
