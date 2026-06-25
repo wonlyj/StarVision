@@ -55,6 +55,12 @@
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
 12. XLRS-Bench 不得用于训练、教师伪标签生成或超参数选择
 13. 复用视觉特征时只依赖 shared/vision_encoder.py；YAML 仅保存可序列化参数，测试使用 mock encoder
+14. 两个模块必须支持显式 mock_mode；生产模式缺权重时必须失败，不得静默回退
+
+【Mock 联调要求】
+- visual_grounding: mock 共享 encoder，并内存构造固定随机种子的 Grounding Head 或确定性替身
+- object_counting: 使用确定性 fake detector 或固定随机种子的轻量检测头，不启动完整训练图
+- 不把随机初始化权重写入 weights/；mock 输出必须确定、CPU 可运行并符合 Schema
 
 【蒸馏要求】
 - 教师必须在相同数据划分和标签空间上显著强于学生基线
@@ -69,6 +75,8 @@
 - python scripts/run.py --list-tools
 - python scripts/accept_module.py --module visual_grounding
 - python scripts/accept_module.py --module object_counting
+- python scripts/accept_module.py --module visual_grounding --smoke --mock --input '<有效定位 JSON>'
+- python scripts/accept_module.py --module object_counting --smoke --mock --input '<有效计数 JSON>'
 
 【当前任务】
 <具体任务描述>

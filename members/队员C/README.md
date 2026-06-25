@@ -76,6 +76,22 @@ python scripts/accept_module.py --module image_captioning
 python scripts/accept_module.py --module visual_qa
 ```
 
+### Mock smoke（训练前必须完成）
+
+两个 LoRA 模块在 `mock_mode=true` 时使用确定性的 Dummy MLLM handle，模拟 processor 与
+`generate()`，分别返回符合 Schema 的固定描述或答案。不得因 adapter 不存在而静默
+使用裸 MLLM；生产模式缺 adapter 必须失败。
+
+```bash
+python scripts/accept_module.py --module image_captioning \
+  --smoke --mock \
+  --input '{"image":"modules/image_captioning/tests/fixtures/scene.png"}'
+
+python scripts/accept_module.py --module visual_qa \
+  --smoke --mock \
+  --input '{"image":"modules/visual_qa/tests/fixtures/scene.png","question":"图中有什么？"}'
+```
+
 ## 启动 Agent
 
 将 `members/队员C/AGENT_PROMPT.md` 的内容粘贴给 Claude Code。

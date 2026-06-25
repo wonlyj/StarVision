@@ -60,6 +60,7 @@ python scripts/accept_module.py --module change_detection
 python scripts/accept_module.py \
   --module object_counting \
   --smoke \
+  --mock \
   --input '{"image":"examples/ships.png","object_type":"ship"}'
 ```
 
@@ -74,6 +75,9 @@ python scripts/accept_module.py \
 三个 LoRA 模块通过 `shared/mllm_runtime.py` 共享同一 MLLM 基座。运行时默认只保留
 一个已加载 adapter，并在完整推理会话期间锁定 adapter 切换；调度中心使用无 adapter
 会话，避免任务 adapter 污染意图解析和回复生成。
+
+`--mock` 只用于尚未训练权重时的接口联调。模块必须显式读取 `mock_mode`，在内存中
+构造确定性的轻量测试替身；生产模式下缺少权重或 adapter 必须返回明确错误。
 
 ## 项目结构
 

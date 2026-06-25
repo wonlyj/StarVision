@@ -76,6 +76,24 @@ python scripts/accept_module.py --module visual_grounding
 python scripts/accept_module.py --module object_counting
 ```
 
+### Mock smoke（训练前必须完成）
+
+- `visual_grounding`：mock 共享视觉编码器，并在内存中构造固定随机种子的 Grounding
+  Head 或确定性替身，返回合法归一化边界框。
+- `object_counting`：使用确定性 fake detector 或固定随机种子的轻量检测头，返回固定
+  检测框与计数。无需启动完整 YOLO 训练图，也不保存随机权重到 `weights/`。
+- 两个模块在生产模式缺权重时都必须明确失败。
+
+```bash
+python scripts/accept_module.py --module visual_grounding \
+  --smoke --mock \
+  --input '{"image":"modules/visual_grounding/tests/fixtures/scene.png","referring_expression":"左侧建筑"}'
+
+python scripts/accept_module.py --module object_counting \
+  --smoke --mock \
+  --input '{"image":"modules/object_counting/tests/fixtures/scene.png","object_type":"building"}'
+```
+
 ## 启动 Agent
 
 将 `members/队员D/AGENT_PROMPT.md` 的内容粘贴给 Claude Code。

@@ -200,6 +200,10 @@ class BaseModule(ABC):
   不得在模块内再次调用 `Qwen2VLForConditionalGeneration.from_pretrained()`。
 - 模块合并前运行 `scripts/accept_module.py`；真实权重或测试替身可用时再增加
   `--smoke` 样例验收。
+- 模块 mock 必须由显式 `mock_mode=true` 启用。生产模式缺少权重或 adapter 时必须失败，
+  不得静默回退到裸基座、随机模型或伪造结果。
+- mock 模型只用于验证实例化、注册、预处理、推理、后处理和 Schema 闭环；输出必须
+  确定、CPU 可运行且符合 Schema，不用于报告精度。
 
 异常时：
 ```python

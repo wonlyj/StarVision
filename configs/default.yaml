@@ -24,6 +24,7 @@ orchestrator:
 modules:
   change_detection:
     enabled: true
+    mock_mode: false
     model: "tinycd"              # tinycd | mcinet | changeformer_lite
     checkpoint: "weights/change_detector.pth"
     device: "cuda:0"
@@ -33,6 +34,7 @@ modules:
 
   change_captioning:
     enabled: true
+    mock_mode: false
     adapter_name: "change_captioning"
     adapter_path: "modules/change_captioning/weights/lora_adapter"
     language: "zh"
@@ -41,6 +43,7 @@ modules:
 
   image_captioning:
     enabled: true
+    mock_mode: false
     adapter_name: "image_captioning"
     adapter_path: "modules/image_captioning/weights/lora_adapter"
     language: "zh"
@@ -49,6 +52,7 @@ modules:
 
   visual_qa:
     enabled: true
+    mock_mode: false
     adapter_name: "visual_qa"
     adapter_path: "modules/visual_qa/weights/lora_adapter"
     language: "zh"
@@ -57,11 +61,13 @@ modules:
 
   visual_grounding:
     enabled: true
+    mock_mode: false
     iou_threshold: 0.5
     bbox_type: "horizontal"
 
   object_counting:
     enabled: true
+    mock_mode: false
     detector: "yolo_nano"
     min_confidence: 0.3
 

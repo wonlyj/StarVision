@@ -91,3 +91,9 @@ def test_invalid_override_and_config_are_rejected():
             overrides=["system.precision=invalid"],
             environ={},
         )
+
+    with pytest.raises(ConfigError, match="mock_mode"):
+        load_config(
+            overrides=["modules.visual_qa.mock_mode=invalid"],
+            environ={},
+        )

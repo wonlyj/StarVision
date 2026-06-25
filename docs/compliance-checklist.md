@@ -37,6 +37,8 @@
 □ 25. 全局契约测试通过：pytest orchestrator/tests tests -q --import-mode=importlib
 □ 26. LoRA 模块通过 get_shared_mllm_handle() 获取模型，未重复加载基座
 □ 27. scripts/accept_module.py --module <module> 验收通过
+□ 28. 显式 mock smoke 验收通过：accept_module.py --module <module> --smoke --mock --input '{...}'
+□ 29. mock 输出确定且符合 Schema；生产模式缺权重时明确失败，不静默回退
 ```
 
 ---

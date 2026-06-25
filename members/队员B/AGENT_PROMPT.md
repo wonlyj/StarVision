@@ -53,6 +53,12 @@
 10. 配置只能来自全局 YAML、模块 YAML、环境变量或 CLI --set，不得硬编码路径
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
 12. 变化描述模块必须从 _load_model() 返回 get_shared_mllm_handle() 句柄，不得自行加载 Qwen2-VL 基座，也不能把推理回传给调度中心
+13. 模块必须支持显式 mock_mode；生产模式缺权重/adapter 时必须失败，不得静默回退
+
+【Mock 联调要求】
+- change_captioning: mock_mode=true 时使用确定性 Dummy MLLM handle，模拟 processor/generate；不得使用裸 MLLM 代替缺失 adapter
+- change_detection: mock_mode=true 时内存构造固定随机种子的 TinyCD 或轻量替身，不写入随机权重文件
+- mock 输出必须确定、CPU 可运行并严格符合 Schema，不用于报告精度
 
 【蒸馏要求】
 - 教师与学生必须使用相同数据划分、标签空间和评测实现
@@ -66,6 +72,8 @@
 - python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
 - python scripts/run.py --list-tools
 - python scripts/accept_module.py --module change_captioning
+- python scripts/accept_module.py --module change_detection --smoke --mock --input '<有效双时相 JSON>'
+- python scripts/accept_module.py --module change_captioning --smoke --mock --input '<有效双时相 JSON>'
 
 【当前任务】
 <具体任务描述>

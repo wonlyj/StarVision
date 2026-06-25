@@ -77,3 +77,14 @@ def test_acceptance_cli_reports_placeholder_module(capsys):
     report = json.loads(capsys.readouterr().out)
     assert report["status"] == "fail"
     assert report["reports"][0]["module"] == "change_detection"
+
+
+def test_acceptance_mock_requires_smoke(capsys):
+    code = accept_main([
+        "--module",
+        "change_detection",
+        "--mock",
+    ])
+
+    assert code == 2
+    assert "--mock requires --smoke" in capsys.readouterr().err

@@ -48,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="实例化模块并执行样例输入",
     )
     parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Smoke 验收时显式启用模块 mock_mode",
+    )
+    parser.add_argument(
         "--input",
         dest="input_json",
         help="Smoke 输入 JSON；--module all 时使用模块名到输入的映射",
@@ -136,10 +141,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         inputs = _load_inputs(args)
         if args.smoke and inputs is None:
             raise ConfigError("--smoke requires --input or --input-file")
+        if args.mock and not args.smoke:
+            raise ConfigError("--mock requires --smoke")
 
         runner = ModuleAcceptanceRunner()
         reports = []
         for module_name in module_names:
+            if args.mock:
+                module_configs[module_name]["mock_mode"] = True
             smoke_input = None
             if args.smoke and inputs is not None:
                 smoke_input = (
@@ -185,4 +194,3 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

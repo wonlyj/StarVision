@@ -282,6 +282,11 @@ def _validate_config(config: Mapping[str, Any]) -> None:
             raise ConfigError(
                 f"modules.{module_name}.enabled must be boolean"
             )
+        mock_mode = module_config.get("mock_mode", False)
+        if not isinstance(mock_mode, bool):
+            raise ConfigError(
+                f"modules.{module_name}.mock_mode must be boolean"
+            )
 
 
 def _normalize_paths(config: MutableMapping[str, Any]) -> None:

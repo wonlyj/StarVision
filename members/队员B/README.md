@@ -75,6 +75,24 @@ python scripts/run.py --list-tools
 python scripts/accept_module.py --module change_captioning
 ```
 
+### Mock smoke（训练前必须完成）
+
+- `change_captioning`：`mock_mode=true` 时返回确定性的 Dummy MLLM handle，模拟
+  processor 和 `generate()`；不得因 adapter 不存在而使用裸 MLLM。生产模式缺 adapter
+  必须失败。
+- `change_detection`：`mock_mode=true` 时在内存中构造固定随机种子的 TinyCD 或等价
+  轻量替身，不保存随机权重到 `weights/`。输出变化掩码和统计必须确定且符合 Schema。
+
+```bash
+python scripts/accept_module.py --module change_detection \
+  --smoke --mock \
+  --input '{"image_t1":"modules/change_detection/tests/fixtures/before.png","image_t2":"modules/change_detection/tests/fixtures/after.png"}'
+
+python scripts/accept_module.py --module change_captioning \
+  --smoke --mock \
+  --input '{"image_t1":"modules/change_captioning/tests/fixtures/before.png","image_t2":"modules/change_captioning/tests/fixtures/after.png"}'
+```
+
 ## 启动 Agent
 
 将 `members/队员B/AGENT_PROMPT.md` 的内容粘贴给 Claude Code。
