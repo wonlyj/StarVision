@@ -34,6 +34,11 @@ class ImageCaptioningModule(BaseModule):
     weight_files = {"adapter": "weights/lora_adapter"}
 ```
 
+`_load_model()` 必须返回
+`get_shared_mllm_handle(self.config, adapter_name=..., adapter_path=...)`，
+不得在模块内再次加载 Qwen2-VL 基座。调用句柄的 `processor` 和 `generate()` 时，
+运行时会按需加载并在完整推理期间锁定本模块 adapter。
+
 CHAIR 是离线评测指标，不是模块应自行估计的输出字段；其数值表示幻觉率，越低越好。
 VRSBench 人工描述是监督金标准。教师生成描述只能作为软标签或额外样本，并记录模型、
 版本、Prompt、置信度和过滤规则。

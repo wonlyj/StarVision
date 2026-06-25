@@ -39,7 +39,8 @@
       "maximum": 1.0,
       "default": 0.5
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -50,7 +51,13 @@
 ```json
 {
   "type": "object",
-  "required": ["status", "change_mask_data"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "change_mask_data"
+  ],
   "properties": {
     "status": {
       "type": "string",

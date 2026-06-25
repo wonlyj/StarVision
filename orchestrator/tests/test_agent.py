@@ -205,3 +205,41 @@ def test_external_system_prompt_is_loaded(tmp_path):
     rendered = agent.get_system_prompt()
     assert rendered.startswith("Custom orchestrator")
     assert "image_captioning" in rendered
+
+
+def test_agent_does_not_keep_strong_shared_model_reference(
+    monkeypatch,
+    tmp_path,
+):
+    model_path = tmp_path / "model"
+    model_path.mkdir()
+
+    class FakeRuntime:
+        model = object()
+        processor = object()
+        loaded_precision = "int4"
+
+        def load(self):
+            return self
+
+    runtime = FakeRuntime()
+    monkeypatch.setattr(
+        "orchestrator.src.agent.get_shared_mllm_runtime",
+        lambda config: runtime,
+    )
+
+    agent = StarVisionAgent(
+        ToolRegistry(),
+        config={
+            "system": {"device": "cpu"},
+            "orchestrator": {
+                "mllm_model": str(model_path),
+                "mllm_precision": "int4",
+                "mllm_local_files_only": True,
+            },
+        },
+    )
+
+    assert agent.mllm_runtime is runtime
+    assert agent.mllm is None
+    assert agent.mllm_processor is None

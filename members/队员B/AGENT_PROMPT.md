@@ -52,7 +52,7 @@
 9. 禁止向输入注入 _change_detection_result 等 Schema 外字段；依赖结果由 input_bindings 处理
 10. 配置只能来自全局 YAML、模块 YAML、环境变量或 CLI --set，不得硬编码路径
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
-12. 变化描述模块必须从 _load_model() 返回可推理的基座+LoRA 模型，不能把推理回传给调度中心
+12. 变化描述模块必须从 _load_model() 返回 get_shared_mllm_handle() 句柄，不得自行加载 Qwen2-VL 基座，也不能把推理回传给调度中心
 
 【蒸馏要求】
 - 教师与学生必须使用相同数据划分、标签空间和评测实现
@@ -65,6 +65,7 @@
 - python scripts/train_module.py --module change_detection --dry-run
 - python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
 - python scripts/run.py --list-tools
+- python scripts/accept_module.py --module change_captioning
 
 【当前任务】
 <具体任务描述>

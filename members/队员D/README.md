@@ -72,6 +72,8 @@ python -m pytest orchestrator/tests tests -q --import-mode=importlib
 python scripts/train_module.py --module visual_grounding --dry-run
 python scripts/evaluate.py --module object_counting --dataset VRSBench --dry-run
 python scripts/run.py --list-tools
+python scripts/accept_module.py --module visual_grounding
+python scripts/accept_module.py --module object_counting
 ```
 
 ## 启动 Agent

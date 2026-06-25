@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from pathlib import Path
 from typing import Dict, Optional, Sequence
 import argparse
@@ -15,7 +14,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from configs.loader import ConfigError, load_config
+from configs.loader import ConfigError, build_module_configs, load_config
 from modules import ModuleRegistrationError, register_all_modules
 from orchestrator.src.agent import StarVisionAgent
 from orchestrator.src.tool_registry import ToolRegistry
@@ -67,15 +66,6 @@ def parse_images(values: Sequence[str]) -> Dict[str, str]:
     return images
 
 
-def _module_configs(config):
-    """Apply system device defaults without mutating the loaded config."""
-    module_configs = deepcopy(config["modules"])
-    for module_config in module_configs.values():
-        module_config.setdefault("device", config["system"]["device"])
-        module_config.setdefault("precision", config["system"]["precision"])
-    return module_configs
-
-
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """Load modules and execute one natural-language query."""
     parser = build_parser()
@@ -97,7 +87,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         registry = ToolRegistry()
         register_all_modules(
-            _module_configs(config),
+            build_module_configs(config),
             registry=registry,
             strict=args.strict_modules,
         )

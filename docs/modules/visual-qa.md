@@ -35,6 +35,10 @@ class VisualQAModule(BaseModule):
     weight_files = {"adapter": "weights/lora_adapter"}
 ```
 
+`_load_model()` 必须返回
+`get_shared_mllm_handle(self.config, adapter_name=..., adapter_path=...)`，
+不得在模块内再次加载 Qwen2-VL 基座。运行时负责 adapter 按需加载、切换和显存回收。
+
 教师生成 QA 只能作为辅助数据，必须记录教师名称、版本、Prompt、置信度和过滤规则。
 评测必须分别报告十类问题准确率、整体准确率和拒答表现，不能只给单一总体分数。
 

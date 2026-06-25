@@ -1,6 +1,7 @@
 import json
 
 from scripts.evaluate import main as evaluate_main
+from scripts.accept_module import main as accept_main
 from scripts.run import main as run_main, parse_images
 from scripts.train_module import main as train_main
 
@@ -62,3 +63,17 @@ def test_unimplemented_module_script_fails_explicitly(capsys):
 
     assert code == 2
     assert "not implemented" in capsys.readouterr().err
+
+
+def test_acceptance_cli_reports_placeholder_module(capsys):
+    code = accept_main([
+        "--module",
+        "change_detection",
+        "--json",
+        "--skip-script-dry-run",
+    ])
+
+    assert code == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["status"] == "fail"
+    assert report["reports"][0]["module"] == "change_detection"

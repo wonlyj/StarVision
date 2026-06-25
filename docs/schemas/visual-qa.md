@@ -36,7 +36,8 @@
       "enum": ["zh", "en"],
       "default": "zh"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -47,7 +48,13 @@
 ```json
 {
   "type": "object",
-  "required": ["status", "answer"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "answer"
+  ],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},

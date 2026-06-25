@@ -40,6 +40,11 @@ from orchestrator.src.prompts import (
     MULTI_WORD_MATCH,
     COMPOSITE_PATTERNS,
 )
+from shared.mllm_runtime import (
+    MLLMRuntimeError,
+    SharedMLLMRuntime,
+    get_shared_mllm_runtime,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +84,7 @@ class StarVisionAgent:
         # ── MLLM 状态 ──
         self.mllm = None
         self.mllm_processor = None  # Qwen2-VL 的图像 processor
+        self.mllm_runtime: Optional[SharedMLLMRuntime] = None
         self._mllm_available = False
 
         # ── 加载 MLLM（可选）──
@@ -112,115 +118,44 @@ class StarVisionAgent:
         """
         orch_cfg = self.config.get("orchestrator", {})
         model_path = orch_cfg.get("mllm_model", "")
-        precision = orch_cfg.get("mllm_precision", "int4")
-        device = self.config.get("system", {}).get("device", "cuda:0")
+        local_files_only = orch_cfg.get("mllm_local_files_only", True)
 
         if not model_path:
             logger.info("[Agent] No MLLM model configured, using rule-based mode")
             return
 
-        # 解析模型路径：支持 "Qwen/Qwen2-VL-2B-Instruct" 或本地路径
-        model_path = Path(model_path)
-        if not model_path.exists():
-            # 尝试 models/ 前缀
-            alt_path = Path("models") / model_path.name
-            if alt_path.exists():
-                model_path = alt_path
+        path = Path(str(model_path))
+        if local_files_only and not path.exists():
+            alternative = Path("models") / path.name
+            if alternative.exists():
+                self.config.setdefault("orchestrator", {})[
+                    "mllm_model"
+                ] = str(alternative.resolve())
             else:
                 logger.warning(
-                    f"[Agent] MLLM model not found at '{model_path}' or '{alt_path}', "
-                    f"falling back to rule-based mode"
+                    "[Agent] Local MLLM not found at '%s' or '%s'; "
+                    "using rule-based mode",
+                    path,
+                    alternative,
                 )
                 return
 
-        logger.info(f"[Agent] Loading MLLM from {model_path} ({precision})...")
-
         try:
-            import torch
-        except ImportError:
-            logger.warning("[Agent] PyTorch is unavailable, using rule-based mode")
-            return
-
-        if device.startswith("cuda") and not torch.cuda.is_available():
+            runtime = get_shared_mllm_runtime(self.config)
+            runtime.load()
+        except (ImportError, MLLMRuntimeError, OSError) as error:
             logger.warning(
-                "[Agent] CUDA was requested but the current PyTorch build has no "
-                "CUDA support. Install a CUDA-enabled PyTorch build to enable MLLM."
+                "[Agent] Shared MLLM unavailable: %s. "
+                "Agent will use rule-based fallback.",
+                error,
             )
             return
 
-        attempts = [precision]
-        if precision != "int8":
-            attempts.append("int8")
-        attempts.append(None)
-
-        # 尝试加载
-        for attempt, prec in enumerate(attempts):
-            try:
-                self._try_load_mllm(str(model_path), prec, device)
-                self._mllm_available = True
-                logger.info(f"[Agent] MLLM loaded successfully ({prec})")
-                return
-            except Exception as e:
-                self.mllm = None
-                self.mllm_processor = None
-                if torch.cuda.is_available():
-                    torch.cuda.empty_cache()
-
-                if attempt < len(attempts) - 1:
-                    logger.warning(
-                        f"[Agent] MLLM load failed ({prec}): {e}, trying fallback..."
-                    )
-                else:
-                    logger.warning(
-                        f"[Agent] All MLLM load attempts failed. "
-                        f"Agent will use rule-based fallback."
-                    )
-
-    def _try_load_mllm(self, model_path: str, precision: Optional[str], device: str) -> None:
-        """尝试以指定精度加载 MLLM。"""
-        import torch
-        from transformers import (
-            Qwen2VLForConditionalGeneration,
-            Qwen2VLProcessor,
-        )
-
-        if device.startswith("cuda"):
-            device_index = int(device.split(":", 1)[1]) if ":" in device else 0
-            device_map: Any = {"": device_index}
-            torch_dtype = torch.float16
-        else:
-            device_map = "cpu"
-            torch_dtype = torch.float32
-
-        load_kwargs = {
-            "dtype": torch_dtype,
-            "device_map": device_map,
-            "trust_remote_code": True,
-            "local_files_only": Path(model_path).exists(),
-        }
-
-        if precision == "int4" and device.startswith("cuda"):
-            from transformers import BitsAndBytesConfig
-            load_kwargs["quantization_config"] = BitsAndBytesConfig(
-                load_in_4bit=True,
-                bnb_4bit_compute_dtype=torch.float16,
-                bnb_4bit_use_double_quant=True,
-                bnb_4bit_quant_type="nf4",
-            )
-        elif precision == "int8" and device.startswith("cuda"):
-            from transformers import BitsAndBytesConfig
-            load_kwargs["quantization_config"] = BitsAndBytesConfig(
-                load_in_8bit=True,
-            )
-
-        # Processor 先加载，避免 processor 配置错误时已经占用大量显存。
-        self.mllm_processor = Qwen2VLProcessor.from_pretrained(
-            model_path,
-            trust_remote_code=True,
-            local_files_only=Path(model_path).exists(),
-        )
-        self.mllm = Qwen2VLForConditionalGeneration.from_pretrained(
-            model_path, **load_kwargs
+        self.mllm_runtime = runtime
+        self._mllm_available = True
+        logger.info(
+            "[Agent] Shared MLLM loaded successfully (%s)",
+            runtime.loaded_precision,
         )
 
     # ═══════════════════════════════════════════════
@@ -1168,43 +1103,51 @@ class StarVisionAgent:
         """
         import torch
 
-        # 使用 processor 构建输入
-        text = self.mllm_processor.apply_chat_template(
-            messages, tokenize=False, add_generation_prompt=True
-        )
-        inputs = self.mllm_processor(
-            text=[text],
-            return_tensors="pt",
-            padding=True,
-        )
+        if self.mllm_runtime is None:
+            raise MLLMRuntimeError("Shared MLLM runtime is unavailable")
 
-        # 移到模型设备
-        device = next(self.mllm.parameters()).device
-        inputs = {k: v.to(device) for k, v in inputs.items()}
+        with self.mllm_runtime.session() as session:
+            processor = session.processor
+            model = session.model
+            text = processor.apply_chat_template(
+                messages,
+                tokenize=False,
+                add_generation_prompt=True,
+            )
+            inputs = processor(
+                text=[text],
+                return_tensors="pt",
+                padding=True,
+            )
 
-        # 推理参数
-        orch_cfg = self.config.get("orchestrator", {})
-        temperature = orch_cfg.get("temperature", 0.1)
-        max_tokens = orch_cfg.get("max_context_length", 8192)
+            device = next(model.parameters()).device
+            inputs = {key: value.to(device) for key, value in inputs.items()}
 
-        generation_kwargs = {
-            "max_new_tokens": min(max_tokens, 2048),
-            "do_sample": temperature > 0,
-            "pad_token_id": self.mllm_processor.tokenizer.pad_token_id
-            or self.mllm_processor.tokenizer.eos_token_id,
-        }
-        if temperature > 0:
-            generation_kwargs["temperature"] = temperature
+            orch_cfg = self.config.get("orchestrator", {})
+            temperature = orch_cfg.get("temperature", 0.1)
+            max_tokens = orch_cfg.get("max_context_length", 8192)
+            generation_kwargs = {
+                "max_new_tokens": min(max_tokens, 2048),
+                "do_sample": temperature > 0,
+                "pad_token_id": processor.tokenizer.pad_token_id
+                or processor.tokenizer.eos_token_id,
+            }
+            if temperature > 0:
+                generation_kwargs["temperature"] = temperature
 
-        with torch.no_grad():
-            generated_ids = self.mllm.generate(**inputs, **generation_kwargs)
+            with torch.no_grad():
+                generated_ids = model.generate(
+                    **inputs,
+                    **generation_kwargs,
+                )
 
-        # 解码（只保留生成的部分）
-        input_len = inputs["input_ids"].shape[1]
-        output_ids = generated_ids[0, input_len:]
-        response = self.mllm_processor.decode(output_ids, skip_special_tokens=True)
-
-        return response.strip()
+            input_len = inputs["input_ids"].shape[1]
+            output_ids = generated_ids[0, input_len:]
+            response = processor.decode(
+                output_ids,
+                skip_special_tokens=True,
+            )
+            return response.strip()
 
     def _build_tool_list_text(self) -> str:
         """构建 MLLM 可读的工具列表描述。"""

@@ -195,6 +195,11 @@ class BaseModule(ABC):
 - 模块训练和评测脚本必须提供 `main(argv=None) -> int`，并支持 `--dry-run`。
 - 统一入口是 `scripts/run.py`、`scripts/train_module.py` 和
   `scripts/evaluate.py`；不得另建绕过配置加载器的团队级入口。
+- `change_captioning`、`image_captioning` 和 `visual_qa` 必须通过
+  `shared.mllm_runtime.get_shared_mllm_handle()` 获取基座和 LoRA adapter，
+  不得在模块内再次调用 `Qwen2VLForConditionalGeneration.from_pretrained()`。
+- 模块合并前运行 `scripts/accept_module.py`；真实权重或测试替身可用时再增加
+  `--smoke` 样例验收。
 
 异常时：
 ```python

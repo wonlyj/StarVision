@@ -53,6 +53,7 @@
 9. 禁止向输入注入任何 Schema 外的 _xxx_result 字段；依赖结果由 input_bindings 处理
 10. 配置只能来自全局 YAML、模块 YAML、环境变量或 CLI --set，不得硬编码路径
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
+12. 两个模块必须通过 shared.mllm_runtime.get_shared_mllm_handle() 获取共享基座和各自 adapter，不得自行 from_pretrained 加载 Qwen2-VL
 
 【数据与评测要求】
 - VRSBench 人工标注是金标准；GeoPix 等教师输出只能作软标签辅助
@@ -66,6 +67,8 @@
 - python scripts/train_module.py --module image_captioning --dry-run
 - python scripts/evaluate.py --module visual_qa --dataset VRSBench --dry-run
 - python scripts/run.py --list-tools
+- python scripts/accept_module.py --module image_captioning
+- python scripts/accept_module.py --module visual_qa
 
 【当前任务】
 <具体任务描述>

@@ -145,10 +145,11 @@ D:\anaconda3\envs\starvision\python.exe
 | torchvision | 0.26.0+cu128 |
 | transformers | 5.12.1 |
 | bitsandbytes | 0.49.2 |
+| peft | 0.19.1 |
 | accelerate | 1.14.0 |
 | GPU | NVIDIA GeForce RTX 5060 8GB |
 
-`peft`、`datasets` 等训练依赖必须在训练前单独验证；不能因为推理模型加载成功就认定
+`datasets` 等训练依赖必须在训练前单独验证；不能因为推理模型加载成功就认定
 QLoRA 训练环境完整。
 
 ### 3.3 验证安装
@@ -531,25 +532,28 @@ module = ChangeDetectionModule({"device": "cuda:0", "precision": "fp16"})
 ### 8.2 推理时加载
 
 ```python
-from peft import PeftModel
+from shared.mllm_runtime import get_shared_mllm_handle
 
-# 加载量化基座
-model = Qwen2VLForConditionalGeneration.from_pretrained(
-    "Qwen/Qwen2-VL-2B-Instruct",
-    quantization_config=BitsAndBytesConfig(load_in_8bit=True),
-    device_map="auto",
+handle = get_shared_mllm_handle(
+    module_config,
+    adapter_name="change_captioning",
+    adapter_path=(
+        "modules/change_captioning/weights/lora_adapter"
+    ),
 )
 
-# 加载 LoRA adapter
-model = PeftModel.from_pretrained(
-    model,
-    "modules/change_captioning/weights/lora_adapter"
+processor = handle.processor
+inputs = processor(
+    text="请描述变化",
+    images=[img_t1, img_t2],
+    return_tensors="pt",
 )
-
-# 推理
-inputs = processor(text="请描述变化", images=[img_t1, img_t2], return_tensors="pt")
-outputs = model.generate(**inputs)
+outputs = handle.generate(**inputs)
 ```
+
+`change_captioning`、`image_captioning` 和 `visual_qa` 必须使用共享句柄。句柄第一次使用
+时加载基座，之后只切换 adapter；不要在模块内再次调用
+`Qwen2VLForConditionalGeneration.from_pretrained()`。
 
 ### 8.3 合并为 INT4（部署优化，可选）
 

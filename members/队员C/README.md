@@ -61,6 +61,7 @@ VRSBench 人工标注是监督金标准。GeoPix 或其他教师生成内容只�
 - 模块不得导入或调用 `orchestrator`，也不得直接调用其他任务模块。
 - 配置仅来自全局 YAML、模块 YAML 和 CLI `--set`；不得硬编码本机路径。
 - `scripts/train.py` 与 `scripts/evaluate.py` 必须暴露 `main(argv=None) -> int`，并支持 `--dry-run`。
+- 两个模块的 `_load_model()` 必须返回 `get_shared_mllm_handle()` 句柄，不得各自加载 Qwen2-VL 基座。
 - 开发期权重、数据集、缓存和训练输出不得提交 Git。
 
 ## PR 前验证
@@ -71,6 +72,8 @@ python -m pytest orchestrator/tests tests -q --import-mode=importlib
 python scripts/train_module.py --module image_captioning --dry-run
 python scripts/evaluate.py --module visual_qa --dataset VRSBench --dry-run
 python scripts/run.py --list-tools
+python scripts/accept_module.py --module image_captioning
+python scripts/accept_module.py --module visual_qa
 ```
 
 ## 启动 Agent

@@ -52,6 +52,15 @@ python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
 # 仅检查分发计划，不实际执行
 python scripts/train_module.py --module change_detection --dry-run
 python scripts/evaluate.py --module all --dataset all --dry-run
+
+# 模块集成验收（静态契约 + 模块脚本 dry-run）
+python scripts/accept_module.py --module change_detection
+
+# 使用样例输入执行 smoke 验收
+python scripts/accept_module.py \
+  --module object_counting \
+  --smoke \
+  --input '{"image":"examples/ships.png","object_type":"ship"}'
 ```
 
 配置默认从 `configs/default.yaml` 加载。命令行可通过
@@ -61,6 +70,10 @@ python scripts/evaluate.py --module all --dataset all --dry-run
 各模块的 `scripts/train.py` 和 `scripts/evaluate.py` 应提供
 `main(argv=None) -> int`，供统一入口调用。模块尚未实现时，统一入口会返回明确错误，
 不会将空占位脚本视为成功。
+
+三个 LoRA 模块通过 `shared/mllm_runtime.py` 共享同一 MLLM 基座。运行时默认只保留
+一个已加载 adapter，并在完整推理会话期间锁定 adapter 切换；调度中心使用无 adapter
+会话，避免任务 adapter 污染意图解析和回复生成。
 
 ## 项目结构
 

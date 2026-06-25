@@ -26,9 +26,9 @@
 [`docs/schemas/change-captioning.md`](../schemas/change-captioning.md)。本设计文档不复制
 Schema，避免字段漂移。
 
-变化描述是独立任务模块。它可以复用与调度中心相同的 Qwen2-VL 基座文件，但必须自行加载本模块的 LoRA adapter，并从 `_load_model()` 返回可推理模型。模块不得导入或回调调度中心，也不得覆写 `BaseModule.__call__`。
-
-当前 `LazyModuleLoader` 负责模块级按需加载和卸载，并避免同一模块重复调用 `_load_model()`；它尚不保证多个 LoRA 模块共享同一个内存基座实例。因此实现必须先保证独立正确，跨模块基座实例复用属于后续运行时优化。
+变化描述是独立任务模块。它通过 `shared.mllm_runtime` 获取共享 Qwen2-VL 基座和本模块
+LoRA adapter，不得自行再次加载基座，不得导入或回调调度中心，也不得覆写
+`BaseModule.__call__`。
 
 ```python
 # modules/change_captioning/src/module.py
@@ -41,11 +41,19 @@ class ChangeCaptioningModule(BaseModule):
     weight_files = {"adapter": "weights/lora_adapter"}
 
     def _load_model(self):
-        base_model = load_quantized_qwen2_vl(self.config["model_path"])
-        return load_peft_adapter(base_model, self.config["adapter_path"])
+        from shared.mllm_runtime import get_shared_mllm_handle
+
+        return get_shared_mllm_handle(
+            self.config,
+            adapter_name=self.config.get(
+                "adapter_name",
+                self.module_name,
+            ),
+            adapter_path=self.config["adapter_path"],
+        )
 
     def preprocess(self, inputs):
-        return build_dual_image_inputs(self.processor, inputs)
+        return build_dual_image_inputs(self.model.processor, inputs)
 
     def infer(self, processed_inputs):
         return self.model.generate(**processed_inputs)
@@ -59,7 +67,7 @@ class ChangeCaptioningModule(BaseModule):
         }
 ```
 
-上例中的加载和预处理函数为实现占位符。实际配置必须来自全局/模块 YAML 或 CLI，
+上例中的预处理函数为实现占位符。实际配置必须来自全局/模块 YAML 或 CLI，
 不能硬编码本机路径。`postprocess()` 只能返回 Schema 已声明的业务字段；状态和计时由
 `BaseModule.__call__` 注入。
 

@@ -13,6 +13,9 @@ system:
 orchestrator:
   mllm_model: "Qwen/Qwen2-VL-2B-Instruct"
   mllm_precision: "int4"    # 推理用 INT4
+  mllm_fallback_precisions: ["int8", "fp16"]
+  mllm_local_files_only: true
+  mllm_max_loaded_adapters: 1
   max_context_length: 8192
   temperature: 0.1
   system_prompt_path: "orchestrator/prompts/system_prompt.txt"
@@ -30,18 +33,24 @@ modules:
 
   change_captioning:
     enabled: true
+    adapter_name: "change_captioning"
+    adapter_path: "modules/change_captioning/weights/lora_adapter"
     language: "zh"
     detailed: true
     max_caption_length: 150
 
   image_captioning:
     enabled: true
+    adapter_name: "image_captioning"
+    adapter_path: "modules/image_captioning/weights/lora_adapter"
     language: "zh"
     style: "detailed"
     max_caption_length: 300
 
   visual_qa:
     enabled: true
+    adapter_name: "visual_qa"
+    adapter_path: "modules/visual_qa/weights/lora_adapter"
     language: "zh"
     refusal_enabled: true
     max_answer_length: 50

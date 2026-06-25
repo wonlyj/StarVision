@@ -9,3 +9,8 @@ from .execution import (
 )
 from .tool_registry import ToolRegistry, get_registry
 from .lazy_loader import LazyModuleLoader
+from .module_acceptance import (
+    AcceptanceCheck,
+    ModuleAcceptanceReport,
+    ModuleAcceptanceRunner,
+)

@@ -25,7 +25,8 @@
       "type": "string",
       "description": "目标指代文本，如 'The tennis court on the left side of the image'"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -36,7 +37,13 @@
 ```json
 {
   "type": "object",
-  "required": ["status", "bbox"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "bbox"
+  ],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},

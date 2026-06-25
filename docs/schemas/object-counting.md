@@ -36,7 +36,8 @@
       "default": "overall",
       "description": "overall=整图计数, regional=区域计数, with_reasoning=需推理的计数"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -47,7 +48,14 @@
 ```json
 {
   "type": "object",
-  "required": ["status", "count", "object_type"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "count",
+    "object_type"
+  ],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},

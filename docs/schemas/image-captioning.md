@@ -33,7 +33,8 @@
       "enum": ["detailed", "concise", "bullet_points"],
       "default": "detailed"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -44,7 +45,13 @@
 ```json
 {
   "type": "object",
-  "required": ["status", "caption"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "caption"
+  ],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},

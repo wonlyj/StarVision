@@ -80,6 +80,42 @@ def load_module_config(
     return config
 
 
+def build_module_configs(
+    global_config: Mapping[str, Any],
+) -> Dict[str, Dict[str, Any]]:
+    """Build module configs with system defaults and shared MLLM settings."""
+    modules = deepcopy(global_config.get("modules", {}))
+    system = global_config.get("system", {})
+    orchestrator = global_config.get("orchestrator", {})
+    shared_mllm = {
+        "model_path": orchestrator.get("mllm_model", ""),
+        "precision": orchestrator.get("mllm_precision", "int4"),
+        "fallback_precisions": orchestrator.get(
+            "mllm_fallback_precisions",
+            ["int8", "fp16"],
+        ),
+        "local_files_only": orchestrator.get(
+            "mllm_local_files_only",
+            True,
+        ),
+        "max_loaded_adapters": orchestrator.get(
+            "mllm_max_loaded_adapters",
+            1,
+        ),
+        "device": system.get("device", "cuda:0"),
+        "trust_remote_code": True,
+    }
+
+    for module_config in modules.values():
+        module_config.setdefault("device", system.get("device", "cuda:0"))
+        module_config.setdefault(
+            "precision",
+            system.get("precision", "fp16"),
+        )
+        module_config["shared_mllm"] = deepcopy(shared_mllm)
+    return modules
+
+
 def _read_yaml(path: Path) -> Dict[str, Any]:
     if not path.is_file():
         raise ConfigError(f"Configuration file not found: {path}")
@@ -203,6 +239,38 @@ def _validate_config(config: Mapping[str, Any]) -> None:
     temperature = orchestrator.get("temperature")
     if not isinstance(temperature, (int, float)) or temperature < 0:
         raise ConfigError("orchestrator.temperature must be non-negative")
+    fallback_precisions = orchestrator.get(
+        "mllm_fallback_precisions",
+        ["int8", "fp16"],
+    )
+    if (
+        not isinstance(fallback_precisions, list)
+        or not fallback_precisions
+        or any(
+            precision not in {"fp32", "fp16", "bf16", "int8", "int4"}
+            for precision in fallback_precisions
+        )
+    ):
+        raise ConfigError(
+            "orchestrator.mllm_fallback_precisions must be a non-empty "
+            "list of supported precision values"
+        )
+    local_files_only = orchestrator.get("mllm_local_files_only", True)
+    if not isinstance(local_files_only, bool):
+        raise ConfigError(
+            "orchestrator.mllm_local_files_only must be boolean"
+        )
+    max_loaded_adapters = orchestrator.get(
+        "mllm_max_loaded_adapters",
+        1,
+    )
+    if (
+        not isinstance(max_loaded_adapters, int)
+        or max_loaded_adapters <= 0
+    ):
+        raise ConfigError(
+            "orchestrator.mllm_max_loaded_adapters must be a positive integer"
+        )
 
     for module_name, module_config in config["modules"].items():
         if not isinstance(module_config, Mapping):
@@ -232,6 +300,12 @@ def _normalize_paths(config: MutableMapping[str, Any]) -> None:
             orchestrator["mllm_model"] = str(direct)
         elif local_model.exists():
             orchestrator["mllm_model"] = str(local_model.resolve())
+
+    for module_config in config["modules"].values():
+        for key in ("checkpoint", "adapter_path"):
+            value = module_config.get(key)
+            if isinstance(value, str) and value:
+                module_config[key] = str(_project_path(value))
 
     datasets = config["datasets"]
     for key, value in list(datasets.items()):

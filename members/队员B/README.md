@@ -50,7 +50,9 @@ modules/change_captioning/   ← 独占
 
 蒸馏交付至少包含学生基线、教师基线和蒸馏结果；消融实验为建议项。教师必须在相同验证集上显著优于学生基线，否则不得仅因模型更大就作为教师。
 
-变化描述模块必须自行加载其 LoRA adapter，并从 `_load_model()` 返回可推理模型，不能把任务回传给调度中心。当前 `LazyModuleLoader` 只管理模块级加载和卸载，不保证不同 LoRA 模块共享同一个基座实例。
+变化描述模块必须从 `_load_model()` 返回
+`shared.mllm_runtime.get_shared_mllm_handle()` 创建的句柄，不能自行重新加载 Qwen2-VL
+基座，也不能把任务回传给调度中心。句柄负责本模块 adapter 的按需加载和串行切换。
 
 ## 集成契约
 
@@ -70,6 +72,7 @@ python -m pytest orchestrator/tests tests -q --import-mode=importlib
 python scripts/train_module.py --module change_detection --dry-run
 python scripts/evaluate.py --module change_captioning --dataset LEVIR-MCI --dry-run
 python scripts/run.py --list-tools
+python scripts/accept_module.py --module change_captioning
 ```
 
 ## 启动 Agent

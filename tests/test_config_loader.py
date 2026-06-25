@@ -2,7 +2,12 @@ from pathlib import Path
 
 import pytest
 
-from configs.loader import ConfigError, PROJECT_ROOT, load_config
+from configs.loader import (
+    ConfigError,
+    PROJECT_ROOT,
+    build_module_configs,
+    load_config,
+)
 
 
 def test_load_config_resolves_project_paths():
@@ -13,6 +18,37 @@ def test_load_config_resolves_project_paths():
         config["orchestrator"]["system_prompt_path"]
     ).is_absolute()
     assert Path(config["datasets"]["vrsbench_path"]).is_absolute()
+    assert Path(
+        config["modules"]["visual_qa"]["adapter_path"]
+    ).is_absolute()
+
+
+def test_module_configs_include_shared_mllm_runtime():
+    config = load_config(environ={})
+
+    module_configs = build_module_configs(config)
+    captioning = module_configs["image_captioning"]
+
+    assert captioning["shared_mllm"]["model_path"] == (
+        config["orchestrator"]["mllm_model"]
+    )
+    assert captioning["shared_mllm"]["device"] == (
+        config["system"]["device"]
+    )
+    assert captioning["shared_mllm"]["max_loaded_adapters"] == 1
+
+
+def test_module_config_cannot_override_shared_base_runtime():
+    config = load_config(environ={})
+    config["modules"]["visual_qa"]["shared_mllm"] = {
+        "model_path": "other-model",
+    }
+
+    module_configs = build_module_configs(config)
+
+    assert module_configs["visual_qa"]["shared_mllm"]["model_path"] == (
+        config["orchestrator"]["mllm_model"]
+    )
 
 
 def test_cli_and_environment_overrides_are_typed():

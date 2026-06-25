@@ -34,7 +34,8 @@ MLLM 基座文件，但必须加载自己的 LoRA adapter 并独立完成推理�
       "default": true,
       "description": "是否生成详细描述"
     }
-  }
+  },
+  "additionalProperties": false
 }
 ```
 
@@ -45,7 +46,13 @@ MLLM 基座文件，但必须加载自己的 LoRA adapter 并独立完成推理�
 ```json
 {
   "type": "object",
-  "required": ["status", "caption"],
+  "required": [
+    "status",
+    "module",
+    "module_version",
+    "inference_time_ms",
+    "caption"
+  ],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},
