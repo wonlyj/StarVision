@@ -1,1 +1,27 @@
-# visual_grounding
+# Visual-grounding module defaults.
+enabled: true
+mock_mode: false
+device: "cuda:0"
+precision: "fp16"
+
+checkpoint: "weights/grounding_head.pth"
+bbox_type: "horizontal"
+visual_feature_dim: 1024
+hidden_dim: 256
+text_vocabulary_size: 4096
+max_text_tokens: 32
+
+vision_encoder:
+  type: "shared_mllm"
+  feature_dim: 1024
+
+data:
+  dataset_path: "datasets/VRSBench"
+  train_annotations: "Annotations_train"
+  val_annotations: "Annotations_val"
+
+training:
+  batch_size: 16
+  learning_rate: 0.0001
+  epochs: 50
+  output_dir: "modules/visual_grounding/outputs"

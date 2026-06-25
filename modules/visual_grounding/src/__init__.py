@@ -1,1 +1,5 @@
-"""visual_grounding — 模块源码（待队员实现）"""
+"""Visual grounding module implementation."""
+
+from .module import VisualGroundingModule
+
+__all__ = ["VisualGroundingModule"]
