@@ -122,6 +122,20 @@ def test_counting_has_priority_over_generic_visual_qa():
         assert intent["original_language"] == language
 
 
+def test_chinese_presence_question_routes_to_visual_qa():
+    agent, _ = build_agent()
+    for query in (
+        "图中有飞机吗？",
+        "这张图有没有机场？",
+        "图像中是否存在桥梁？",
+    ):
+        intent = agent._parse_intent(query)
+        task = intent["tasks"][0]
+        assert task["tool"] == "visual_qa"
+        assert task["inputs"]["question"] == query
+        assert intent["original_language"] == "zh"
+
+
 def test_empty_mllm_plan_falls_back_to_rules(monkeypatch):
     agent, _ = build_agent()
     agent._mllm_available = True

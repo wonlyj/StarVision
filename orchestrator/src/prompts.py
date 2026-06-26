@@ -218,6 +218,12 @@ RULE_PATTERNS = [
         "change_captioning",
         {"input_type": "image_pair"}
     ),
+    # 中文存在性问答（放在图像描述前，避免“这张图”抢先匹配）
+    (
+        ["是否有", "是否存在", "有没有", "有.*吗"],
+        "visual_qa",
+        {"input_type": "image_single"}
+    ),
     # 图像描述
     (
         ["图像描述", "描述这张", "图片描述", "场景描述",
@@ -246,7 +252,8 @@ RULE_PATTERNS = [
     ),
     # 视觉问答（放在计数和定位之后，避免通用问句提前截获）
     (
-        ["是什么", "是否", "判断", "属于哪", "什么颜色", "什么形状",
+        ["是什么", "是否", "是否有", "是否存在", "有没有", "有.*吗",
+         "判断", "属于哪", "什么颜色", "什么形状",
          "什么类型", "在什么位置", "什么方向", "推理",
          "what is", "is there", "is this", "is the", "are there",
          "does the", "does this", "do the", "what color",
@@ -276,7 +283,7 @@ MULTI_WORD_MATCH = {
     "visual_qa": [
         ("is", "there"), ("are", "there"), ("does", "have"),
         ("what", "is"), ("what", "are"),
-        ("是否", ""),  # 单字匹配
+        ("是否", ""), ("有没有", ""),  # 单字匹配
     ],
     "visual_grounding": [
         ("find", "the"), ("locate", "the"), ("where", "is"),
