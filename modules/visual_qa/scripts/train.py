@@ -8,10 +8,16 @@ import argparse
 import json
 import sys
 
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
 from modules.visual_qa.src.data import (
     prepare_vqa_conversations,
     write_jsonl,
 )
+from modules.visual_qa.src.utils import render_chat_text
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -40,6 +46,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
     parser.add_argument("--precision", default="8bit")
     parser.add_argument("--use-4bit", action="store_true")
+    parser.add_argument(
+        "--init-only",
+        action="store_true",
+        help="Load processor and base model, then exit before training.",
+    )
     return parser
 
 
@@ -60,6 +71,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "epochs": args.epochs,
         "batch_size": args.batch_size,
         "precision": args.precision,
+        "init_only": bool(args.init_only),
         "requires": [
             "VRSBench VQA or MME-RealWorld RS image-question-answer records",
             "Qwen2-VL-2B base model available on the AutoDL instance",
@@ -125,7 +137,7 @@ def count_jsonl(path: Path) -> int:
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
     """Load prepared training rows."""
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             rows.append(json.loads(line))
     if not rows:
@@ -155,8 +167,26 @@ class VQATrainingCollator:
     def __call__(self, features: list[dict[str, Any]]) -> dict[str, Any]:
         prompts = [feature["messages"][0]["content"] for feature in features]
         answers = [feature["answer"] for feature in features]
-        texts = [f"{prompt}\n{answer}" for prompt, answer in zip(prompts, answers)]
         image_batches = [load_images(feature["images"]) for feature in features]
+        texts = [
+            render_chat_text(
+                self.processor,
+                prompt=prompt,
+                image=images[0],
+                answer=answer,
+                add_generation_prompt=False,
+            )
+            for prompt, images, answer in zip(prompts, image_batches, answers)
+        ]
+        prompt_texts = [
+            render_chat_text(
+                self.processor,
+                prompt=prompt,
+                image=images[0],
+                add_generation_prompt=True,
+            )
+            for prompt, images in zip(prompts, image_batches)
+        ]
         encoded = self.processor(
             text=texts,
             images=image_batches,
@@ -164,7 +194,7 @@ class VQATrainingCollator:
             padding=True,
         )
         prompt_encoded = self.processor(
-            text=prompts,
+            text=prompt_texts,
             images=image_batches,
             return_tensors="pt",
             padding=True,
@@ -194,12 +224,15 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
     try:
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
         from transformers import (
-            AutoModelForVision2Seq,
             AutoProcessor,
             BitsAndBytesConfig,
             Trainer,
             TrainingArguments,
         )
+        try:
+            from transformers import Qwen2VLForConditionalGeneration as ModelClass
+        except ImportError:
+            from transformers import AutoModelForImageTextToText as ModelClass
     except ImportError as exc:
         raise RuntimeError(
             "training dependencies are missing; install transformers, peft, "
@@ -215,12 +248,23 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         load_in_4bit=bool(args.use_4bit),
         load_in_8bit=not bool(args.use_4bit),
     )
-    model = AutoModelForVision2Seq.from_pretrained(
+    model = ModelClass.from_pretrained(
         args.base_model,
         quantization_config=quantization_config,
         device_map="auto",
         trust_remote_code=True,
     )
+    if args.init_only:
+        return {
+            "action": "init",
+            "module": "visual_qa",
+            "dataset": args.dataset,
+            "loaded_records": len(records),
+            "base_model": args.base_model,
+            "processor_class": type(processor).__name__,
+            "model_class": type(model).__name__,
+            "model_loader": ModelClass.__name__,
+        }
     model = prepare_model_for_kbit_training(model)
     target_modules = [
         name.strip()

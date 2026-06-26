@@ -15,6 +15,7 @@ from modules.visual_qa.src.utils import (
     input_token_count,
     load_rgb_image,
     reject_unknown_inputs,
+    render_chat_text,
     resolve_language,
     resolve_question_type,
     should_refuse,
@@ -151,19 +152,27 @@ class VisualQAModule(BaseModule):
         )
         processor = getattr(self.model, "processor", None)
         if callable(processor):
+            chat_text = render_chat_text(
+                processor,
+                prompt=prompt,
+                image=image,
+                add_generation_prompt=True,
+            )
             model_inputs = processor(
-                text=[prompt],
+                text=[chat_text],
                 images=[image],
                 return_tensors="pt",
             )
+            model_inputs = dict(model_inputs)
+            model_inputs.setdefault("prompt", chat_text)
         else:
             model_inputs = {
                 "prompt": prompt,
                 "image_count": 1,
             }
         return {
-            "model_inputs": dict(model_inputs),
-            "input_token_count": input_token_count(dict(model_inputs)),
+            "model_inputs": model_inputs,
+            "input_token_count": input_token_count(model_inputs),
             "question": question,
             "question_type": question_type,
             "language": language,

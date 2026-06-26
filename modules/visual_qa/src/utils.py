@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 import re
 
 from PIL import Image
@@ -102,12 +102,10 @@ def build_prompt(
     language: str,
     refusal_enabled: bool = True,
 ) -> str:
-    """Build the single-image VQA instruction."""
-    image_token = "<image>\n"
+    """Build the text-only VQA instruction for chat-template rendering."""
     if language == "en":
         prompt = (
-            image_token
-            + "Answer the remote-sensing visual question with a short phrase.\n"
+            "Answer the remote-sensing visual question with a short phrase.\n"
             + f"Question type: {question_type}.\n"
             + f"Question: {question}"
         )
@@ -119,8 +117,7 @@ def build_prompt(
         return prompt
 
     prompt = (
-        image_token
-        + "\u8bf7\u6839\u636e\u9065\u611f\u56fe\u50cf\u7528\u7b80\u77ed"
+        "\u8bf7\u6839\u636e\u9065\u611f\u56fe\u50cf\u7528\u7b80\u77ed"
         + "\u8bcd\u8bed\u56de\u7b54\u95ee\u9898\u3002\n"
         + f"\u95ee\u9898\u7c7b\u578b\uff1a{question_type}\u3002\n"
         + f"\u95ee\u9898\uff1a{question}"
@@ -130,7 +127,49 @@ def build_prompt(
             "\n\u5982\u679c\u56fe\u50cf\u8bc1\u636e\u4e0d\u8db3\uff0c"
             + "\u8bf7\u56de\u7b54\uff1a\u65e0\u6cd5\u6839\u636e"
             + "\u56fe\u50cf\u56de\u7b54\u3002"
-        )
+    )
+    return prompt
+
+
+def build_chat_messages(
+    *,
+    prompt: str,
+    image: Any,
+    answer: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Build Qwen2-VL chat messages with an explicit image content item."""
+    messages: list[dict[str, Any]] = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image", "image": image},
+                {"type": "text", "text": prompt},
+            ],
+        }
+    ]
+    if answer is not None:
+        messages.append({"role": "assistant", "content": str(answer)})
+    return messages
+
+
+def render_chat_text(
+    processor: Any,
+    *,
+    prompt: str,
+    image: Any,
+    answer: Optional[str] = None,
+    add_generation_prompt: bool = True,
+) -> str:
+    """Render a Qwen2-VL chat-template text, falling back for simple fakes."""
+    apply_chat_template = getattr(processor, "apply_chat_template", None)
+    if callable(apply_chat_template):
+        return str(apply_chat_template(
+            build_chat_messages(prompt=prompt, image=image, answer=answer),
+            tokenize=False,
+            add_generation_prompt=add_generation_prompt,
+        ))
+    if answer is not None:
+        return f"{prompt}\n{answer}"
     return prompt
 
 
