@@ -9,6 +9,33 @@ import re
 class DummyVisualQAProcessor:
     """Small processor stand-in used for deterministic mock smoke tests."""
 
+    def apply_chat_template(
+        self,
+        messages: List[dict[str, Any]],
+        *,
+        tokenize: bool = False,
+        add_generation_prompt: bool = True,
+        **kwargs: Any,
+    ) -> str:
+        """Return a Qwen2-VL-like rendered prompt for dummy tests."""
+        parts: list[str] = []
+        for message in messages:
+            content = message.get("content", "")
+            if isinstance(content, list):
+                for item in content:
+                    if item.get("type") == "image":
+                        parts.append("<|vision_start|><|image_pad|><|vision_end|>")
+                    elif item.get("type") == "text":
+                        parts.append(str(item.get("text", "")))
+            else:
+                parts.append(str(content))
+        if add_generation_prompt:
+            parts.append("")
+        rendered = "\n".join(part for part in parts if part)
+        if tokenize:
+            return rendered.split()
+        return rendered
+
     def __call__(
         self,
         *,

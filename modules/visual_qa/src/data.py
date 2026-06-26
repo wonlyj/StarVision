@@ -21,7 +21,7 @@ def load_vqa_annotations(
     if not root.is_dir():
         raise FileNotFoundError(f"data root not found: {root}")
     annotation_path = _resolve_annotation_path(root, annotation_file)
-    payload = json.loads(annotation_path.read_text(encoding="utf-8"))
+    payload = json.loads(annotation_path.read_text(encoding="utf-8-sig"))
     records = _records_from_payload(payload)
     if not records:
         raise ValueError(f"no VQA annotations found in {annotation_path}")

@@ -9,6 +9,7 @@ from modules.visual_qa.src.utils import (
     classify_question_type,
     extract_answer,
     normalize_answer,
+    render_chat_text,
     should_refuse,
 )
 
@@ -27,6 +28,25 @@ class FakeSharedHandle:
 
 
 class FakeTokenProcessor:
+    def apply_chat_template(
+        self,
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+    ):
+        parts = []
+        for message in messages:
+            content = message["content"]
+            if isinstance(content, list):
+                for item in content:
+                    if item["type"] == "image":
+                        parts.append("<|vision_start|><|image_pad|><|vision_end|>")
+                    elif item["type"] == "text":
+                        parts.append(item["text"])
+            else:
+                parts.append(content)
+        return "\n".join(parts)
+
     def __call__(self, *, text, images, return_tensors="pt"):
         return {
             "prompt": text[0],
@@ -45,7 +65,7 @@ class FakeTokenHandle:
         self.processor = FakeTokenProcessor()
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"].count("<image>") == 1
+        assert processed_inputs["prompt"].count("<|image_pad|>") == 1
         assert processed_inputs["image_count"] == 1
         return [[10, 11, 12, 21, 22]]
 
@@ -206,8 +226,15 @@ def test_prompt_contains_one_image_token():
         question_type="scene",
         language="en",
     )
+    rendered = render_chat_text(
+        FakeTokenProcessor(),
+        prompt=prompt,
+        image=object(),
+        add_generation_prompt=True,
+    )
 
-    assert prompt.count("<image>") == 1
+    assert "<image>" not in prompt
+    assert rendered.count("<|image_pad|>") == 1
 
 
 def test_extract_answer_strips_prompt_tokens_and_prefix():

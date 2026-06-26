@@ -58,7 +58,7 @@ def test_train_prepare_only_writes_vqa_conversations(tmp_path, capsys):
     ]
     assert records[0]["answer"] == "2"
     assert records[0]["question_type"] == "quantity"
-    assert records[0]["messages"][0]["content"].count("<image>") == 1
+    assert "<image>" not in records[0]["messages"][0]["content"]
     assert records[0]["images"] == [str(scene.resolve())]
 
 
