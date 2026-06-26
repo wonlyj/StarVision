@@ -48,5 +48,24 @@ data:
 training:
   batch_size: 32
   learning_rate: 0.001
+  weight_decay: 0.0001
   epochs: 300
+  num_workers: 4
+  seed: 42
+  gradient_clip_norm: 5.0
   output_dir: "modules/object_counting/outputs"
+  loss:
+    box_weight: 5.0
+    objectness_weight: 1.0
+    class_weight: 1.0
+    no_object_weight: 0.2
+    hard_label_weight: 1.0
+    distill_weight: 0.5
+    count_loss_weight: 0.2
+
+teacher:
+  enabled: false
+  backend: "ultralytics_obb"
+  checkpoint: null
+  pseudo_manifest: null
+  confidence_threshold: 0.25

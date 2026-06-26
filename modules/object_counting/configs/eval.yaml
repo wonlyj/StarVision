@@ -2,8 +2,12 @@
 dataset: "VRSBench"
 split: "val"
 batch_size: 1
+num_workers: 4
 metrics:
   - "accuracy"
   - "mae"
   - "rmse"
+  - "precision"
+  - "recall"
 min_confidence: 0.3
+output_dir: "modules/object_counting/outputs"
