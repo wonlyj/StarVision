@@ -77,11 +77,13 @@ def test_evaluation_dry_run_supports_all_modules(capsys):
     )
 
 
-def test_unimplemented_module_script_fails_explicitly(capsys):
+def test_implemented_module_script_requires_training_inputs(capsys):
     code = train_main(["--module", "change_detection"])
 
     assert code == 2
-    assert "not implemented" in capsys.readouterr().err
+    assert "--data-root is required unless --train-jsonl is provided" in (
+        capsys.readouterr().err
+    )
 
 
 def test_acceptance_cli_reports_integrated_module(capsys):
