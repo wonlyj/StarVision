@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Iterable
 import json
+import re
 
 from modules.visual_qa.src.utils import build_prompt, classify_question_type
 
@@ -42,9 +43,12 @@ def prepare_vqa_conversations(
     prepared: list[dict[str, Any]] = []
 
     for item in annotations:
+        item = _normalize_vrsbench_record(item)
+        if item is None:
+            continue
         image = _resolve_existing_file(root, _first_present(
             item,
-            ("image", "image_path", "filename", "file_name"),
+            ("image", "image_id", "image_path", "filename", "file_name"),
         ), "image")
         question = _first_present(item, ("question", "query", "prompt"))
         answer = _answer_from_record(item)
@@ -107,14 +111,94 @@ def _resolve_annotation_path(
 
 def _records_from_payload(payload: Any) -> list[dict[str, Any]]:
     if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict)]
+        return _expand_records([item for item in payload if isinstance(item, dict)])
     if isinstance(payload, dict):
         for key in ("annotations", "questions", "data", "samples"):
             value = payload.get(key)
             if isinstance(value, list):
-                return [item for item in value if isinstance(item, dict)]
-        return [payload]
+                return _expand_records([
+                    item for item in value if isinstance(item, dict)
+                ])
+        return _expand_records([payload])
     raise ValueError("annotation file must contain a JSON object or list")
+
+
+def _expand_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    expanded: list[dict[str, Any]] = []
+    for item in records:
+        conversations = item.get("conversations")
+        if not isinstance(conversations, list):
+            expanded.append(item)
+            continue
+        for index in range(0, len(conversations) - 1, 2):
+            user = conversations[index]
+            assistant = conversations[index + 1]
+            if not isinstance(user, dict) or not isinstance(assistant, dict):
+                continue
+            question = str(user.get("value", ""))
+            if "[vqa]" not in question.lower():
+                continue
+            answer = str(assistant.get("value", "")).strip()
+            if not answer:
+                continue
+            expanded.append({
+                "id": f"{item.get('id', item.get('image', 'sample'))}:{index}",
+                "image": item.get("image") or item.get("image_id"),
+                "question": _clean_vrsbench_question(question),
+                "answer": answer,
+                "question_type": classify_question_type(question),
+                "source_dataset": item.get("dataset", "VRSBench"),
+            })
+    return expanded
+
+
+def _normalize_vrsbench_record(item: dict[str, Any]) -> dict[str, Any] | None:
+    normalized = dict(item)
+    if "question" not in normalized:
+        return normalized
+    if "answer" not in normalized:
+        for key in ("ground_truth", "gt_answer", "label", "target"):
+            value = normalized.get(key)
+            if isinstance(value, str) and value.strip():
+                normalized["answer"] = value
+                break
+    if "question_type" not in normalized and isinstance(normalized.get("type"), str):
+        normalized["question_type"] = _map_vrsbench_question_type(
+            str(normalized["type"])
+        )
+    return normalized
+
+
+def _clean_vrsbench_question(value: str) -> str:
+    text = value.replace("<image>", " ")
+    text = re.sub(r"\[(?:vqa|caption|refer)\]", " ", text, flags=re.IGNORECASE)
+    text = text.replace("A short answer to the question is", " ")
+    return " ".join(text.split()).strip(" .")
+
+
+def _map_vrsbench_question_type(value: str) -> str:
+    text = value.lower().strip()
+    if "color" in text:
+        return "color"
+    if "count" in text or "number" in text:
+        return "quantity"
+    if "position" in text or "location" in text:
+        return "position"
+    if "direction" in text:
+        return "direction"
+    if "shape" in text:
+        return "shape"
+    if "size" in text:
+        return "size"
+    if "reason" in text or "why" in text:
+        return "reasoning"
+    if "exist" in text or "presence" in text:
+        return "presence"
+    if "category" in text or "object" in text:
+        return "object_category"
+    if "scene" in text:
+        return "scene"
+    return "scene"
 
 
 def _first_present(item: dict[str, Any], keys: tuple[str, ...]) -> str:
@@ -127,12 +211,18 @@ def _first_present(item: dict[str, Any], keys: tuple[str, ...]) -> str:
 
 def _resolve_existing_file(root: Path, value: str, field_name: str) -> Path:
     path = Path(value).expanduser()
-    if not path.is_absolute():
-        path = root / path
-    path = path.resolve()
-    if not path.is_file():
-        raise FileNotFoundError(f"{field_name} file not found: {path}")
-    return path
+    candidates = [path] if path.is_absolute() else [
+        root / path,
+        root / "Images_train" / path.name,
+        root / "Images_val" / path.name,
+    ]
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if resolved.is_file():
+            return resolved
+    raise FileNotFoundError(
+        f"{field_name} file not found: {candidates[0].resolve()}"
+    )
 
 
 def _answer_from_record(item: dict[str, Any]) -> str:
