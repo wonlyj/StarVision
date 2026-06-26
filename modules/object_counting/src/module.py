@@ -271,7 +271,9 @@ class ObjectCountingModule(BaseModule):
             return path.resolve()
         if path.parts and path.parts[0] == "modules":
             return (PROJECT_ROOT / path).resolve()
-        return (MODULE_ROOT / path).resolve()
+        if path.parts and path.parts[0] == "weights":
+            return (MODULE_ROOT / path).resolve()
+        return (PROJECT_ROOT / path).resolve()
 
     def _move_model_to_runtime(self, model: TinyObjectDetector) -> None:
         if self.device.startswith("cuda") and not torch.cuda.is_available():

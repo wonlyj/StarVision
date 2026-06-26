@@ -135,6 +135,13 @@ PyTorch state-dict 检查点；检查点可包含：
 - `class_names`
 - `model_config.width`
 
+checkpoint 路径解析规则：
+
+- `weights/object_detector.pth`：解析到 `modules/object_counting/weights/`
+- `modules/object_counting/...`：解析到项目根目录下的对应路径
+- 其他普通相对路径，如 `.test-tmp/object_detector.pth`：解析到项目根目录
+- 绝对路径保持不变
+
 ## 验证
 
 ```powershell

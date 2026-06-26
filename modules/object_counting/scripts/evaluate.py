@@ -81,7 +81,9 @@ def _resolve_checkpoint_path(path_value: str | Path) -> Path:
         return path.resolve()
     if path.parts and path.parts[0] == "modules":
         return (PROJECT_ROOT / path).resolve()
-    return (MODULE_ROOT / path).resolve()
+    if path.parts and path.parts[0] == "weights":
+        return (MODULE_ROOT / path).resolve()
+    return (PROJECT_ROOT / path).resolve()
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
