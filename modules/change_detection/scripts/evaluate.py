@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
-from typing import Optional, Sequence
+from pathlib import Path
+from typing import Any, Optional, Sequence
 import argparse
 import json
 import sys
+
+import numpy as np
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -16,6 +19,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-root")
     parser.add_argument("--checkpoint", default="modules/change_detection/weights/change_detector.pth")
     parser.add_argument("--batch-size", type=int, default=16)
+    parser.add_argument("--predictions")
+    parser.add_argument("--references")
+    parser.add_argument("--output")
     return parser
 
 
@@ -36,15 +42,156 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         plan["data_root"] = args.data_root
 
     if args.dry_run:
-        print(json.dumps(plan, ensure_ascii=False, indent=2))
+        print_json(plan)
         return 0
 
-    print(
-        "not implemented: full change-detection evaluation requires the "
-        "trained TinyCD checkpoint and LEVIR-MCI masks on AutoDL.",
-        file=sys.stderr,
-    )
-    return 2
+    if not args.predictions or not args.references:
+        print(
+            "--predictions and --references are required unless --dry-run is used",
+            file=sys.stderr,
+        )
+        return 2
+
+    try:
+        result = evaluate_mask_files(Path(args.predictions), Path(args.references))
+        if args.output:
+            output = Path(args.output).expanduser().resolve()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(
+                json.dumps(result, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        print_json(result)
+        return 0
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+
+
+def print_json(payload: dict[str, Any]) -> None:
+    """Print terminal-safe JSON for GBK Windows shells."""
+    print(json.dumps(payload, ensure_ascii=True, indent=2))
+
+
+def evaluate_mask_files(
+    predictions_path: Path,
+    references_path: Path,
+) -> dict[str, Any]:
+    """Evaluate predicted change masks against reference masks."""
+    predictions = load_mask_records(predictions_path)
+    references = load_mask_records(references_path)
+    scores = []
+    for sample_id, prediction_mask in predictions.items():
+        if sample_id not in references:
+            continue
+        scores.append(mask_metrics(prediction_mask, references[sample_id]))
+    if not scores:
+        raise ValueError("no prediction ids matched reference ids")
+
+    metrics = {
+        "miou": average(score["miou"] for score in scores),
+        "iou_background": average(score["iou_background"] for score in scores),
+        "iou_change": average(score["iou_change"] for score in scores),
+        "precision_change": average(score["precision_change"] for score in scores),
+        "recall_change": average(score["recall_change"] for score in scores),
+        "f1_change": average(score["f1_change"] for score in scores),
+    }
+    return {
+        "action": "evaluate",
+        "module": "change_detection",
+        "evaluated_samples": len(scores),
+        "metrics": {name: round(value, 6) for name, value in metrics.items()},
+    }
+
+
+def load_mask_records(path: Path) -> dict[str, np.ndarray]:
+    """Load JSONL rows with id and mask path."""
+    rows = load_jsonl(path)
+    records: dict[str, np.ndarray] = {}
+    for row in rows:
+        sample_id = str(row.get("id", ""))
+        mask_path = row.get("mask") or row.get("mask_path") or row.get("change_mask")
+        if sample_id and isinstance(mask_path, str):
+            records[sample_id] = load_binary_mask(Path(mask_path))
+    if not records:
+        raise ValueError(f"no mask records found in {path}")
+    return records
+
+
+def load_jsonl(path: Path) -> list[dict[str, Any]]:
+    """Load non-empty JSONL records."""
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"file not found: {path}")
+    rows = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            rows.append(json.loads(line))
+    return rows
+
+
+def load_binary_mask(path: Path) -> np.ndarray:
+    """Load any non-zero mask label as changed."""
+    from PIL import Image
+
+    path = path.expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"mask file not found: {path}")
+    with Image.open(path) as image:
+        array = np.asarray(image.convert("L"), dtype=np.uint8)
+    return (array > 0).astype(bool)
+
+
+def mask_metrics(prediction: np.ndarray, reference: np.ndarray) -> dict[str, float]:
+    """Compute binary change-detection metrics for one sample."""
+    if prediction.shape != reference.shape:
+        raise ValueError(
+            f"mask shape mismatch: prediction {prediction.shape}, reference {reference.shape}"
+        )
+    pred_change = prediction.astype(bool)
+    ref_change = reference.astype(bool)
+    pred_background = ~pred_change
+    ref_background = ~ref_change
+    iou_background = iou(pred_background, ref_background)
+    iou_change = iou(pred_change, ref_change)
+    true_positive = float(np.count_nonzero(pred_change & ref_change))
+    false_positive = float(np.count_nonzero(pred_change & ~ref_change))
+    false_negative = float(np.count_nonzero(~pred_change & ref_change))
+    precision = divide(true_positive, true_positive + false_positive)
+    recall = divide(true_positive, true_positive + false_negative)
+    f1 = divide(2 * precision * recall, precision + recall)
+    return {
+        "miou": (iou_background + iou_change) / 2.0,
+        "iou_background": iou_background,
+        "iou_change": iou_change,
+        "precision_change": precision,
+        "recall_change": recall,
+        "f1_change": f1,
+    }
+
+
+def iou(left: np.ndarray, right: np.ndarray) -> float:
+    """Return IoU, treating two empty sets as perfect overlap."""
+    union = float(np.count_nonzero(left | right))
+    if union == 0.0:
+        return 1.0
+    intersection = float(np.count_nonzero(left & right))
+    return intersection / union
+
+
+def divide(numerator: float, denominator: float) -> float:
+    """Safely divide metric components."""
+    if denominator == 0.0:
+        return 0.0
+    return numerator / denominator
+
+
+def average(values: Any) -> float:
+    """Average a finite iterable."""
+    values = list(values)
+    if not values:
+        return 0.0
+    return sum(values) / len(values)
 
 
 if __name__ == "__main__":
