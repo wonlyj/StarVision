@@ -2,6 +2,11 @@ from pathlib import Path
 
 from modules.change_captioning.src import module as module_file
 from modules.change_captioning.src.module import ChangeCaptioningModule
+from modules.change_captioning.src.utils import (
+    build_prompt,
+    count_words,
+    extract_caption,
+)
 
 
 class FakeSharedHandle:
@@ -11,6 +16,30 @@ class FakeSharedHandle:
     def generate(self, **processed_inputs):
         assert processed_inputs["prompt"]
         return ["A new building appears beside the road."]
+
+
+class FakeTokenProcessor:
+    def __call__(self, *, text, images, return_tensors="pt"):
+        return {
+            "prompt": text[0],
+            "input_ids": [[10, 11, 12]],
+            "image_count": len(images),
+            "return_tensors": return_tensors,
+        }
+
+    def decode(self, token_ids, skip_special_tokens=True):
+        assert list(token_ids) == [21, 22]
+        return "new caption tokens"
+
+
+class FakeTokenHandle:
+    def __init__(self):
+        self.processor = FakeTokenProcessor()
+
+    def generate(self, **processed_inputs):
+        assert processed_inputs["prompt"].count("<image>") == 2
+        assert processed_inputs["image_count"] == 2
+        return [[10, 11, 12, 21, 22]]
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -116,3 +145,52 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch):
     }]
     assert result["status"] == "success"
     assert result["caption"] == "A new building appears beside the road."
+
+
+def test_dual_image_prompt_contains_two_image_tokens():
+    assert build_prompt("en", True).count("<image>") == 2
+    assert build_prompt("zh", False).count("<image>") == 2
+
+
+def test_extract_caption_decodes_only_new_tokens():
+    processor = FakeTokenProcessor()
+
+    caption = extract_caption(
+        [[10, 11, 12, 21, 22]],
+        processor,
+        input_token_count=3,
+    )
+
+    assert caption == "new caption tokens"
+
+
+def test_chinese_word_count_counts_characters_not_whole_sentence():
+    assert count_words("道路旁新增两栋建筑。", "zh") == 10
+
+
+def test_production_generation_decodes_only_new_tokens(monkeypatch):
+    def fake_get_shared_mllm_handle(config, *, adapter_name, adapter_path):
+        return FakeTokenHandle()
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        fake_get_shared_mllm_handle,
+    )
+    image_t1, image_t2 = changed_pair()
+    module = ChangeCaptioningModule({
+        "mock_mode": False,
+        "device": "cpu",
+        "precision": "fp32",
+        "adapter_path": str(FIXTURES / "lora_adapter"),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({"image_t1": image_t1, "image_t2": image_t2})
+
+    assert result["status"] == "success"
+    assert result["caption"] == "new caption tokens"
