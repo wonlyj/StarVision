@@ -39,6 +39,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--precision", default="fp16")
     parser.add_argument("--distill", action="store_true")
+    parser.add_argument("--teacher-logits-jsonl")
+    parser.add_argument("--alpha", type=float, default=0.3)
+    parser.add_argument("--temperature", type=float, default=4.0)
     return parser
 
 
@@ -70,6 +73,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
     if args.data_root:
         plan["data_root"] = args.data_root
+    if args.distill:
+        plan["teacher_logits_jsonl"] = args.teacher_logits_jsonl
+        plan["alpha"] = args.alpha
+        plan["temperature"] = args.temperature
 
     if args.dry_run:
         print_json(plan)
@@ -126,6 +133,34 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def load_teacher_logits_index(path_value: str) -> dict[str, Path]:
+    """Load sample-id to teacher-logits path mapping from JSONL."""
+    path = Path(path_value).expanduser().resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"teacher logits jsonl not found: {path}")
+    index: dict[str, Path] = {}
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        sample_id = str(row.get("id", "")).strip()
+        logits_value = row.get("teacher_logits")
+        if not sample_id or not logits_value:
+            raise ValueError(
+                f"teacher logits row {line_number} must include id and teacher_logits"
+            )
+        logits_path = Path(logits_value).expanduser()
+        if not logits_path.is_absolute():
+            logits_path = path.parent / logits_path
+        logits_path = logits_path.resolve()
+        if not logits_path.is_file():
+            raise FileNotFoundError(f"teacher logits file not found: {logits_path}")
+        index[sample_id] = logits_path
+    if not index:
+        raise ValueError(f"empty teacher logits jsonl: {path}")
+    return index
+
+
 def parse_input_size(value: str) -> tuple[int, int]:
     """Parse HEIGHT,WIDTH input size from CLI."""
     parts = [part.strip() for part in value.lower().replace("x", ",").split(",")]
@@ -140,9 +175,15 @@ def parse_input_size(value: str) -> tuple[int, int]:
 class ChangeDetectionJsonlDataset:
     """Torch dataset for prepared change-detection manifest rows."""
 
-    def __init__(self, records: list[dict[str, Any]], size: tuple[int, int]):
+    def __init__(
+        self,
+        records: list[dict[str, Any]],
+        size: tuple[int, int],
+        teacher_logits_index: dict[str, Path] | None = None,
+    ):
         self.records = records
         self.size = size
+        self.teacher_logits_index = teacher_logits_index
 
     def __len__(self) -> int:
         return len(self.records)
@@ -154,11 +195,26 @@ class ChangeDetectionJsonlDataset:
         image_t1 = load_rgb_image(record["image_t1"], "image_t1", self.size)
         image_t2 = load_rgb_image(record["image_t2"], "image_t2", self.size)
         mask = load_mask_array(record["mask"], self.size)
-        return {
+        item = {
             "image_t1": torch.from_numpy(image_t1.transpose(2, 0, 1)),
             "image_t2": torch.from_numpy(image_t2.transpose(2, 0, 1)),
             "mask": torch.from_numpy(mask.astype(np.int64)),
         }
+        if self.teacher_logits_index is not None:
+            sample_id = str(record.get("id", "")).strip()
+            if not sample_id:
+                raise ValueError("distillation records must include id")
+            teacher_path = self.teacher_logits_index.get(sample_id)
+            if teacher_path is None:
+                raise FileNotFoundError(f"teacher logits missing for sample id: {sample_id}")
+            teacher_logits = np.load(teacher_path).astype(np.float32)
+            if teacher_logits.ndim != 3:
+                raise ValueError(
+                    f"teacher logits for {sample_id} must have shape [C,H,W], "
+                    f"got {teacher_logits.shape}"
+                )
+            item["teacher_logits"] = torch.from_numpy(teacher_logits)
+        return item
 
 
 def load_mask_array(path_value: str, size: tuple[int, int]) -> np.ndarray:
@@ -184,8 +240,12 @@ def run_supervised_training(
     """Run a supervised TinyCD-Lite training loop."""
     if args.model != "tinycd":
         raise ValueError("real local training currently supports --model tinycd")
-    if args.distill:
-        raise ValueError("distillation requires a teacher path and is not enabled")
+    if args.distill and not args.teacher_logits_jsonl:
+        raise ValueError("--teacher-logits-jsonl is required when --distill is set")
+    if not 0.0 <= args.alpha <= 1.0:
+        raise ValueError("--alpha must be between 0 and 1")
+    if args.temperature <= 0:
+        raise ValueError("--temperature must be positive")
 
     import torch
     import torch.nn.functional as functional
@@ -194,7 +254,17 @@ def run_supervised_training(
     records = load_jsonl(train_jsonl)
     size = parse_input_size(args.input_size)
     device = resolve_device(args.device)
-    dataset = ChangeDetectionJsonlDataset(records, size)
+    teacher_logits_jsonl = (
+        Path(args.teacher_logits_jsonl).expanduser().resolve()
+        if args.teacher_logits_jsonl
+        else None
+    )
+    teacher_logits_index = (
+        load_teacher_logits_index(str(teacher_logits_jsonl))
+        if args.distill and teacher_logits_jsonl
+        else None
+    )
+    dataset = ChangeDetectionJsonlDataset(records, size, teacher_logits_index)
     loader = DataLoader(
         dataset,
         batch_size=args.batch_size,
@@ -230,7 +300,29 @@ def run_supervised_training(
                         mode="bilinear",
                         align_corners=False,
                     )
-                loss = functional.cross_entropy(logits, masks)
+                loss_hard = functional.cross_entropy(logits, masks)
+                if args.distill:
+                    teacher_logits = batch["teacher_logits"].to(device, dtype=torch.float32)
+                    if teacher_logits.shape[1] != logits.shape[1]:
+                        raise ValueError(
+                            "teacher logits class count must match student logits class count"
+                        )
+                    if teacher_logits.shape[-2:] != logits.shape[-2:]:
+                        teacher_logits = functional.interpolate(
+                            teacher_logits,
+                            size=logits.shape[-2:],
+                            mode="bilinear",
+                            align_corners=False,
+                        )
+                    temperature = float(args.temperature)
+                    loss_soft = functional.kl_div(
+                        functional.log_softmax(logits / temperature, dim=1),
+                        functional.softmax(teacher_logits / temperature, dim=1),
+                        reduction="batchmean",
+                    ) * (temperature ** 2)
+                    loss = args.alpha * loss_hard + (1 - args.alpha) * loss_soft
+                else:
+                    loss = loss_hard
             scaler.scale(loss).backward()
             scaler.step(optimizer)
             scaler.update()
@@ -252,17 +344,37 @@ def run_supervised_training(
             "input_size": list(size),
             "trained_samples": len(records),
             "steps": steps,
+            "distillation": {
+                "enabled": bool(args.distill),
+                "teacher_logits_jsonl": (
+                    str(teacher_logits_jsonl) if args.distill and teacher_logits_jsonl else None
+                ),
+                "alpha": args.alpha,
+                "temperature": args.temperature,
+            },
         },
     }, output)
     return {
         "action": "train",
         "module": "change_detection",
         "dataset": args.dataset,
+        "training_method": (
+            f"{args.precision} supervised"
+            + (" + distillation" if args.distill else "")
+        ),
         "trained_samples": len(records),
         "steps": steps,
         "last_loss": round(last_loss, 6),
         "checkpoint": str(output),
         "train_jsonl": str(train_jsonl),
+        "distillation": {
+            "enabled": bool(args.distill),
+            "teacher_logits_jsonl": (
+                str(teacher_logits_jsonl) if args.distill and teacher_logits_jsonl else None
+            ),
+            "alpha": args.alpha,
+            "temperature": args.temperature,
+        },
     }
 
 
