@@ -110,6 +110,25 @@ student class count. Relative paths are resolved from the teacher JSONL file.
 
 Run distilled TinyCD-Lite training:
 
+First export teacher logits from the external MCI/Change-Agent teacher. Put the
+teacher repository and checkpoint on AutoDL or local storage outside Git, then
+pass the command template that produces one mask for each image pair:
+
+```bash
+python -m modules.change_detection.scripts.export_teacher_logits \
+  --train-jsonl outputs/change_detection/train.jsonl \
+  --teacher-command "python /root/autodl-tmp/Change-Agent/Multi_change/predict.py --imgA_path {image_t1} --imgB_path {image_t2} --mask_save_path {mask_output}" \
+  --teacher-checkpoint /root/autodl-tmp/teachers/MCI_model.pth \
+  --output-jsonl outputs/change_detection/teacher_logits.jsonl \
+  --logits-dir outputs/change_detection/teacher_logits \
+  --mask-dir outputs/change_detection/teacher_masks
+```
+
+The `{image_t1}`, `{image_t2}`, `{mask_output}`, `{mask}`, `{id}`, and
+`{teacher_checkpoint}` placeholders are replaced per sample. If your teacher CLI
+accepts a checkpoint argument, include `{teacher_checkpoint}` in the command
+template.
+
 ```bash
 python -m modules.change_detection.scripts.train \
   --train-jsonl outputs/change_detection/train.jsonl \
