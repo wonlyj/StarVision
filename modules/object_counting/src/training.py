@@ -202,7 +202,11 @@ class DetectionLoss(nn.Module):
             objectness_error,
             fill_value=max(0.0, self.no_object_weight),
         )
-        objectness_weight[positive_mask] = positive_weight[positive_mask].clamp_min(1e-3)
+        objectness_weight[positive_mask] = (
+            positive_weight[positive_mask]
+            .clamp_min(1e-3)
+            .to(dtype=objectness_weight.dtype)
+        )
         objectness_loss = (
             objectness_error * objectness_weight
         ).sum() / objectness_weight.sum().clamp_min(1e-6)
@@ -350,9 +354,9 @@ def train_detector(
 
     width = int(config.get("model_width", 24))
     model = TinyObjectDetector(class_names=class_names, width=width).to(runtime_device)
-    runtime_dtype = _runtime_dtype(precision, runtime_device)
-    if runtime_dtype != torch.float32:
-        model.to(dtype=runtime_dtype)
+    # Keep trainable parameters in FP32. ``precision=fp16`` controls CUDA
+    # autocast compute, while FP32 master weights keep GradScaler compatible
+    # and avoid FP16 gradient unscale failures.
 
     loss_config = config.get("training", {}).get("loss", {})
     criterion = DetectionLoss(
@@ -388,6 +392,7 @@ def train_detector(
     scaler = torch.amp.GradScaler(
         "cuda",
         enabled=runtime_device.type == "cuda" and precision.lower() == "fp16",
+        init_scale=float(config.get("training", {}).get("amp_init_scale", 128.0)),
     )
     history_path = output_root / "training_history.jsonl"
     if start_epoch == 0 and history_path.exists():
@@ -409,7 +414,8 @@ def train_detector(
                 config.get("training", {}).get("gradient_clip_norm", 5.0)
             ),
         )
-        scheduler.step()
+        if train_metrics.get("optimizer_steps", 0.0) > 0:
+            scheduler.step()
         val_metrics = evaluate_detector(
             model=model,
             data_loader=val_loader,
@@ -490,10 +496,12 @@ def _train_one_epoch(
         "positive_cells": 0.0,
     }
     batches = 0
+    optimizer_steps = 0
     for batch in data_loader:
         images = batch["images"].to(device)
-        if _runtime_dtype(precision, device) != torch.float32:
-            images = images.to(dtype=_runtime_dtype(precision, device))
+        input_dtype = _input_dtype_for_model(model)
+        if input_dtype != torch.float32:
+            images = images.to(dtype=input_dtype)
         targets = [
             _move_target_to_device(target, device)
             for target in batch["targets"]
@@ -506,17 +514,24 @@ def _train_one_epoch(
         if max_grad_norm > 0:
             scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+        scale_before = scaler.get_scale() if scaler.is_enabled() else None
         scaler.step(optimizer)
         scaler.update()
+        if not scaler.is_enabled():
+            optimizer_steps += 1
+        elif scaler.get_scale() >= float(scale_before):
+            optimizer_steps += 1
 
         for key in totals:
             value = losses[key]
             totals[key] += float(value.item() if isinstance(value, torch.Tensor) else value)
         batches += 1
-    return {
+    metrics = {
         key: value / max(1, batches)
         for key, value in totals.items()
     }
+    metrics["optimizer_steps"] = float(optimizer_steps)
+    return metrics
 
 
 @torch.inference_mode()
@@ -541,9 +556,11 @@ def evaluate_detector(
 
     for batch in data_loader:
         images = batch["images"].to(device)
-        if _runtime_dtype(precision, device) != torch.float32:
-            images = images.to(dtype=_runtime_dtype(precision, device))
-        raw_output = model(images).float().cpu()
+        input_dtype = _input_dtype_for_model(model)
+        if input_dtype != torch.float32:
+            images = images.to(dtype=input_dtype)
+        with _autocast_context(device, precision):
+            raw_output = model(images).float().cpu()
         for batch_index, target in enumerate(batch["targets"]):
             grouped = targets_by_class(target)
             if requested_class_index is not None:
@@ -633,6 +650,15 @@ def _autocast_context(device: torch.device, precision: str):
     if dtype == torch.float32:
         return nullcontext()
     return torch.autocast(device_type="cuda", dtype=dtype)
+
+
+def _input_dtype_for_model(model: nn.Module) -> torch.dtype:
+    """Return the explicit input dtype required by the model parameters."""
+    try:
+        parameter = next(model.parameters())
+    except StopIteration:
+        return torch.float32
+    return parameter.dtype
 
 
 def _device_available(device: str) -> bool:
