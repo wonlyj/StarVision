@@ -12,6 +12,7 @@ from modules.change_captioning.src.utils import (
     build_prompt,
     count_words,
     extract_caption,
+    input_token_count,
     load_rgb_images,
     reject_unknown_inputs,
     resolve_detailed,
@@ -120,6 +121,7 @@ class ChangeCaptioningModule(BaseModule):
             }
         return {
             "model_inputs": dict(model_inputs),
+            "input_token_count": input_token_count(dict(model_inputs)),
             "prompt": prompt,
             "language": language,
             "detailed": detailed,
@@ -133,7 +135,10 @@ class ChangeCaptioningModule(BaseModule):
                 "language": processed_inputs["language"],
                 "detailed": processed_inputs["detailed"],
             })
-        return self.model.generate(**model_inputs)
+        return {
+            "outputs": self.model.generate(**model_inputs),
+            "input_token_count": processed_inputs.get("input_token_count", 0),
+        }
 
     def postprocess(
         self,
@@ -142,9 +147,14 @@ class ChangeCaptioningModule(BaseModule):
     ) -> Dict[str, Any]:
         """Decode generation outputs into the canonical caption schema."""
         language = inputs.get("language", self.config.get("language", "zh"))
+        input_count = 0
+        if isinstance(raw_outputs, dict) and "outputs" in raw_outputs:
+            input_count = int(raw_outputs.get("input_token_count", 0) or 0)
+            raw_outputs = raw_outputs["outputs"]
         caption = extract_caption(
             raw_outputs,
             getattr(self.model, "processor", None),
+            input_token_count=input_count,
         )
         return {
             "caption": caption,

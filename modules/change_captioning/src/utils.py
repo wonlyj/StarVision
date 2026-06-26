@@ -56,26 +56,77 @@ def load_rgb_image(path_value: Any, field_name: str) -> Image.Image:
 
 def build_prompt(language: str, detailed: bool) -> str:
     """Build the dual-image change-captioning instruction."""
+    image_tokens = "<image>\n<image>\n"
     if language == "en":
         if detailed:
             return (
+                image_tokens
+                +
                 "Describe the land-cover changes between these two remote "
                 "sensing images in one to three sentences."
             )
-        return "Briefly describe what changed between these two images."
+        return image_tokens + "Briefly describe what changed between these two images."
     if detailed:
-        return "请用一到三句话详细描述这两张遥感图像之间的地表变化。"
-    return "请简要描述这两张遥感图像之间发生了什么变化。"
+        return (
+            image_tokens
+            + "\u8bf7\u7528\u4e00\u5230\u4e09\u53e5\u8bdd\u8be6\u7ec6\u63cf\u8ff0"
+            + "\u8fd9\u4e24\u5f20\u9065\u611f\u56fe\u50cf\u4e4b\u95f4\u7684"
+            + "\u5730\u8868\u53d8\u5316\u3002"
+        )
+    return (
+        image_tokens
+        + "\u8bf7\u7b80\u8981\u63cf\u8ff0\u8fd9\u4e24\u5f20\u9065\u611f"
+        + "\u56fe\u50cf\u4e4b\u95f4\u53d1\u751f\u4e86\u4ec0\u4e48\u53d8\u5316\u3002"
+    )
 
 
 def count_words(caption: str, language: str) -> int:
     """Count words for English and non-space characters for Chinese."""
     if language == "en":
         return len(re.findall(r"[A-Za-z0-9]+(?:[-'][A-Za-z0-9]+)?", caption))
-    return len(re.findall(r"[\u4e00-\u9fffA-Za-z0-9]+", caption))
+    return len(re.findall(r"\S", caption))
 
 
-def extract_caption(raw_outputs: Any, processor: Any = None) -> str:
+def tensor_like_to_list(value: Any) -> Any:
+    """Convert tensor-like model outputs to Python containers when possible."""
+    if hasattr(value, "detach"):
+        value = value.detach()
+    if hasattr(value, "cpu"):
+        value = value.cpu()
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    return value
+
+
+def first_token_sequence(value: Any) -> Any:
+    """Return the first generated token sequence from common output shapes."""
+    value = tensor_like_to_list(value)
+    if (
+        isinstance(value, (list, tuple))
+        and value
+        and isinstance(value[0], (list, tuple))
+    ):
+        return list(value[0])
+    return value
+
+
+def input_token_count(model_inputs: Dict[str, Any]) -> int:
+    """Infer prompt token length from processor outputs."""
+    input_ids = model_inputs.get("input_ids")
+    if input_ids is None:
+        return 0
+    sequence = first_token_sequence(input_ids)
+    try:
+        return len(sequence)
+    except TypeError:
+        return 0
+
+
+def extract_caption(
+    raw_outputs: Any,
+    processor: Any = None,
+    input_token_count: int = 0,
+) -> str:
     """Decode model outputs into a non-empty caption string."""
     if isinstance(raw_outputs, str):
         caption = raw_outputs
@@ -86,8 +137,10 @@ def extract_caption(raw_outputs: Any, processor: Any = None) -> str:
     ):
         caption = raw_outputs[0]
     elif processor is not None and hasattr(processor, "decode"):
-        first = raw_outputs[0] if isinstance(raw_outputs, list) else raw_outputs
-        caption = processor.decode(first, skip_special_tokens=True)
+        token_ids = first_token_sequence(raw_outputs)
+        if input_token_count:
+            token_ids = token_ids[input_token_count:]
+        caption = processor.decode(token_ids, skip_special_tokens=True)
     else:
         caption = str(raw_outputs)
 
