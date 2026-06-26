@@ -1,7 +1,12 @@
 import json
 from pathlib import Path
 
+import numpy as np
+
 from modules.change_detection.scripts.evaluate import main as evaluate_main
+from modules.change_detection.scripts.export_teacher_logits import (
+    main as export_teacher_logits_main,
+)
 from modules.change_detection.scripts.train import main as train_main
 
 
@@ -59,6 +64,173 @@ def test_train_prepare_only_writes_levir_manifest(tmp_path, capsys):
     assert record["id"] == "sample"
     assert record["images"] == [str(before.resolve()), str(after.resolve())]
     assert record["mask"] == str(mask.resolve())
+
+
+def test_train_distill_requires_teacher_logits_manifest(tmp_path, capsys):
+    manifest = tmp_path / "train.jsonl"
+    manifest.write_text(
+        json.dumps({
+            "id": "sample",
+            "image_t1": str(tmp_path / "before.ppm"),
+            "image_t2": str(tmp_path / "after.ppm"),
+            "mask": str(tmp_path / "mask.pgm"),
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    code = train_main([
+        "--train-jsonl",
+        str(manifest),
+        "--distill",
+    ])
+
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "--teacher-logits-jsonl is required when --distill is set" in captured.err
+
+
+def test_train_distills_tinycd_from_cached_teacher_logits(tmp_path, capsys):
+    before = tmp_path / "before.ppm"
+    after = tmp_path / "after.ppm"
+    mask = tmp_path / "mask.pgm"
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    mask.write_bytes(MASK_PGM)
+
+    train_jsonl = tmp_path / "train.jsonl"
+    train_jsonl.write_text(
+        json.dumps({
+            "id": "sample",
+            "image_t1": str(before),
+            "image_t2": str(after),
+            "images": [str(before), str(after)],
+            "mask": str(mask),
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    logits_path = tmp_path / "sample_logits.npy"
+    np.save(
+        logits_path,
+        np.array([
+            [[4.0, 0.0], [4.0, 0.0]],
+            [[0.0, 4.0], [0.0, 4.0]],
+            [[0.0, 0.0], [0.0, 0.0]],
+        ], dtype=np.float32),
+    )
+    teacher_jsonl = tmp_path / "teacher_logits.jsonl"
+    teacher_jsonl.write_text(
+        json.dumps({
+            "id": "sample",
+            "teacher_logits": str(logits_path),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "change_detector.pth"
+
+    code = train_main([
+        "--train-jsonl",
+        str(train_jsonl),
+        "--distill",
+        "--teacher-logits-jsonl",
+        str(teacher_jsonl),
+        "--alpha",
+        "0.3",
+        "--temperature",
+        "4.0",
+        "--output",
+        str(output),
+        "--epochs",
+        "1",
+        "--batch-size",
+        "1",
+        "--max-steps",
+        "1",
+        "--input-size",
+        "2,2",
+        "--device",
+        "cpu",
+        "--precision",
+        "fp32",
+    ])
+
+    assert code == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["training_method"] == "fp32 supervised + distillation"
+    assert result["distillation"] == {
+        "enabled": True,
+        "teacher_logits_jsonl": str(teacher_jsonl.resolve()),
+        "alpha": 0.3,
+        "temperature": 4.0,
+    }
+    assert output.is_file()
+
+
+def test_export_teacher_logits_runs_teacher_command_and_writes_manifest(tmp_path, capsys):
+    before = tmp_path / "before.ppm"
+    after = tmp_path / "after.ppm"
+    mask = tmp_path / "mask.pgm"
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    mask.write_bytes(MASK_PGM)
+    train_jsonl = tmp_path / "train.jsonl"
+    train_jsonl.write_text(
+        json.dumps({
+            "id": "sample",
+            "image_t1": str(before),
+            "image_t2": str(after),
+            "images": [str(before), str(after)],
+            "mask": str(mask),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    fake_teacher = tmp_path / "fake_teacher.py"
+    fake_teacher.write_text(
+        "\n".join([
+            "from pathlib import Path",
+            "import argparse",
+            "parser = argparse.ArgumentParser()",
+            "parser.add_argument('--imgA_path')",
+            "parser.add_argument('--imgB_path')",
+            "parser.add_argument('--mask_save_path')",
+            "args = parser.parse_args()",
+            "Path(args.mask_save_path).write_bytes(b'P2\\n2 2\\n255\\n0 255\\n0 255\\n')",
+        ]),
+        encoding="utf-8",
+    )
+    output_jsonl = tmp_path / "teacher_logits.jsonl"
+    logits_dir = tmp_path / "teacher_logits"
+    masks_dir = tmp_path / "teacher_masks"
+
+    code = export_teacher_logits_main([
+        "--train-jsonl",
+        str(train_jsonl),
+        "--teacher-command",
+        f"python {fake_teacher} --imgA_path {{image_t1}} --imgB_path {{image_t2}} "
+        f"--mask_save_path {{mask_output}}",
+        "--output-jsonl",
+        str(output_jsonl),
+        "--logits-dir",
+        str(logits_dir),
+        "--mask-dir",
+        str(masks_dir),
+        "--num-classes",
+        "3",
+        "--logit-margin",
+        "5.0",
+    ])
+
+    assert code == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["exported_samples"] == 1
+    row = json.loads(output_jsonl.read_text(encoding="utf-8").strip())
+    assert row["id"] == "sample"
+    logits_path = Path(row["teacher_logits"])
+    assert logits_path.is_file()
+    logits = np.load(logits_path)
+    assert logits.shape == (3, 2, 2)
+    assert logits[1, 0, 1] == 5.0
+    assert logits[0, 0, 1] == -5.0
 
 
 def test_evaluate_dry_run_reports_change_detection_plan(capsys):
