@@ -1,1 +1,5 @@
-"""visual_qa — 模块源码（待队员实现）"""
+"""Visual question answering module package."""
+
+from modules.visual_qa.src.module import VisualQAModule
+
+__all__ = ["VisualQAModule"]

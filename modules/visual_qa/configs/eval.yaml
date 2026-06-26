@@ -1,1 +1,8 @@
-# visual_qa
+dataset: VRSBench
+adapter_path: modules/visual_qa/weights/lora_adapter
+metrics:
+  - accuracy
+  - accuracy_by_type
+  - refusal_accuracy
+language: zh
+batch_size: 1
