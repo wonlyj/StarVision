@@ -1,1 +1,5 @@
-"""image_captioning — 模块源码（待队员实现）"""
+"""Image-captioning module source package."""
+
+from .module import ImageCaptioningModule
+
+__all__ = ["ImageCaptioningModule"]
