@@ -153,6 +153,31 @@ def test_evaluate_predictions_against_reference_jsonl(tmp_path, capsys):
     assert json.loads(output.read_text(encoding="utf-8")) == result
 
 
+def test_evaluate_accepts_utf8_bom_jsonl(tmp_path, capsys):
+    predictions = tmp_path / "predictions_bom.jsonl"
+    references = tmp_path / "references_bom.jsonl"
+    predictions.write_text(
+        json.dumps({"id": "sample", "caption": "new airport road"}) + "\n",
+        encoding="utf-8-sig",
+    )
+    references.write_text(
+        json.dumps({"id": "sample", "caption": "new airport road"}) + "\n",
+        encoding="utf-8-sig",
+    )
+
+    code = evaluate_main([
+        "--predictions",
+        str(predictions),
+        "--references",
+        str(references),
+    ])
+
+    assert code == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["evaluated_samples"] == 1
+    assert result["metrics"]["bleu_4"] == 1.0
+
+
 def test_evaluate_scores_non_exact_token_overlap(tmp_path, capsys):
     predictions = tmp_path / "predictions.jsonl"
     references = tmp_path / "references.jsonl"
