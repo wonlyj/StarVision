@@ -16,6 +16,8 @@ env/
 
 # ──── 模型权重（不进入仓库）────
 models/Qwen2-VL-2B-Instruct/
+modules/*/weights/*
+!modules/*/weights/.gitkeep
 *.pth
 *.pt
 *.bin
