@@ -18,13 +18,37 @@ FIXTURES = Path(__file__).parent / "fixtures"
 SCENE = str(FIXTURES / "scene.png")
 
 
-class FakeSharedHandle:
-    def __init__(self):
-        self.processor = object()
+class FakeTensor:
+    def __init__(self, values, moved_to=None):
+        self.values = values
+        self.moved_to = moved_to
 
-    def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"]
-        return ["two ships"]
+    def to(self, device):
+        return FakeTensor(self.values, moved_to=str(device))
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def tolist(self):
+        return self.values
+
+
+class FakeParameter:
+    device = "cuda:9"
+
+
+class FakeSession:
+    def __init__(self, model):
+        self.model = model
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, traceback):
+        return False
 
 
 class FakeTokenProcessor:
@@ -50,7 +74,8 @@ class FakeTokenProcessor:
     def __call__(self, *, text, images, return_tensors="pt"):
         return {
             "prompt": text[0],
-            "input_ids": [[10, 11, 12]],
+            "input_ids": FakeTensor([[10, 11, 12]]),
+            "pixel_values": FakeTensor([[1, 2, 3]]),
             "image_count": len(images),
             "return_tensors": return_tensors,
         }
@@ -60,14 +85,36 @@ class FakeTokenProcessor:
         return "answer: airport"
 
 
-class FakeTokenHandle:
-    def __init__(self):
-        self.processor = FakeTokenProcessor()
+class FakeSessionModel:
+    def __init__(self, outputs):
+        self.outputs = outputs
+        self.generated_kwargs = None
+
+    def parameters(self):
+        return iter([FakeParameter()])
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"].count("<|image_pad|>") == 1
-        assert processed_inputs["image_count"] == 1
-        return [[10, 11, 12, 21, 22]]
+        assert "prompt" not in processed_inputs
+        assert "return_tensors" not in processed_inputs
+        assert "image_count" not in processed_inputs
+        assert processed_inputs["input_ids"].moved_to == "cuda:9"
+        assert processed_inputs["pixel_values"].moved_to == "cuda:9"
+        self.generated_kwargs = processed_inputs
+        return self.outputs
+
+
+class FakeSharedHandle:
+    def __init__(self, outputs):
+        self.processor = FakeTokenProcessor()
+        self.session_model = FakeSessionModel(outputs)
+
+    def session(self):
+        return FakeSession(self.session_model)
+
+
+class FakeTokenHandle(FakeSharedHandle):
+    def __init__(self):
+        super().__init__([[10, 11, 12, 21, 22]])
 
 
 def build_mock_module() -> VisualQAModule:
@@ -155,7 +202,7 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch, tmp_path):
             "adapter_name": adapter_name,
             "adapter_path": adapter_path,
         })
-        return FakeSharedHandle()
+        return FakeSharedHandle(["two ships"])
 
     monkeypatch.setattr(
         module_file,
