@@ -25,6 +25,53 @@ from shared.mllm_runtime import get_shared_mllm_handle
 
 logger = logging.getLogger(__name__)
 MODULE_ROOT = Path(__file__).resolve().parents[1]
+_GENERATE_METADATA_KEYS = {"prompt", "image_count", "return_tensors"}
+
+
+def _strip_generate_metadata(model_inputs: Dict[str, Any]) -> Dict[str, Any]:
+    """Remove bookkeeping fields that must never reach model.generate()."""
+    return {
+        key: value
+        for key, value in model_inputs.items()
+        if key not in _GENERATE_METADATA_KEYS
+    }
+
+
+def _move_to_device(value: Any, device: Any) -> Any:
+    """Recursively move tensor-like processor outputs to the model device."""
+    if device is None:
+        return value
+    if isinstance(value, dict):
+        return {key: _move_to_device(item, device) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_move_to_device(item, device) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_move_to_device(item, device) for item in value)
+    mover = getattr(value, "to", None)
+    if callable(mover) and not isinstance(value, (str, bytes)):
+        try:
+            return mover(device)
+        except TypeError:
+            return mover(device=device)
+    return value
+
+
+def _resolve_model_device(model: Any, fallback: Any) -> Any:
+    """Return the concrete device used by a loaded model."""
+    parameters = getattr(model, "parameters", None)
+    if callable(parameters):
+        try:
+            first_parameter = next(parameters())
+        except (StopIteration, TypeError):
+            first_parameter = None
+        if first_parameter is not None:
+            device = getattr(first_parameter, "device", None)
+            if device is not None:
+                return device
+    device = getattr(model, "device", None)
+    if device is not None:
+        return device
+    return fallback
 
 
 class VisualQAModule(BaseModule):
@@ -164,18 +211,20 @@ class VisualQAModule(BaseModule):
                 return_tensors="pt",
             )
             model_inputs = dict(model_inputs)
-            model_inputs.setdefault("prompt", chat_text)
+            prompt_text = chat_text
         else:
             model_inputs = {
                 "prompt": prompt,
                 "image_count": 1,
             }
+            prompt_text = prompt
         return {
             "model_inputs": model_inputs,
             "input_token_count": input_token_count(model_inputs),
             "question": question,
             "question_type": question_type,
             "language": language,
+            "prompt": prompt_text,
         }
 
     def infer(self, processed_inputs: Dict[str, Any]) -> Any:
@@ -189,8 +238,12 @@ class VisualQAModule(BaseModule):
                 "question_type": processed_inputs["question_type"],
                 "language": processed_inputs["language"],
             })
+            outputs = self.model.generate(**model_inputs)
+        else:
+            generation_inputs = _strip_generate_metadata(model_inputs)
+            outputs = self._generate_production(generation_inputs)
         return {
-            "outputs": self.model.generate(**model_inputs),
+            "outputs": outputs,
             "input_token_count": processed_inputs.get("input_token_count", 0),
         }
 
@@ -231,3 +284,17 @@ class VisualQAModule(BaseModule):
         if not path.is_absolute():
             path = MODULE_ROOT / path
         return path.resolve()
+
+    def _generate_production(self, model_inputs: Dict[str, Any]) -> Any:
+        """Generate with real shared-runtime models after device alignment."""
+        session_factory = getattr(self.model, "session", None)
+        if callable(session_factory):
+            with session_factory() as session:
+                runtime_model = session.model
+                device = _resolve_model_device(runtime_model, self.device)
+                moved_inputs = _move_to_device(model_inputs, device)
+                return runtime_model.generate(**moved_inputs)
+
+        device = _resolve_model_device(self.model, self.device)
+        moved_inputs = _move_to_device(model_inputs, device)
+        return self.model.generate(**moved_inputs)
