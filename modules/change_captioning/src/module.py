@@ -15,6 +15,7 @@ from modules.change_captioning.src.utils import (
     input_token_count,
     load_rgb_images,
     reject_unknown_inputs,
+    render_chat_text,
     resolve_detailed,
     resolve_language,
 )
@@ -109,8 +110,14 @@ class ChangeCaptioningModule(BaseModule):
         prompt = build_prompt(language, detailed)
         processor = getattr(self.model, "processor", None)
         if callable(processor):
+            chat_text = render_chat_text(
+                processor,
+                prompt=prompt,
+                images=images,
+                add_generation_prompt=True,
+            )
             model_inputs = processor(
-                text=[prompt],
+                text=[chat_text],
                 images=images,
                 return_tensors="pt",
             )
@@ -135,6 +142,13 @@ class ChangeCaptioningModule(BaseModule):
                 "language": processed_inputs["language"],
                 "detailed": processed_inputs["detailed"],
             })
+        else:
+            model_inputs.pop("prompt", None)
+            device = self._generation_device()
+            model_inputs = {
+                key: (value.to(device) if hasattr(value, "to") else value)
+                for key, value in model_inputs.items()
+            }
         return {
             "outputs": self.model.generate(**model_inputs),
             "input_token_count": processed_inputs.get("input_token_count", 0),
@@ -169,3 +183,12 @@ class ChangeCaptioningModule(BaseModule):
         if not path.is_absolute():
             path = MODULE_ROOT / path
         return path.resolve()
+
+    def _generation_device(self) -> str:
+        """Return the device used by the shared MLLM model."""
+        runtime = getattr(self.model, "runtime", None)
+        spec = getattr(runtime, "spec", None)
+        device = getattr(spec, "device", None)
+        if device:
+            return str(device)
+        return str(self.config.get("device", "cuda:0"))
