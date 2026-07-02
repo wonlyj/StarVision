@@ -153,6 +153,43 @@ def test_empty_mllm_plan_falls_back_to_rules(monkeypatch):
     assert intent["tasks"][0]["tool"] == "object_counting"
 
 
+def test_capability_chat_does_not_call_modules_even_when_mllm_available(monkeypatch):
+    agent, tools = build_agent()
+    agent._mllm_available = True
+
+    def bad_mllm_plan(query):
+        return {
+            "tasks": [{
+                "tool": "change_detection",
+                "inputs": {
+                    "image_t1": "<from_user>",
+                    "image_t2": "<from_user>",
+                },
+            }],
+            "query_type": "simple",
+            "original_language": "zh",
+        }
+
+    monkeypatch.setattr(agent, "_mllm_parse_intent", bad_mllm_plan)
+
+    result = agent.process_detailed("介绍一下你的能力")
+
+    assert result.intent["query_type"] == "chat"
+    assert result.plan == []
+    assert "变化检测" in result.response
+    assert all(not tool.calls for tool in tools.values())
+
+
+def test_image_task_without_image_fails_before_module_call():
+    agent, tools = build_agent()
+
+    result = agent.process_detailed("图中有多少艘船？")
+
+    assert result.plan == []
+    assert "requires image input" in result.response
+    assert not tools["object_counting"].calls
+
+
 def test_two_temporal_images_map_by_alias_and_order():
     agent, _ = build_agent()
     intent = {

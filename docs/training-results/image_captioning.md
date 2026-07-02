@@ -87,6 +87,14 @@ ca53354 fix(image_captioning): clean generation kwargs (#14)
 095cfb1 merge: integrate visual qa generation input fix
 ```
 
+队长侧真实权重验收报告:
+
+```text
+docs/training-results/image_captioning_real_acceptance.json
+```
+
+本次验收使用 `accept_module.py --module image_captioning --real` 加载本地 Qwen2-VL-2B-Instruct 与 `modules/image_captioning/weights/lora_adapter/`，确认真实 `module.__call__` 输出符合 Schema。
+
 ## 后续动作
 
 1. 在本地保留 `modules/image_captioning/weights/lora_adapter/` 用于真实推理和评测。

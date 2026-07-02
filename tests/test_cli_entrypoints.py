@@ -109,3 +109,16 @@ def test_acceptance_mock_requires_smoke(capsys):
 
     assert code == 2
     assert "--mock requires --smoke" in capsys.readouterr().err
+
+
+def test_acceptance_real_requires_input(capsys):
+    code = accept_main([
+        "--module",
+        "change_detection",
+        "--real",
+    ])
+
+    assert code == 2
+    assert "--smoke/--real requires --input or --input-file" in (
+        capsys.readouterr().err
+    )

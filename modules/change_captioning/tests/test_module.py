@@ -57,7 +57,8 @@ class FakeTokenHandle:
 
     def generate(self, **processed_inputs):
         assert "prompt" not in processed_inputs
-        assert processed_inputs["image_count"] == 2
+        assert "image_count" not in processed_inputs
+        assert "return_tensors" not in processed_inputs
         return [[10, 11, 12, 21, 22]]
 
 

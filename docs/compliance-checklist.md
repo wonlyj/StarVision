@@ -41,6 +41,7 @@
 □ 29. mock 输出确定且符合 Schema；生产模式缺权重时明确失败，不静默回退
 □ 30. MLLM-LoRA 模块已覆盖真实推理路径 fake-real 测试：generate() 不接收 prompt 等辅助字段，processor 输出 tensor 会搬到模型设备
 □ 31. MLLM-LoRA 模块训练完成前，不以 --smoke --mock 作为真实模型推理路径的唯一验收依据
+□ 32. 训练产物交付后，队长使用 accept_module.py --module <module> --real --input-file <sample.json> 执行真实权重/adapter 验收并保存报告
 ```
 
 ---

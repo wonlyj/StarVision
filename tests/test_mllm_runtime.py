@@ -10,6 +10,7 @@ from shared.mllm_runtime import (
     clear_shared_mllm_runtimes,
     get_shared_mllm_runtime,
 )
+from shared.generation import generate_with_model, prepare_generation_inputs
 
 
 class FakeModel:
@@ -22,6 +23,30 @@ class FakeModel:
             (self.active_adapter, args, kwargs)
         )
         return self.active_adapter or "base"
+
+
+class FakeTensor:
+    def __init__(self, device="cpu"):
+        self.device = device
+
+    def to(self, device):
+        return FakeTensor(device=str(device))
+
+
+class FakeParameter:
+    device = "cuda:4"
+
+
+class FakeDeviceModel:
+    def __init__(self):
+        self.kwargs = None
+
+    def parameters(self):
+        return iter([FakeParameter()])
+
+    def generate(self, **kwargs):
+        self.kwargs = kwargs
+        return "ok"
 
 
 class FakeBackend:
@@ -124,6 +149,49 @@ def test_adapter_handles_switch_with_single_adapter_cache(tmp_path):
     ) == 1
     assert ("unload_adapter", "caption") in backend.events
     assert ("unload_adapter", "vqa") in backend.events
+
+
+def test_prepare_generation_inputs_strips_metadata_and_moves_tensors():
+    model = FakeDeviceModel()
+
+    prepared = prepare_generation_inputs(
+        {
+            "prompt": "internal prompt",
+            "input_ids": FakeTensor(),
+            "nested": {"pixel_values": FakeTensor()},
+            "max_new_tokens": 20,
+            "temperature": 0.1,
+        },
+        model=model,
+        fallback_device="cuda:0",
+    )
+
+    assert "prompt" not in prepared
+    assert prepared["input_ids"].device == "cuda:4"
+    assert prepared["nested"]["pixel_values"].device == "cuda:4"
+    assert prepared["max_new_tokens"] == 20
+    assert prepared["temperature"] == 0.1
+
+
+def test_generate_with_model_uses_cleaned_inputs():
+    model = FakeDeviceModel()
+
+    result = generate_with_model(
+        model,
+        {
+            "prompt": "internal prompt",
+            "input_ids": FakeTensor(),
+            "question": "metadata",
+            "do_sample": False,
+        },
+        fallback_device="cuda:0",
+    )
+
+    assert result == "ok"
+    assert "prompt" not in model.kwargs
+    assert "question" not in model.kwargs
+    assert model.kwargs["input_ids"].device == "cuda:4"
+    assert model.kwargs["do_sample"] is False
 
 
 def test_base_session_temporarily_disables_adapter(tmp_path):

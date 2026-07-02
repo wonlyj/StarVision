@@ -198,6 +198,18 @@ class StarVisionAgent:
                 response=response,
             )
 
+        if not plan and intent.get("query_type") == "chat":
+            context = ExecutionContext(plan=[])
+            self.last_execution_context = context
+            response = self._generate_chat_response(user_query)
+            return ProcessResult(
+                query=user_query,
+                intent=intent,
+                plan=[],
+                context=context,
+                response=response,
+            )
+
         context = self.execute_plan(plan)
         response = self._generate_response(user_query, context.steps)
         return ProcessResult(
@@ -240,6 +252,14 @@ class StarVisionAgent:
             }
         """
         logger.info(f"[Agent] Parsing intent: '{query[:80]}...'")
+
+        if self._is_non_visual_chat_query(query):
+            return {
+                "tasks": [],
+                "query_type": "chat",
+                "original_language": self._detect_language(query),
+                "query": query,
+            }
 
         if self._mllm_available:
             try:
@@ -381,6 +401,23 @@ class StarVisionAgent:
         }
 
     @staticmethod
+    def _is_non_visual_chat_query(query: str) -> bool:
+        """Return whether the query asks about system/help rather than images."""
+        normalized = query.strip().lower()
+        if not normalized:
+            return False
+        patterns = [
+            r"^(介绍|说明|讲讲|说说).*(能力|功能|系统|你自己|自己)",
+            r"^(你|系统).*(能做什么|有什么能力|有哪些功能|可以做什么)",
+            r"(使用帮助|帮助|help|usage|capabilities|what can you do)",
+            r"(介绍一下.*项目|介绍.*星瀚智算|介绍.*starvision)",
+        ]
+        return any(
+            re.search(pattern, normalized, flags=re.IGNORECASE)
+            for pattern in patterns
+        )
+
+    @staticmethod
     def _matches_patterns(query: str, patterns: List[str]) -> bool:
         """将规则项作为正则表达式匹配，同时兼容普通关键词。"""
         for pattern in patterns:
@@ -504,6 +541,12 @@ class StarVisionAgent:
 
             # 解析输入参数
             inputs = self._resolve_inputs(task.get("inputs", {}), images, tool_name)
+            missing_images = self._missing_required_images(tool_name, inputs)
+            if missing_images:
+                raise PlanValidationError(
+                    "Task requires image input but no image was provided: "
+                    f"{tool_name} missing {', '.join(missing_images)}"
+                )
 
             raw_bindings = task.get("input_bindings", {})
             if not isinstance(raw_bindings, dict):
@@ -671,6 +714,27 @@ class StarVisionAgent:
                 resolved[field] = self._map_image_key(field, images)
 
         return resolved
+
+    def _missing_required_images(
+        self,
+        tool_name: str,
+        resolved_inputs: Dict[str, Any],
+    ) -> List[str]:
+        """Return required image fields that are still empty after mapping."""
+        tool = self.registry.get(tool_name)
+        if tool is None:
+            return []
+        schema = tool.input_schema
+        required = schema.get("required", [])
+        image_fields = {"image", "image_t1", "image_t2"}
+        missing = []
+        for field in required:
+            if field not in image_fields:
+                continue
+            value = resolved_inputs.get(field)
+            if not isinstance(value, str) or not value.strip():
+                missing.append(field)
+        return missing
 
     def _map_image_key(self, key: str, images: Dict[str, Any]) -> str:
         """将 schema 字段名映射到用户提供的图像路径。"""
@@ -977,6 +1041,24 @@ class StarVisionAgent:
                 logger.warning(f"[Agent] MLLM response generation failed: {e}, falling back to rules")
 
         return self._rule_based_response(query, steps)
+
+    def _generate_chat_response(self, query: str) -> str:
+        """Return a deterministic capability/help response without tools."""
+        language = self._detect_language(query)
+        if language == "en":
+            return (
+                "I am the StarVision orchestration center. I can dispatch "
+                "remote-sensing modules for change detection, change "
+                "captioning, image captioning, visual question answering, "
+                "visual grounding, and object counting. Please provide the "
+                "required image path or image pair when you want to run an "
+                "analysis task."
+            )
+        return (
+            "我是「星瀚智算」调度中心，可以按需调用遥感解译模块完成："
+            "变化检测、变化描述、图像描述、视觉问答、视觉定位和目标计数。"
+            "如果要执行具体分析，请同时提供所需的图像路径或双时相图像。"
+        )
 
     def _mllm_generate_response(self, query: str, steps: List[ExecutionStep]) -> str:
         """使用 MLLM 生成自然语言回复。"""
