@@ -112,6 +112,13 @@ class ImageCaptioningModule(BaseModule):
                 "language": processed_inputs["language"],
                 "style": processed_inputs["style"],
             })
+        else:
+            model_inputs.pop("prompt", None)
+            device = self._generation_device()
+            model_inputs = {
+                key: (value.to(device) if hasattr(value, "to") else value)
+                for key, value in model_inputs.items()
+            }
         return {
             "outputs": self.model.generate(**model_inputs),
             "input_token_count": processed_inputs.get("input_token_count", 0),
@@ -148,3 +155,12 @@ class ImageCaptioningModule(BaseModule):
         if not path.is_absolute():
             path = MODULE_ROOT / path
         return path.resolve()
+
+    def _generation_device(self) -> str:
+        """Return the device used by the shared MLLM model."""
+        runtime = getattr(self.model, "runtime", None)
+        spec = getattr(runtime, "spec", None)
+        device = getattr(spec, "device", None)
+        if device:
+            return str(device)
+        return str(self.config.get("device", "cuda:0"))
