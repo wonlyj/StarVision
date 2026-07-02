@@ -21,7 +21,7 @@ class FakeSharedHandle:
         self.processor = object()
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"]
+        assert "prompt" not in processed_inputs
         return ["An airport apron contains two aircraft and service roads."]
 
 
@@ -58,13 +58,56 @@ class FakeTokenProcessor:
         return "caption: airport with roads"
 
 
+class FakeTensor:
+    def __init__(self, values, device="cpu"):
+        self.values = values
+        self.device = device
+
+    def to(self, device):
+        return FakeTensor(self.values, device=device)
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def tolist(self):
+        return self.values
+
+
 class FakeTokenHandle:
     def __init__(self):
         self.processor = FakeTokenProcessor()
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"].count("<|image_pad|>") == 1
+        assert "prompt" not in processed_inputs
         assert processed_inputs["image_count"] == 1
+        return [[10, 11, 12, 21, 22]]
+
+
+class FakeRealProcessor(FakeTokenProcessor):
+    def __call__(self, *, text, images, return_tensors="pt"):
+        return {
+            "prompt": text[0],
+            "input_ids": FakeTensor([[10, 11, 12]], device="cpu"),
+            "attention_mask": FakeTensor([[1, 1, 1]], device="cpu"),
+            "image_count": len(images),
+            "return_tensors": return_tensors,
+        }
+
+
+class FakeStrictRealHandle:
+    def __init__(self, expected_device):
+        self.processor = FakeRealProcessor()
+        self.expected_device = expected_device
+        self.seen_kwargs = None
+
+    def generate(self, **processed_inputs):
+        self.seen_kwargs = processed_inputs
+        assert "prompt" not in processed_inputs
+        assert processed_inputs["input_ids"].device == self.expected_device
+        assert processed_inputs["attention_mask"].device == self.expected_device
         return [[10, 11, 12, 21, 22]]
 
 
@@ -217,6 +260,38 @@ def test_production_generation_decodes_only_new_tokens(monkeypatch, tmp_path):
 
     assert result["status"] == "success"
     assert result["caption"] == "airport with roads"
+
+
+def test_real_generation_strips_prompt_and_moves_tensors(monkeypatch, tmp_path):
+    adapter_path = tmp_path / "lora_adapter"
+    adapter_path.mkdir()
+    handle = FakeStrictRealHandle(expected_device="cuda:7")
+
+    def fake_get_shared_mllm_handle(config, *, adapter_name, adapter_path):
+        return handle
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        fake_get_shared_mllm_handle,
+    )
+    module = ImageCaptioningModule({
+        "mock_mode": False,
+        "device": "cuda:7",
+        "precision": "fp32",
+        "adapter_path": str(adapter_path),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cuda:7",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({"image": SCENE, "language": "en"})
+
+    assert result["status"] == "success"
+    assert result["caption"] == "airport with roads"
+    assert handle.seen_kwargs["max_new_tokens"] == 300
 
 
 def test_prompt_contains_one_image_token_after_chat_rendering():
