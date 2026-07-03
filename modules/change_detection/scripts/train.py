@@ -260,7 +260,7 @@ class ChangeDetectionJsonlDataset:
             "mask": torch.from_numpy(np.ascontiguousarray(mask.astype(np.int64))),
         }
         if teacher_logits is not None:
-            item["teacher_logits"] = torch.from_numpy(teacher_logits)
+            item["teacher_logits"] = torch.from_numpy(np.ascontiguousarray(teacher_logits))
         return item
 
 
