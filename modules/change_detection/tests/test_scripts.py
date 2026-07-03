@@ -166,6 +166,119 @@ def test_train_distills_tinycd_from_cached_teacher_logits(tmp_path, capsys):
     assert output.is_file()
 
 
+def test_train_supports_imbalance_loss_metadata(tmp_path, capsys):
+    before = tmp_path / "before.ppm"
+    after = tmp_path / "after.ppm"
+    mask = tmp_path / "mask.pgm"
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    mask.write_bytes(MASK_PGM)
+    train_jsonl = tmp_path / "train.jsonl"
+    train_jsonl.write_text(
+        json.dumps({
+            "id": "sample",
+            "image_t1": str(before),
+            "image_t2": str(after),
+            "images": [str(before), str(after)],
+            "mask": str(mask),
+        }) + "\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "weighted.pth"
+
+    code = train_main([
+        "--train-jsonl",
+        str(train_jsonl),
+        "--output",
+        str(output),
+        "--loss-type",
+        "ce_dice",
+        "--class-weights",
+        "1,4,4",
+        "--dice-weight",
+        "0.7",
+        "--epochs",
+        "1",
+        "--batch-size",
+        "1",
+        "--max-steps",
+        "1",
+        "--input-size",
+        "2,2",
+        "--device",
+        "cpu",
+        "--precision",
+        "fp32",
+        "--augment",
+        "hflip,vflip",
+    ])
+
+    assert code == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["loss"] == {
+        "loss_type": "ce_dice",
+        "class_weights": [1.0, 4.0, 4.0],
+        "dice_weight": 0.7,
+        "focal_gamma": 2.0,
+    }
+    assert result["augmentation"] == ["hflip", "vflip"]
+    assert output.is_file()
+
+
+def test_train_saves_best_checkpoint_from_validation_jsonl(tmp_path, capsys):
+    before = tmp_path / "before.ppm"
+    after = tmp_path / "after.ppm"
+    mask = tmp_path / "mask.pgm"
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    mask.write_bytes(MASK_PGM)
+    row = {
+        "id": "sample",
+        "image_t1": str(before),
+        "image_t2": str(after),
+        "images": [str(before), str(after)],
+        "mask": str(mask),
+    }
+    train_jsonl = tmp_path / "train.jsonl"
+    val_jsonl = tmp_path / "val.jsonl"
+    train_jsonl.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    val_jsonl.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    output = tmp_path / "last.pth"
+    best_output = tmp_path / "best.pth"
+
+    code = train_main([
+        "--train-jsonl",
+        str(train_jsonl),
+        "--val-jsonl",
+        str(val_jsonl),
+        "--output",
+        str(output),
+        "--best-output",
+        str(best_output),
+        "--epochs",
+        "1",
+        "--batch-size",
+        "1",
+        "--max-steps",
+        "1",
+        "--input-size",
+        "2,2",
+        "--device",
+        "cpu",
+        "--precision",
+        "fp32",
+    ])
+
+    assert code == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["checkpoint"] == str(output.resolve())
+    assert result["best_checkpoint"] == str(best_output.resolve())
+    assert result["best_metrics"]["epoch"] == 1
+    assert 0.0 <= result["best_metrics"]["miou"] <= 1.0
+    assert output.is_file()
+    assert best_output.is_file()
+
+
 def test_export_teacher_logits_runs_teacher_command_and_writes_manifest(tmp_path, capsys):
     before = tmp_path / "before.ppm"
     after = tmp_path / "after.ppm"
