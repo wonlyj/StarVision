@@ -1,8 +1,14 @@
 import json
+import sys
+import types
 from pathlib import Path
 
 from modules.change_captioning.scripts.evaluate import main as evaluate_main
-from modules.change_captioning.scripts.train import main as train_main
+from modules.change_captioning.scripts.train import (
+    CaptionTrainingCollator,
+    resolve_vision_text_model_class,
+    main as train_main,
+)
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -63,6 +69,38 @@ def test_train_prepare_only_writes_levir_conversations(tmp_path, capsys):
     assert records[0]["images"] == [str(before.resolve()), str(after.resolve())]
 
 
+def test_training_collator_renders_dual_image_chat_template(tmp_path):
+    before = tmp_path / "before.ppm"
+    after = tmp_path / "after.ppm"
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    processor = FakeDualImageProcessor()
+    collator = CaptionTrainingCollator(processor)
+
+    batch = collator([{
+        "messages": [{"role": "user", "content": "<image>\n<image>\n描述变化"}],
+        "caption": "新增建筑。",
+        "images": [str(before), str(after)],
+    }])
+
+    assert processor.rendered_image_counts == [2, 2]
+    assert processor.encoded_texts[0].startswith("CHAT_IMAGES=2")
+    assert processor.encoded_texts[1].startswith("CHAT_IMAGES=2")
+    assert batch["labels"].shape == batch["input_ids"].shape
+
+
+def test_model_class_falls_back_to_image_text_to_text(monkeypatch):
+    fake_transformers = types.ModuleType("transformers")
+
+    class AutoModelForImageTextToText:
+        pass
+
+    fake_transformers.AutoModelForImageTextToText = AutoModelForImageTextToText
+    monkeypatch.setitem(sys.modules, "transformers", fake_transformers)
+
+    assert resolve_vision_text_model_class() is AutoModelForImageTextToText
+
+
 def test_evaluate_dry_run_reports_change_captioning_plan(capsys):
     code = evaluate_main(["--dry-run", "--dataset", "LEVIR-MCI"])
 
@@ -105,3 +143,35 @@ def test_evaluate_predictions_against_reference_jsonl(tmp_path, capsys):
     assert result["metrics"]["bleu_4"] == 1.0
     assert result["metrics"]["rouge_l"] == 1.0
     assert json.loads(output.read_text(encoding="utf-8")) == result
+
+
+class FakeDualImageProcessor:
+    def __init__(self):
+        self.rendered_image_counts = []
+        self.encoded_texts = []
+
+    def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
+        assert tokenize is False
+        content = messages[0]["content"]
+        image_count = sum(1 for item in content if item["type"] == "image")
+        text = next(item["text"] for item in content if item["type"] == "text")
+        self.rendered_image_counts.append(image_count)
+        if len(messages) > 1:
+            return f"CHAT_IMAGES={image_count}\n{text}\nASSISTANT={messages[1]['content']}"
+        return f"CHAT_IMAGES={image_count}\n{text}\nGEN={add_generation_prompt}"
+
+    def __call__(self, *, text, images, return_tensors, padding):
+        import torch
+
+        assert return_tensors == "pt"
+        assert padding is True
+        assert all(item.startswith("CHAT_IMAGES=2") for item in text)
+        assert all(len(image_batch) == 2 for image_batch in images)
+        self.encoded_texts.extend(text)
+        width = max(len(item.split()) for item in text)
+        input_ids = torch.ones((len(text), width), dtype=torch.long)
+        attention_mask = torch.ones_like(input_ids)
+        return {
+            "input_ids": input_ids,
+            "attention_mask": attention_mask,
+        }
