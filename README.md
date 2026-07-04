@@ -62,6 +62,13 @@ python scripts/accept_module.py \
   --smoke \
   --mock \
   --input '{"image":"examples/ships.png","object_type":"ship"}'
+
+# 训练产物交付后的真实权重/adapter 验收
+python scripts/accept_module.py \
+  --module image_captioning \
+  --real \
+  --input-file modules/image_captioning/tests/fixtures/smoke_input.json \
+  --output docs/training-results/image_captioning_real_acceptance.json
 ```
 
 配置默认从 `configs/default.yaml` 加载。命令行可通过
@@ -78,6 +85,12 @@ python scripts/accept_module.py \
 
 `--mock` 只用于尚未训练权重时的接口联调。模块必须显式读取 `mock_mode`，在内存中
 构造确定性的轻量测试替身；生产模式下缺少权重或 adapter 必须返回明确错误。
+
+训练产物交付后必须补 `accept_module.py --real` 真实权重/adapter 验收，报告保存在
+`docs/training-results/`。`--smoke --mock` 只能证明接口闭环，不能替代真实模型路径。
+蒸馏模块必须交付 teacher 使用记录和 baseline 对比；teacher 权重、teacher logits、
+soft masks、pseudo labels、训练输出和中间 checkpoint 不进入普通 Git。第一轮训练
+未达标模块必须进入重训、调参或代码修复闭环，并在训练结果文档中记录。
 
 ## 项目结构
 
@@ -98,6 +111,7 @@ StarVision/
 │   ├── compliance-checklist.md
 │   ├── training-guide.md      # 8-bit QLoRA 训练指南
 │   ├── git-management.md      # Git 仓库管理约束
+│   ├── training-results/      # 训练摘要、真实验收报告和未达标闭环
 │   ├── schemas/               # 模块 JSON Schema
 │   └── modules/               # 模块详细设计
 │

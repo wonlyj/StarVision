@@ -1,6 +1,6 @@
 # 训练指南 — QLoRA 量化微调
 
-> **版本**: v1.1
+> **版本**: v1.2
 > **创建日期**: 2026年6月  
 > **适用范围**: 队员B/C/D 的 MLLM 模块训练（变化描述、图像描述、视觉问答）
 
@@ -529,6 +529,17 @@ module = ChangeDetectionModule({"device": "cuda:0", "precision": "fp16"})
 注意: 不保存完整模型（基座 Qwen2-VL-2B 已有，无需重复）
 ```
 
+训练产物交付时必须同时提供:
+
+```text
+outputs/<module>/metrics.json
+outputs/<module>/training_summary.json
+3-5 个样例输出
+完整训练命令和 Git commit
+```
+
+训练产物放入 `modules/<module>/weights/` 只表示本地可验收或最终发布候选，不表示可以进入普通 Git。权重、adapter、teacher logits、soft masks、pseudo labels、数据集和中间 checkpoint 仍由 `.gitignore` 排除；最终是否使用 Git LFS、Release 附件或外部分发由队长统一决定。
+
 ### 8.2 推理时加载
 
 ```python
@@ -555,7 +566,51 @@ outputs = handle.generate(**inputs)
 时加载基座，之后只切换 adapter；不要在模块内再次调用
 `Qwen2VLForConditionalGeneration.from_pretrained()`。
 
-### 8.3 合并为 INT4（部署优化，可选）
+训练产物交付后，队长必须执行真实权重/adapter 验收，不能只看 mock smoke:
+
+```bash
+python scripts/accept_module.py \
+  --module <module> \
+  --real \
+  --input-file modules/<module>/tests/fixtures/smoke_input.json \
+  --output docs/training-results/<module>_real_acceptance.json
+```
+
+验收标准:
+
+- `generate()` 不接收 `prompt`、`language`、`style`、`question` 等辅助字段。
+- processor 输出的 tensor 必须移动到真实模型设备。
+- `mock_mode=false` 时缺权重/adapter 必须明确失败，不能静默回退 mock。
+- 验收报告必须写入 `docs/training-results/`，与训练摘要一起提交。
+
+### 8.3 蒸馏模块交付要求
+
+`change_detection` 和 `object_counting` 是本项目蒸馏亮点模块。最终训练结果必须包含 teacher 使用记录:
+
+```text
+teacher checkpoint 来源
+teacher logits / soft masks / pseudo labels 生成命令
+蒸馏训练命令
+baseline vs distill 指标对比
+teacher 产物保存位置说明
+```
+
+teacher 权重、teacher logits、soft masks、pseudo labels 和中间训练输出不进入普通 Git。
+
+### 8.4 未达标训练闭环
+
+如果第一轮训练没有达到训练方案目标，不能只登记“已训练”。模块负责人必须给出闭环:
+
+```text
+问题归因: 数据 / 参数 / 代码 / 模型容量 / teacher 质量
+下一轮动作: 重训 / 调参 / 增强 / 代码修复 / 蒸馏
+验收指标: 下一轮要提升的主指标和阈值
+风险说明: 是否需要队长侧配置、数据或调度配合
+```
+
+队长在 `docs/training-results/<module>.md` 中记录闭环状态，直到指标达标或明确调整目标。
+
+### 8.5 合并为 INT4（部署优化，可选）
 
 如果需要在推理时进一步减小显存，可以将训练好的 LoRA 与 8-bit 基座合并后转 INT4：
 
