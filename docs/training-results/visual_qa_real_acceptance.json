@@ -143,7 +143,7 @@
           "status": "pass",
           "message": "Real module call completed",
           "details": {
-            "inference_time_ms": 8833.04,
+            "inference_time_ms": 8415.84,
             "cuda_peak_allocated_mib": 2023.13,
             "output_keys": [
               "answer",
