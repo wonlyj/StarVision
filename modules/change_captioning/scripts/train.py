@@ -12,6 +12,7 @@ from modules.change_captioning.src.dataset import (
     prepare_caption_conversations,
     write_jsonl,
 )
+from modules.change_captioning.src.utils import render_chat_text
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -156,8 +157,26 @@ class CaptionTrainingCollator:
 
         prompts = [feature["messages"][0]["content"] for feature in features]
         captions = [feature["caption"] for feature in features]
-        texts = [f"{prompt}\n{caption}" for prompt, caption in zip(prompts, captions)]
         image_batches = [load_images(feature["images"]) for feature in features]
+        texts = [
+            render_chat_text(
+                self.processor,
+                prompt=prompt,
+                images=images,
+                caption=caption,
+                add_generation_prompt=False,
+            )
+            for prompt, images, caption in zip(prompts, image_batches, captions)
+        ]
+        prompt_texts = [
+            render_chat_text(
+                self.processor,
+                prompt=prompt,
+                images=images,
+                add_generation_prompt=True,
+            )
+            for prompt, images in zip(prompts, image_batches)
+        ]
         encoded = self.processor(
             text=texts,
             images=image_batches,
@@ -165,7 +184,7 @@ class CaptionTrainingCollator:
             padding=True,
         )
         prompt_encoded = self.processor(
-            text=prompts,
+            text=prompt_texts,
             images=image_batches,
             return_tensors="pt",
             padding=True,
@@ -190,12 +209,20 @@ def load_images(paths: list[str]) -> list[Any]:
     return images
 
 
+def resolve_vision_text_model_class() -> Any:
+    """Return the Qwen2-VL model class with transformers 5.x fallback."""
+    try:
+        from transformers import Qwen2VLForConditionalGeneration as model_class
+    except ImportError:
+        from transformers import AutoModelForImageTextToText as model_class
+    return model_class
+
+
 def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str, Any]:
     """Run a real PEFT QLoRA training job on prepared conversations."""
     try:
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
         from transformers import (
-            AutoModelForVision2Seq,
             AutoProcessor,
             BitsAndBytesConfig,
             Trainer,
@@ -208,6 +235,7 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         ) from exc
 
     records = load_jsonl(train_jsonl)
+    model_class = resolve_vision_text_model_class()
     processor = AutoProcessor.from_pretrained(
         args.base_model,
         trust_remote_code=True,
@@ -216,7 +244,7 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         load_in_4bit=bool(args.use_4bit),
         load_in_8bit=not bool(args.use_4bit),
     )
-    model = AutoModelForVision2Seq.from_pretrained(
+    model = model_class.from_pretrained(
         args.base_model,
         quantization_config=quantization_config,
         device_map="auto",
