@@ -52,6 +52,30 @@ def _make_fake_vrsbench(root: Path) -> None:
         )
 
 
+def _make_nested_empty_vrsbench(root: Path) -> None:
+    image_dir = root / "Images_train" / "Images_train"
+    annotation_dir = root / "Annotations_train" / "Annotations_train"
+    image_dir.mkdir(parents=True)
+    annotation_dir.mkdir(parents=True)
+    Image.new("RGB", (32, 32), color=(80, 80, 80)).save(image_dir / "empty.png")
+    annotation = {
+        "image": "empty.png",
+        "caption": "empty image for robust collate",
+        "objects": [
+            {
+                "obj_cls": "vehicle",
+                "obj_coord": [0.1, 0.1, 0.2, 0.2],
+                "flag": True,
+            }
+        ],
+        "qa_pairs": [],
+    }
+    (annotation_dir / "empty.json").write_text(
+        json.dumps(annotation),
+        encoding="utf-8",
+    )
+
+
 def test_convert_vrsbench_split_and_dataset(tmp_path: Path) -> None:
     dataset_root = tmp_path / "VRSBench"
     _make_fake_vrsbench(dataset_root)
@@ -78,11 +102,44 @@ def test_convert_vrsbench_split_and_dataset(tmp_path: Path) -> None:
     )
     sample = dataset[0]
     assert sample["image"].shape == (3, 32, 32)
+    assert sample["image"].is_contiguous()
     assert sample["target"]["boxes"].shape == (2, 4)
+    assert sample["target"]["boxes"].is_contiguous()
 
     batch = detection_collate_fn([sample])
     assert batch["images"].shape == (1, 3, 32, 32)
+    assert batch["images"].is_contiguous()
     assert len(batch["targets"]) == 1
+
+
+def test_nested_empty_vrsbench_sample_has_stable_tensor_shapes(tmp_path: Path) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    _make_nested_empty_vrsbench(dataset_root)
+    manifest = tmp_path / "empty_manifest.jsonl"
+
+    result = convert_vrsbench_split(
+        dataset_root,
+        "train",
+        manifest,
+        class_names=["vehicle"],
+    )
+    records = load_manifest(manifest)
+    dataset = DetectionManifestDataset(
+        records,
+        dataset_root=dataset_root,
+        input_size=[32, 32],
+        class_names=["vehicle"],
+    )
+    sample = dataset[0]
+    batch = detection_collate_fn([sample])
+
+    assert result["records"] == 1
+    assert sample["target"]["boxes"].shape == (0, 4)
+    assert sample["target"]["labels"].shape == (0,)
+    assert sample["target"]["scores"].shape == (0,)
+    assert sample["target"]["boxes"].is_contiguous()
+    assert batch["images"].shape == (1, 3, 32, 32)
+    assert batch["targets"][0]["boxes"].shape == (0, 4)
 
 
 def test_merge_teacher_manifest_marks_soft_labels(tmp_path: Path) -> None:

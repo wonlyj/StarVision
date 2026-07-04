@@ -56,6 +56,8 @@ def convert_vrsbench_split(
 
     normalized_class_names = [normalize_object_type(name) for name in class_names]
     annotation_files = sorted(annotations_dir.glob("*.json"))
+    if not annotation_files:
+        annotation_files = sorted(annotations_dir.rglob("*.json"))
     if max_images is not None:
         annotation_files = annotation_files[: int(max_images)]
 
@@ -67,7 +69,7 @@ def convert_vrsbench_split(
         stats["images_seen"] += 1
         data = json.loads(annotation_path.read_text(encoding="utf-8"))
         image_name = str(data.get("image") or f"{annotation_path.stem}.png")
-        image_path = images_dir / Path(image_name).name
+        image_path = resolve_vrsbench_image_path(root, images_dir, image_name)
         if not image_path.is_file():
             stats["missing_images"] += 1
             continue
@@ -124,6 +126,24 @@ def convert_vrsbench_split(
     }
     logger.info("Converted VRSBench %s manifest: %s", split, result)
     return result
+
+
+def resolve_vrsbench_image_path(
+    root: Path,
+    images_dir: Path,
+    image_name: str,
+) -> Path:
+    """Resolve VRSBench image paths across flat and one-level nested layouts."""
+    image_leaf = Path(image_name).name
+    candidates = [
+        images_dir / image_leaf,
+        images_dir / images_dir.name / image_leaf,
+        root / image_name,
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 def object_to_hbb(obj: Dict[str, Any]) -> Optional[list[float]]:
@@ -262,16 +282,18 @@ class DetectionManifestDataset(Dataset):
         boxes = torch.tensor(record.get("boxes", []), dtype=torch.float32)
         if boxes.numel() == 0:
             boxes = torch.zeros((0, 4), dtype=torch.float32)
+        else:
+            boxes = boxes.reshape(-1, 4)
         labels = torch.tensor(record.get("labels", []), dtype=torch.long)
         scores = torch.tensor(record.get("scores", []), dtype=torch.float32)
         if scores.numel() == 0:
             scores = torch.zeros((0,), dtype=torch.float32)
         return {
-            "image": image,
+            "image": image.contiguous(),
             "target": {
-                "boxes": boxes,
-                "labels": labels,
-                "scores": scores,
+                "boxes": boxes.contiguous(),
+                "labels": labels.reshape(-1).contiguous(),
+                "scores": scores.reshape(-1).contiguous(),
                 "is_soft": bool(record.get("is_soft", False)),
                 "image": str(image_path),
                 "sample_id": record.get("sample_id", str(index)),
@@ -298,14 +320,20 @@ class DetectionManifestDataset(Dataset):
                 Image.Resampling.BILINEAR,
             )
             array = np.asarray(resized, dtype=np.float32).copy()
-        tensor = torch.from_numpy(array).permute(2, 0, 1).div_(255.0)
-        return tensor, original_size
+        tensor = torch.from_numpy(array).permute(2, 0, 1).contiguous().div_(255.0)
+        return tensor.contiguous(), original_size
 
 
 def detection_collate_fn(batch: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Collate variable-length detection targets."""
-    images = torch.stack([item["image"] for item in batch], dim=0)
-    targets = [item["target"] for item in batch]
+    images = torch.stack([item["image"].contiguous() for item in batch], dim=0)
+    targets = []
+    for item in batch:
+        target = dict(item["target"])
+        target["boxes"] = target["boxes"].reshape(-1, 4).contiguous()
+        target["labels"] = target["labels"].reshape(-1).contiguous()
+        target["scores"] = target["scores"].reshape(-1).contiguous()
+        targets.append(target)
     return {"images": images, "targets": targets}
 
 

@@ -25,20 +25,21 @@ def _make_training_vrsbench(root: Path) -> None:
             Image.new("RGB", (48, 48), color=(40 + index * 20, 90, 130)).save(
                 image_dir / image_name
             )
+            objects = [] if index == 1 else [
+                {
+                    "obj_cls": "vehicle",
+                    "obj_coord": [0.15, 0.2, 0.35, 0.45],
+                    "flag": False,
+                },
+                {
+                    "obj_cls": "ship",
+                    "obj_coord": [0.55, 0.55, 0.8, 0.8],
+                    "flag": False,
+                },
+            ]
             annotation = {
                 "image": image_name,
-                "objects": [
-                    {
-                        "obj_cls": "vehicle",
-                        "obj_coord": [0.15, 0.2, 0.35, 0.45],
-                        "flag": False,
-                    },
-                    {
-                        "obj_cls": "ship",
-                        "obj_coord": [0.55, 0.55, 0.8, 0.8],
-                        "flag": False,
-                    },
-                ],
+                "objects": objects,
                 "qa_pairs": [],
             }
             (annotation_dir / f"{split}_{index:04d}.json").write_text(
