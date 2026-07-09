@@ -4,6 +4,10 @@
 > 模块负责人: 队员C
 > 训练产物来源: `C:\Users\Administrator\Desktop\模块训练结果\visual_qa_delivery`
 
+## 队长口径
+
+当前交付 LoRA adapter 和交付包路径真实验收视为 `visual_qa` 第一轮训练结束标志。该结论不等于最终效果达标；后续需要补默认 adapter 路径复验，并重点关注 direction、size、position、object_category 等弱项。
+
 ## 产物放置
 
 训练交付包包含 LoRA adapter:
@@ -25,7 +29,14 @@ visual_qa_delivery/lora_adapter/
 modules/visual_qa/weights/lora_adapter/
 ```
 
-当前队长侧真实验收直接使用交付包路径覆盖 `modules.visual_qa.adapter_path`，未把 adapter 复制进 Git。后续若要按默认配置运行，需由队长把交付包复制到默认生产路径；权重、tokenizer sidecar 和训练产物仍不提交普通 Git。
+当前队长本机项目内已经存在默认生产路径:
+
+```text
+modules/visual_qa/weights/lora_adapter/
+```
+
+此前 2026-07-04 的真实验收命令使用交付包绝对路径覆盖 `modules.visual_qa.adapter_path`；若要证明
+默认配置也可运行，应再用默认路径复验一次。权重、tokenizer sidecar 和训练产物仍不提交普通 Git。
 
 ## 训练摘要
 
@@ -115,6 +126,7 @@ docs/training-results/visual_qa_real_acceptance.json
 
 ## 后续动作
 
-1. 队长决定是否把交付包复制到 `modules/visual_qa/weights/lora_adapter/`，用于默认生产配置验收。
-2. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
-3. 若要二轮优化，优先处理 direction、size、position、object_category 题型。
+1. 保留 `modules/visual_qa/weights/lora_adapter/` 作为队长本机默认生产路径。
+2. 补一次不覆盖 `adapter_path` 的默认配置真实验收。
+3. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
+4. 若要二轮优化，优先处理 direction、size、position、object_category 题型。

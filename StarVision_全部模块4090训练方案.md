@@ -2,7 +2,7 @@
 
 面向对象：队员B、队员C、队员D  
 编写日期：2026-06-27  
-最近更新：2026-07-04  
+最近更新：2026-07-09
 适用机器：本地 Linux RTX 4090 训练电脑  
 项目根目录：以 4090 电脑实际 clone 路径为准，下文统一写作 `<STARVISION_ROOT>`
 
@@ -17,18 +17,21 @@
 5. `visual_grounding`：视觉定位，队员D，VRSBench Referring，训练轻量 `GroundingHead`。
 6. `object_counting`：目标计数，队员D，VRSBench + 教师伪标签/蒸馏，训练轻量 `TinyObjectDetector`。
 
-当前阶段结论：
+当前阶段结论（队长口径）：
 
-| 模块 | 当前训练状态 | 队长结论 |
+当前 6 个模块均已回传第一轮训练结果产物，统一视为“第一轮训练结束”。这只是训练阶段闭环标志，不代表最终效果达标、默认生产路径已全部落位或比赛提交可用。所有队员拉取 `main` 后，需要阅读自己模块的 `docs/training-results/<module>.md`，并把第二轮质量改进作为后续工作项；具体改进方向可由队长和模块负责人后续再定。
+
+| 模块 | 第一轮结束标志 | 第二轮提醒 |
 | --- | --- | --- |
-| `image_captioning` | 第一轮已完成，LoRA adapter 已交付。 | 可进入真实权重验收和展示样例整理。 |
-| `visual_qa` | 第一轮已完成，LoRA adapter 已交付。 | 可进入真实权重验收和薄弱题型复盘。 |
-| `visual_grounding` | 第一轮已完成，但指标未达目标。 | 必须按第 7 节进行第二轮参数和数据增强优化。 |
-| `change_captioning` | 训练阻塞 bug 已修复并合入 `main`。 | 可重新正式训练，训练前必须同步最新 `main`。 |
-| `change_detection` | 已完成监督基线和不平衡策略重训，但未执行教师蒸馏。 | 不允许把纯监督结果作为最终亮点结果，必须补蒸馏训练。 |
-| `object_counting` | 训练代码仍在修复，第一轮训练未完成。 | 修复合入后必须走教师伪标签/蒸馏训练。 |
+| `image_captioning` | LoRA adapter 已放入默认本机路径，并已有真实权重验收报告。 | 继续整理展示样例、复查指标口径并优化真实推理耗时。 |
+| `visual_qa` | LoRA adapter 已放入默认本机路径，已有交付包路径真实验收。 | 补默认路径复验；direction、size、position、object_category 等弱项需第二轮改进。 |
+| `visual_grounding` | `grounding_head.pth` 已放入默认本机路径，训练链路已跑通。 | Acc@0.5、Acc@0.7、Mean IoU 均未达目标，必须进入第二轮改进；方向待定。 |
+| `change_captioning` | LoRA adapter 已放入默认本机路径。 | 补 `--real` 真实 adapter 验收报告，并确认双图变化描述质量。 |
+| `change_detection` | 监督基线和 Change-Agent 蒸馏产物均已交付。 | 当前优先候选是 `change_detector_ca_best_distill.pth`；默认配置需显式指向或重命名，并继续冲刺 MIoU 目标。 |
+| `object_counting` | 监督基线和 yolov8x-obb 蒸馏对比产物均已交付。 | 第一轮监督基线优于蒸馏，默认项目权重尚未落位；计数指标偏低，需第二轮改进。 |
 
-硬性要求：`change_detection` 和 `object_counting` 是本项目“轻量学生模型 + 高性能教师蒸馏”的核心亮点模块。最终交付必须包含教师蒸馏训练记录；纯监督模型只能作为 baseline，不作为最终模型结论。
+硬性要求：蒸馏模块必须保留教师使用记录和 baseline 对比。若蒸馏结果未超过监督基线，
+不得为了形式上的“蒸馏亮点”覆盖更优的监督权重；必须在文档中说明失败原因和下一轮计划。
 
 ## 1. 红线要求：训练报错不要改代码
 
@@ -184,29 +187,32 @@ python scripts/train_module.py --module <module> --dry-run
 最终产物建议路径：
 
 ```text
-modules/change_detection/weights/change_detector.pth
+modules/change_detection/weights/change_detector_ca_best_distill.pth
 modules/change_captioning/weights/lora_adapter/
 modules/image_captioning/weights/lora_adapter/
 modules/visual_qa/weights/lora_adapter/
 modules/visual_grounding/weights/grounding_head.pth
-modules/object_counting/weights/object_detector.pth
+modules/object_counting/weights/object_detector.pth  # 当前尚未落位，建议由监督基线 best 复制/重命名
 ```
 
 ## 3. 队员B：变化检测 `change_detection`
 
 ### 3.1 目标
 
-训练轻量 `TinyCDLite`，输入双时相图像，输出变化掩码。监督训练只作为 baseline，最终必须执行教师蒸馏。目标 MIoU 大于 80%，参数量控制在 10M 内。
+训练轻量 `TinyCDLite`，输入双时相图像，输出变化掩码。监督训练作为 baseline，
+Change-Agent/MCI 教师蒸馏作为当前更优候选。目标 MIoU 大于 80%，参数量控制在 10M 内。
 
 数据集：`datasets/LEVIR-MCI`  
 默认输出：`modules/change_detection/weights/change_detector.pth`  
+当前交付推荐权重：`modules/change_detection/weights/change_detector_ca_best_distill.pth`
 推荐训练：先复现实验 baseline，再执行 MCI/Change-Agent 教师蒸馏；输入 256x256，fp16。
 
 当前反馈：
 
-- 已完成两轮纯监督训练，均未达到目标：第一轮 macro MIoU 约 0.577，第二轮加入不平衡训练控制后 macro MIoU 约 0.555、micro MIoU 约 0.643。
-- 教师模型 `MCI_model.pth` 已准备，但 teacher logits 导出和 `--distill` 训练尚未执行。
-- 因此当前不能把 `change_detection` 标记为最终训练完成，只能标记为 baseline 完成。
+- 监督基线 best macro MIoU 约 0.577。
+- Change-Agent 蒸馏 best macro MIoU 约 0.707，变化类 IoU 约 0.494。
+- 当前优先验收候选是 `change_detector_ca_best_distill.pth`。
+- 代码/默认配置仍使用 `change_detector.pth` 作为默认文件名；验收时需要显式设置 checkpoint 或复制/重命名。
 
 ### 3.2 数据准备
 
@@ -806,14 +812,17 @@ modules/visual_grounding/outputs/vrsbench_baseline/training_history.jsonl
 
 ### 8.1 目标
 
-训练轻量 YOLO-style `TinyObjectDetector`，输入图像和目标类别，输出计数。先训练 VRSBench 人工框监督 baseline，再用 Ultralytics OBB 或其他高精度 RS 检测器生成教师伪标签做蒸馏。最终交付必须包含教师伪标签/蒸馏训练，纯监督结果只能作为 baseline。
+训练轻量 YOLO-style `TinyObjectDetector`，输入图像和目标类别，输出计数。已完成
+VRSBench 人工框监督 baseline 与 yolov8x-obb 教师伪标签蒸馏对比。当前结果显示监督基线优于蒸馏，
+因此近期集成展示应优先使用监督基线权重。
 
 数据集：`datasets/VRSBench`，MME-RealWorld RS 作为补充评测或后续扩展  
 默认输出目录：`modules/object_counting/outputs`  
 部署权重：`modules/object_counting/weights/object_detector.pth`  
 默认训练：300 epochs，batch size 32，fp16，输入 640x640。
 
-当前状态：第一轮训练在早期 epoch 暴露 `mismatch in length of strides and shape`，队员D仍在修复。修复合入 `main` 并通过小样本训练前，不要启动正式 300 epochs 训练。
+当前状态：训练链路已跑通并交付两套产物。监督基线 best Accuracy 22.8%、MAE 1.09、RMSE
+1.42；蒸馏 best Accuracy 21.3%、MAE 2.21、RMSE 4.12。蒸馏伪标签噪声较大，当前不建议作为默认部署权重。
 
 ### 8.2 数据准备
 
@@ -848,7 +857,8 @@ python -m modules.object_counting.scripts.prepare_data \
 modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.jsonl
 ```
 
-交付时必须说明教师 checkpoint 来源、伪标签数量、过滤阈值、类别映射和人工框监督 baseline 的对比指标。没有教师伪标签/蒸馏记录的结果不能作为最终训练结果。
+交付时必须说明教师 checkpoint 来源、伪标签数量、过滤阈值、类别映射和人工框监督 baseline 的对比指标。
+当前交付已经包含蒸馏记录，但蒸馏未超过监督基线，因此默认候选应以监督基线 best 为准。
 
 ### 8.4 小样本链路检查
 
@@ -971,7 +981,7 @@ git rev-parse HEAD >> outputs/env_snapshot.txt
 8. 权重不进入普通 Git 提交。
 9. LoRA 模块只保存 adapter，不保存完整 Qwen2-VL 基座。
 10. 教师模型、教师 logits、伪标签大文件不进入最终系统。
-11. `change_detection` 和 `object_counting` 必须提交蒸馏证据：教师 checkpoint 说明、teacher logits 或 pseudo manifest 生成命令、蒸馏训练命令、baseline 对比指标。
+11. `change_detection` 和 `object_counting` 必须提交蒸馏证据和 baseline 对比：教师 checkpoint 说明、teacher logits 或 pseudo manifest 生成命令、蒸馏训练命令、baseline 对比指标。若蒸馏低于监督基线，必须明确记录原因，并优先采用验证集上更优的权重。
 12. 若训练过程中发生过报错，有微信群反馈记录和后续确认记录。
 
 推荐最终集成前运行：
@@ -987,12 +997,14 @@ python scripts/run.py --list-tools
 你可以直接把下面这段发给对应队员：
 
 ```text
-请在本地 Linux 4090 训练电脑上按《星瀚智算全部模块本地 4090 训练方案》训练自己负责的模块。
+请先拉取远端 main，并阅读《星瀚智算全部模块本地 4090 训练方案》和自己模块的 docs/training-results/<module>.md。
+队长已将当前 6 个模块训练结果产物统一确认为“第一轮训练结束”标志；这不代表最终效果达标，也不代表可以停止改进。
 项目路径以你电脑上的 StarVision clone 路径为准，所有命令都从项目根目录执行。
 统一使用 starvision-train 环境，推荐 Python 3.11 + PyTorch 2.8.0/cu128。
-先跑 --dry-run，再跑小样本 1 epoch 或 10 steps，确认无误后再跑全量。
-训练过程中只允许调整路径、数据位置和训练参数；一旦出现代码报错，立刻停止训练并在微信群反馈完整错误栈，不能自行修改代码。
-`change_detection` 和 `object_counting` 必须包含教师蒸馏训练，纯监督结果只能作为 baseline。
+第二轮工作重点是默认路径验收、真实推理复测、样例整理和指标改进；具体改进方向由队长和模块负责人后续确认。
+如需继续训练或复训，先跑 --dry-run，再跑小样本 1 epoch 或 10 steps，确认无误后再跑全量。
+训练或评测过程中只允许调整路径、数据位置和训练参数；一旦出现代码报错，立刻停止并在微信群反馈完整错误栈，不能自行修改代码。
+`change_detection` 和 `object_counting` 必须回传蒸馏训练记录和 baseline 对比；如果蒸馏低于监督基线，说明原因并以验证集更优权重作为当前候选。
 权重、数据、教师模型和中间 checkpoint 不要提交 Git。
-训练完成后回传最终权重/adapter、metrics.json、training_summary.json 和 3-5 个样例输出。
+后续每轮改进都要回传最终权重/adapter、metrics.json、training_summary.json 和 3-5 个样例输出。
 ```

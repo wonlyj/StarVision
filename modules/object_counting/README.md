@@ -30,6 +30,29 @@
 Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 `modules/object_counting/weights/`。
 
+## 当前交付结论
+
+队长本机 2026-07-09 扫描到的交付包包含两套权重:
+
+- `object_counting_delivery/supervised_baseline/weights/object_detector_best.pth`
+- `object_counting_delivery/distillation/weights/object_detector_best.pth`
+
+队长已将这两套训练结果产物统一确认为本模块第一轮训练结束标志。该结论不代表最终指标达标。
+
+当前对比结果为监督基线优于蒸馏方案:
+
+| 指标 | 监督基线 best | 蒸馏 best |
+| --- | ---: | ---: |
+| Accuracy | 22.8% | 21.3% |
+| MAE | 1.09 | 2.21 |
+| RMSE | 1.42 | 4.12 |
+
+因此近期集成展示应优先使用监督基线权重。当前项目内
+`modules/object_counting/weights/` 尚未放入生产权重，按默认配置运行生产模式会明确失败。
+若要启用默认生产路径，应由队长复制/重命名候选权重为
+`modules/object_counting/weights/object_detector.pth`。第一轮 Accuracy 偏低，后续必须进入第二轮
+改进，具体方向由队长和模块负责人后续确定。
+
 ## 数据准备
 
 生成 VRSBench detection manifest：

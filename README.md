@@ -5,6 +5,22 @@
 
 ---
 
+## 当前状态（2026-07-09）
+
+队长口径：当前 6 个任务模块均已回传第一轮训练结果产物，统一视为“第一轮训练结束”。这只是训练阶段闭环标志，不代表最终效果达标、默认生产路径已全部落位或比赛提交可用。后续工作进入真实验收、默认路径对齐和第二轮质量改进。
+
+| 模块 | 第一轮结束标志 | 第二轮提醒 |
+|------|----------|--------|
+| `change_detection` | 监督基线和 Change-Agent 蒸馏产物均已交付。 | 优先使用 `change_detector_ca_best_distill.pth`；默认配置需显式指向或重命名，并继续冲刺 MIoU 目标。 |
+| `change_captioning` | LoRA adapter 已放入默认本机路径。 | 补 `accept_module.py --real` 报告，并在第二轮确认描述质量与样例输出。 |
+| `image_captioning` | LoRA adapter 已放入默认路径并已有真实验收报告。 | 继续整理展示样例、复查指标口径并优化真实推理耗时。 |
+| `visual_qa` | LoRA adapter 已放入默认路径，已有交付包路径真实验收。 | 补默认路径复验，重点关注 direction/size/position/object_category 等弱项。 |
+| `visual_grounding` | `grounding_head.pth` 已放入默认路径，训练链路已跑通。 | 核心定位指标未达目标，必须进入第二轮改进；具体方向待定。 |
+| `object_counting` | 监督基线与 yolov8x-obb 蒸馏对比产物均已交付。 | 选择监督 best 复制/重命名为默认 checkpoint 后再真实验收；当前计数指标偏低，需第二轮改进。 |
+
+训练结果和真实验收记录见 `docs/training-results/`。资源口径见
+`系统资源估算与可行性分析.md`：当前本机训练产物不等同于最终 INT4 部署包，比赛报告前必须重新测量文件大小、真实推理耗时和峰值显存。
+
 ## 快速开始
 
 ```bash
@@ -27,6 +43,14 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 # 方式A: 从 ModelScope 下载
 # 方式B: 团队成员互传（U盘/移动硬盘）
 ```
+
+队长 Windows 本机已验证的解释器为：
+
+```powershell
+& 'D:\anaconda3\envs\starvision\python.exe' -m pip check
+```
+
+其他队员应使用自己机器上的项目环境，不要把队长电脑绝对路径写入共享配置或训练命令。
 
 ## 统一入口
 
@@ -56,7 +80,7 @@ python scripts/evaluate.py --module all --dataset all --dry-run
 # 模块集成验收（静态契约 + 模块脚本 dry-run）
 python scripts/accept_module.py --module change_detection
 
-# 使用样例输入执行 smoke 验收
+# 使用样例输入执行 mock smoke 验收
 python scripts/accept_module.py \
   --module object_counting \
   --smoke \
@@ -83,14 +107,13 @@ python scripts/accept_module.py \
 一个已加载 adapter，并在完整推理会话期间锁定 adapter 切换；调度中心使用无 adapter
 会话，避免任务 adapter 污染意图解析和回复生成。
 
-`--mock` 只用于尚未训练权重时的接口联调。模块必须显式读取 `mock_mode`，在内存中
+`--mock` 只用于接口联调。模块必须显式读取 `mock_mode`，在内存中
 构造确定性的轻量测试替身；生产模式下缺少权重或 adapter 必须返回明确错误。
 
 训练产物交付后必须补 `accept_module.py --real` 真实权重/adapter 验收，报告保存在
 `docs/training-results/`。`--smoke --mock` 只能证明接口闭环，不能替代真实模型路径。
-蒸馏模块必须交付 teacher 使用记录和 baseline 对比；teacher 权重、teacher logits、
-soft masks、pseudo labels、训练输出和中间 checkpoint 不进入普通 Git。第一轮训练
-未达标模块必须进入重训、调参或代码修复闭环，并在训练结果文档中记录。
+蒸馏模块必须交付 teacher 使用记录和 baseline 对比；如果蒸馏低于监督基线，应采用验证集上更优的权重并记录原因。teacher 权重、teacher logits、
+soft masks、pseudo labels、训练输出和中间 checkpoint 不进入普通 Git。未达标模块必须进入重训、调参或代码修复闭环，并在训练结果文档中记录。
 
 ## 项目结构
 

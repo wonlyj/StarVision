@@ -585,7 +585,8 @@ python scripts/accept_module.py \
 
 ### 8.3 蒸馏模块交付要求
 
-`change_detection` 和 `object_counting` 是本项目蒸馏亮点模块。最终训练结果必须包含 teacher 使用记录:
+`change_detection` 和 `object_counting` 是本项目蒸馏重点模块。训练结果必须包含 teacher 使用记录
+和 baseline 对比；如果蒸馏没有超过监督基线，应记录失败原因，并优先采用验证集上更优的权重:
 
 ```text
 teacher checkpoint 来源
@@ -599,7 +600,7 @@ teacher 权重、teacher logits、soft masks、pseudo labels 和中间训练输�
 
 ### 8.4 未达标训练闭环
 
-如果第一轮训练没有达到训练方案目标，不能只登记“已训练”。模块负责人必须给出闭环:
+队长可将当前训练产物登记为“第一轮训练结束”，但这不等于最终效果达标。如果第一轮训练没有达到训练方案目标，不能只登记“已训练结束”而忽略质量问题；模块负责人必须给出闭环:
 
 ```text
 问题归因: 数据 / 参数 / 代码 / 模型容量 / teacher 质量

@@ -42,6 +42,11 @@ Mock 输出确定且 CPU 可运行，仅用于验证接口和 Schema，不代表
 modules/visual_grounding/weights/grounding_head.pth
 ```
 
+队长本机当前已经存在该默认权重文件。它来自第一轮 VRSBench Referring 训练，可用于默认
+路径验收；但该轮 Acc@0.5、Acc@0.7 和 Mean IoU 均未达到目标，因此只能作为可运行基线，
+不能作为最终效果结论。队长已将当前 `grounding_head.pth` 确认为本模块第一轮训练结束标志；
+后续必须进入第二轮改进，具体方向由队长和模块负责人后续确定。
+
 生产模式要求：
 
 - Grounding Head 检查点存在；

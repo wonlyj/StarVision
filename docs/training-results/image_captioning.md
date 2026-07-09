@@ -4,6 +4,10 @@
 > 模块负责人: 队员C
 > 训练产物来源: `C:\Users\Administrator\Desktop\模块训练结果\image_captioning_delivery`
 
+## 队长口径
+
+当前交付 LoRA adapter 和真实验收报告视为 `image_captioning` 第一轮训练结束标志。该结论不等于最终效果达标；后续仍需复查 BLEU/CIDEr/CHAIR 等指标口径、整理展示样例，并优化真实推理耗时。
+
 ## 产物放置
 
 生产推理所需 LoRA adapter 已放置在本地项目目录:
@@ -122,4 +126,5 @@ docs/training-results/image_captioning_real_acceptance.json
 
 1. 在本地保留 `modules/image_captioning/weights/lora_adapter/` 用于真实推理和评测。
 2. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
-3. 所有模块训练产物收齐后，统一决定 Git LFS、Release 附件或外部分发策略。
+3. 当前第一轮训练已结束，但第二轮仍需围绕指标口径、样例质量和真实推理耗时继续改进。
+4. 所有模块训练产物收齐后，统一决定 Git LFS、Release 附件或外部分发策略。
