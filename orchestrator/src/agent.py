@@ -186,17 +186,26 @@ class StarVisionAgent:
         try:
             plan = self._decompose_task(intent, images or {})
         except PlanValidationError as error:
-            logger.error("[Agent] Invalid task plan: %s", error)
-            context = ExecutionContext(plan=[])
-            self.last_execution_context = context
-            response = f"任务规划失败：{error}"
-            return ProcessResult(
-                query=user_query,
-                intent=intent,
-                plan=[],
-                context=context,
-                response=response,
+            logger.warning(
+                "[Agent] Invalid MLLM plan: %s. Falling back to rules.",
+                error,
             )
+            fallback_intent = self._rule_based_parse(user_query)
+            try:
+                plan = self._decompose_task(fallback_intent, images or {})
+                intent = fallback_intent
+            except PlanValidationError as fallback_error:
+                logger.error("[Agent] Invalid fallback plan: %s", fallback_error)
+                context = ExecutionContext(plan=[])
+                self.last_execution_context = context
+                response = f"任务规划失败：{fallback_error}"
+                return ProcessResult(
+                    query=user_query,
+                    intent=fallback_intent,
+                    plan=[],
+                    context=context,
+                    response=response,
+                )
 
         if not plan and intent.get("query_type") == "chat":
             context = ExecutionContext(plan=[])
@@ -264,10 +273,11 @@ class StarVisionAgent:
         if self._mllm_available:
             try:
                 intent = self._mllm_parse_intent(query)
-                if intent.get("tasks") or intent.get("query_type") == "chat":
+                if intent.get("tasks"):
                     return intent
                 logger.warning(
-                    "[Agent] MLLM produced no valid tasks, falling back to rules"
+                    "[Agent] MLLM produced no valid visual task, "
+                    "falling back to rules"
                 )
             except Exception as e:
                 logger.warning(f"[Agent] MLLM intent parsing failed: {e}, falling back to rules")

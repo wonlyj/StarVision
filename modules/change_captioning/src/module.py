@@ -138,6 +138,10 @@ class ChangeCaptioningModule(BaseModule):
     def infer(self, processed_inputs: Dict[str, Any]) -> Any:
         """Generate caption tokens or text with the active adapter."""
         model_inputs = dict(processed_inputs["model_inputs"])
+        model_inputs.setdefault(
+            "max_new_tokens",
+            int(self.config.get("max_caption_length", 150)),
+        )
         if getattr(self.model, "is_dummy", False):
             model_inputs.update({
                 "language": processed_inputs["language"],

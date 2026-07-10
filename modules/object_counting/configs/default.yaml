@@ -5,7 +5,7 @@ device: "cuda:0"
 precision: "fp16"
 
 detector: "yolo_nano"
-checkpoint: "weights/object_detector.pth"
+checkpoint: "weights/object_detector_best.pth"
 input_size: [640, 640]
 model_width: 24
 min_confidence: 0.3

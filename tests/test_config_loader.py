@@ -28,7 +28,16 @@ def test_load_config_resolves_project_paths():
         / "modules"
         / "change_detection"
         / "weights"
-        / "change_detector.pth"
+        / "change_detector_ca_best_distill.pth"
+    )
+    assert Path(
+        config["modules"]["object_counting"]["checkpoint"]
+    ) == (
+        PROJECT_ROOT
+        / "modules"
+        / "object_counting"
+        / "weights"
+        / "object_detector_best.pth"
     )
 
 
