@@ -1,7 +1,7 @@
 # visual_grounding
 
 > 负责人：队员D  
-> 版本：0.1.0  
+> 版本：0.2.0
 > 数据集：VRSBench Referring
 
 ## 功能
@@ -12,7 +12,8 @@
 模块由两部分组成：
 
 1. `shared.vision_encoder.SharedVisionEncoder` 提供共享视觉特征。
-2. 本模块的轻量 `GroundingHead` 完成文本融合、边界框回归、IoU 置信度和唯一性预测。
+2. 本模块的 `VG-Head v2` 完成固定词表文本编码、双向跨模态注意力、区域热图监督、
+   两阶段边界框回归、IoU 置信度和唯一性预测。
 
 模块不会自行加载第二份 MLLM，也不会导入调度中心。
 
@@ -45,7 +46,7 @@ modules/visual_grounding/weights/grounding_head.pth
 队长本机当前已经存在该默认权重文件。它来自第一轮 VRSBench Referring 训练，可用于默认
 路径验收；但该轮 Acc@0.5、Acc@0.7 和 Mean IoU 均未达到目标，因此只能作为可运行基线，
 不能作为最终效果结论。队长已将当前 `grounding_head.pth` 确认为本模块第一轮训练结束标志；
-后续必须进入第二轮改进，具体方向由队长和模块负责人后续确定。
+第二轮代码已经实现，但默认路径在替换为验证集更优权重前仍保留第一轮生产基线。
 
 生产模式要求：
 
@@ -71,38 +72,50 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
   --module visual_grounding
 ```
 
-## VRSBench 人工标注基线训练
+## VRSBench 第二轮训练
 
 训练流程分为三层：
 
 1. 将 `Annotations_train/val` 转成每个指代目标一行的 JSONL manifest。
-2. 使用冻结的共享 Qwen2-VL 视觉编码器，每张图只提取一次特征并缓存。
-3. 使用缓存特征训练轻量 Grounding Head。
+2. 按 image ID 将官方 train 固定拆成 fit/dev，官方 val 不参与逐 epoch 调参。
+3. 在隔离的 output_dir 生成只读离线增强视图；不修改原始图片或标注。
+4. 使用冻结的共享 Qwen2-VL 视觉编码器，为原图和增强图分别提取特征并缓存。
+5. 使用 warmup、cosine、早停和多指标 top-k checkpoint 训练 VG-Head v2。
 
 ```powershell
-# 只生成 manifest 并缓存视觉特征
-python modules/visual_grounding/scripts/prepare_data.py
+# 只生成 manifest、只读增强视图并缓存真实视觉特征
+& 'D:\anaconda3\envs\starvision\python.exe' -m `
+  modules.visual_grounding.scripts.train --prepare-only
 
 # 正式训练
-python scripts/train_module.py --module visual_grounding
+& 'D:\anaconda3\envs\starvision\python.exe' scripts/train_module.py `
+  --module visual_grounding
 
-# 小样本链路检查
-python modules/visual_grounding/scripts/train.py `
+# 小样本真实链路检查（缺少完整 Qwen2-VL/processor 时应明确失败）
+& 'D:\anaconda3\envs\starvision\python.exe' -m `
+  modules.visual_grounding.scripts.train `
   --max-train-samples 32 --max-val-samples 16 --epochs 1
 
 # 评测训练产物
-python scripts/evaluate.py --module visual_grounding `
+& 'D:\anaconda3\envs\starvision\python.exe' scripts/evaluate.py `
+  --module visual_grounding `
   --dataset VRSBench `
-  --checkpoint modules/visual_grounding/outputs/vrsbench_baseline/grounding_head.pth
+  --checkpoint modules/visual_grounding/outputs/vrsbench_round2/grounding_head.pth
 ```
 
 训练产物默认位于：
 
 ```text
-modules/visual_grounding/outputs/vrsbench_baseline/
+modules/visual_grounding/outputs/vrsbench_round2/
 ├── manifests/
 ├── feature_cache/
+├── augmented_images/
+├── checkpoints/
+├── text_vocabulary.json
 ├── grounding_head.pth
+├── grounding_head_best_mean_iou.pth
+├── grounding_head_best_acc05.pth
+├── grounding_head_best_acc07.pth
 ├── grounding_head_last.pth
 └── training_history.jsonl
 ```
@@ -110,5 +123,6 @@ modules/visual_grounding/outputs/vrsbench_baseline/
 `grounding_head.pth` 是不含优化器状态的紧凑部署权重；
 `grounding_head_last.pth` 保留优化器、调度器和 AMP 状态，用于 `--resume`。
 
-报告指标为 `Acc@0.5`、`Acc@0.7`、`Mean IoU` 和唯一性判断准确率。当前阶段仅使用
-VRSBench 人工标注，不引入 GeoPix 伪标签。
+报告指标为 `Acc@0.5`、`Acc@0.7`、`Mean IoU`、唯一性准确率及目标大小、唯一性、
+空间关系和类别分层结果。当前阶段仅使用 VRSBench 人工标注；共享视觉特征升级与外部
+RSVG/GeoPix 数据路线已记录，但暂缓实施。

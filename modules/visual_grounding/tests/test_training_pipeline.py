@@ -9,20 +9,24 @@ from PIL import Image
 from torch.utils.data import DataLoader
 
 from modules.visual_grounding.src.data import (
+    build_text_vocabulary,
     GroundingFeatureDataset,
     cache_visual_features,
     convert_vrsbench_split,
     grounding_collate_fn,
     load_manifest,
+    split_records_by_image,
 )
 from modules.visual_grounding.src.metrics import (
     GroundingMetricAccumulator,
+    StratifiedGroundingMetricAccumulator,
     aligned_box_iou,
 )
 from modules.visual_grounding.src.model import (
     GroundingHead,
     bbox_from_raw,
     load_grounding_checkpoint,
+    encode_text_tokens,
 )
 from modules.visual_grounding.src.training import (
     GroundingLoss,
@@ -118,6 +122,50 @@ def test_conversion_cache_dataset_and_collate(tmp_path: Path) -> None:
     assert batch["visual_mask"].all()
     assert batch["grid_sizes"] == [(2, 2), (2, 2)]
     assert batch["bbox"].shape == (2, 4)
+    assert batch["metadata"][0]["object_class"] == "ship"
+    assert batch["metadata"][0]["referring_expression"] == "the object on the left"
+
+
+def test_train_dev_split_is_deterministic_and_image_disjoint() -> None:
+    records = [
+        {
+            "sample_id": f"sample-{image_index}-{reference_index}",
+            "image": f"Images_train/{image_index}.png",
+        }
+        for image_index in range(20)
+        for reference_index in range(2)
+    ]
+    train_a, dev_a = split_records_by_image(records, dev_ratio=0.2, seed=42)
+    train_b, dev_b = split_records_by_image(records, dev_ratio=0.2, seed=42)
+
+    assert [item["sample_id"] for item in train_a] == [
+        item["sample_id"] for item in train_b
+    ]
+    assert [item["sample_id"] for item in dev_a] == [
+        item["sample_id"] for item in dev_b
+    ]
+    assert {item["image"] for item in train_a}.isdisjoint(
+        {item["image"] for item in dev_a}
+    )
+    assert len(dev_a) == 8
+
+
+def test_training_vocabulary_is_stable_and_handles_unknown_tokens() -> None:
+    records = [
+        {"referring_expression": "vehicle on the left"},
+        {"referring_expression": "vehicle below the bridge"},
+    ]
+    vocabulary = build_text_vocabulary(records, max_size=16, min_frequency=1)
+    encoded = encode_text_tokens(
+        "vehicle beyond",
+        vocabulary_size=16,
+        max_tokens=4,
+        vocabulary=vocabulary,
+    )
+
+    assert vocabulary["<unk>"] == 1
+    assert 1 < vocabulary["vehicle"] < 16
+    assert encoded.tolist()[0][:2] == [vocabulary["vehicle"], 1]
 
 
 def test_spatial_head_loss_and_metrics_are_finite() -> None:
@@ -161,6 +209,141 @@ def test_spatial_head_loss_and_metrics_are_finite() -> None:
     assert metrics["mean_iou"] == pytest.approx(1.0)
 
 
+def test_v2_head_uses_context_and_exposes_spatial_predictions() -> None:
+    torch.manual_seed(7)
+    model = GroundingHead(
+        visual_feature_dim=8,
+        hidden_dim=32,
+        text_vocabulary_size=128,
+        max_text_tokens=8,
+        architecture_version="v2",
+        text_encoder_layers=2,
+        cross_attention_layers=2,
+        attention_heads=4,
+        refinement_stages=2,
+    ).eval()
+    features = torch.arange(64, dtype=torch.float32).reshape(2, 4, 8)
+    forward = torch.tensor([
+        [1, 2, 3, 0, 0, 0, 0, 0],
+        [1, 2, 3, 0, 0, 0, 0, 0],
+    ])
+    reversed_order = forward.flip(dims=[1])
+
+    first = model(
+        features,
+        forward,
+        visual_mask=torch.ones(2, 4, dtype=torch.bool),
+        grid_sizes=[(2, 2), (2, 2)],
+    )
+    second = model(
+        features,
+        reversed_order,
+        visual_mask=torch.ones(2, 4, dtype=torch.bool),
+        grid_sizes=[(2, 2), (2, 2)],
+    )
+
+    assert first["attention_logits"].shape == (2, 4)
+    assert first["bbox_stages_raw"].shape == (2, 2, 4)
+    assert not torch.allclose(first["bbox_raw"], second["bbox_raw"])
+    assert model.model_config["architecture_version"] == "v2"
+    assert sum(p.numel() for p in model.parameters()) < 20_000_000
+
+
+def test_round2_default_head_stays_within_weight_budget() -> None:
+    model = GroundingHead(
+        visual_feature_dim=1024,
+        hidden_dim=320,
+        text_vocabulary_size=4096,
+        max_text_tokens=32,
+        architecture_version="v2",
+        text_encoder_layers=2,
+        cross_attention_layers=2,
+        attention_heads=8,
+        refinement_stages=2,
+    )
+    parameter_count = sum(parameter.numel() for parameter in model.parameters())
+
+    assert parameter_count < 20_000_000
+    assert parameter_count * 4 <= 40 * 1024 * 1024
+
+
+def test_v2_loss_includes_small_object_and_region_supervision() -> None:
+    outputs = {
+        "bbox_raw": torch.zeros(2, 4, requires_grad=True),
+        "bbox_stages_raw": torch.zeros(2, 2, 4, requires_grad=True),
+        "iou_logit": torch.zeros(2, requires_grad=True),
+        "uniqueness_logit": torch.zeros(2, requires_grad=True),
+        "attention_logits": torch.tensor(
+            [[5.0, -5.0, -5.0, -5.0], [-5.0, -5.0, -5.0, 5.0]],
+            requires_grad=True,
+        ),
+    }
+    target_bbox = torch.tensor([
+        [0.0, 0.0, 0.1, 0.1],
+        [0.5, 0.5, 1.0, 1.0],
+    ])
+    criterion = GroundingLoss(
+        center_weight=1.0,
+        region_weight=1.0,
+        ranking_weight=1.0,
+        small_object_weight=2.0,
+        small_object_area_threshold=0.05,
+        auxiliary_bbox_weight=0.5,
+    )
+    losses = criterion(
+        outputs,
+        target_bbox,
+        torch.tensor([1.0, 0.0]),
+        visual_mask=torch.ones(2, 4, dtype=torch.bool),
+        grid_sizes=[(2, 2), (2, 2)],
+    )
+
+    assert {
+        "center_distance",
+        "region",
+        "hard_negative_ranking",
+        "auxiliary_bbox",
+    }.issubset(losses)
+    assert all(torch.isfinite(value) for value in losses.values())
+    losses["total"].backward()
+
+
+def test_stratified_metrics_and_failure_diagnostics() -> None:
+    metric = StratifiedGroundingMetricAccumulator(failure_limit=2)
+    predicted = torch.tensor([
+        [0.0, 0.0, 0.09, 0.09],
+        [0.0, 0.0, 0.2, 0.2],
+    ])
+    target = torch.tensor([
+        [0.0, 0.0, 0.09, 0.09],
+        [0.7, 0.7, 0.9, 0.9],
+    ])
+    metric.update(
+        predicted,
+        target,
+        torch.tensor([1.0, 0.0]),
+        torch.tensor([1.0, 0.0]),
+        metadata=[
+            {
+                "sample_id": "small-ok",
+                "object_class": "vehicle",
+                "referring_expression": "vehicle on the left",
+            },
+            {
+                "sample_id": "large-fail",
+                "object_class": "airport",
+                "referring_expression": "the unique airport",
+            },
+        ],
+    )
+    results = metric.compute()
+
+    assert results["stratified"]["target_size"]["tiny"]["samples"] == 1
+    assert results["stratified"]["uniqueness"]["non_unique"]["samples"] == 1
+    assert results["stratified"]["relation"]["absolute_spatial"]["samples"] == 1
+    assert results["failures"][0]["sample_id"] == "large-fail"
+
+
 def test_tiny_training_and_checkpoint_round_trip(tmp_path: Path) -> None:
     dataset_root = _build_tiny_vrsbench(tmp_path / "VRSBench")
     cache_dir = tmp_path / "cache"
@@ -197,6 +380,7 @@ def test_tiny_training_and_checkpoint_round_trip(tmp_path: Path) -> None:
         text_vocabulary_size=128,
         max_text_tokens=8,
     )
+    model.text_vocabulary = {"<unk>": 1, "the": 2, "object": 3}
     result = train_grounding_head(
         model,
         loaders["train"],
@@ -207,10 +391,24 @@ def test_tiny_training_and_checkpoint_round_trip(tmp_path: Path) -> None:
         learning_rate=1e-3,
         weight_decay=0.0,
         output_dir=tmp_path / "output",
+        warmup_ratio=0.1,
+        early_stopping_patience=2,
+        checkpoint_top_k=2,
     )
 
     assert Path(result["best_checkpoint"]).is_file()
     assert Path(result["last_checkpoint"]).is_file()
+    assert Path(result["best_checkpoints"]["composite"]).is_file()
+    assert Path(result["best_checkpoints"]["mean_iou"]).is_file()
+    assert Path(result["best_checkpoints"]["acc_at_0.5"]).is_file()
+    assert Path(result["best_checkpoints"]["acc_at_0.7"]).is_file()
+    assert result["selection_metric"] == "composite"
+    last_payload = torch.load(
+        result["last_checkpoint"],
+        map_location="cpu",
+        weights_only=True,
+    )
+    assert last_payload["best_scores"] == result["best_scores"]
     restored, metadata = load_grounding_checkpoint(
         result["best_checkpoint"],
         default_config={
@@ -222,11 +420,53 @@ def test_tiny_training_and_checkpoint_round_trip(tmp_path: Path) -> None:
     )
     assert isinstance(restored, GroundingHead)
     assert metadata["epoch"] == 0
+    assert metadata["text_vocabulary"] == model.text_vocabulary
     metrics = evaluate_grounding_head(
         model,
         loaders["val"],
         device="cpu",
         precision="fp32",
+        failure_limit=5,
     )
     assert metrics["samples"] == 1
     assert 0.0 <= metrics["mean_iou"] <= 1.0
+    assert "stratified" in metrics
+    assert "target_size" in metrics["stratified"]
+
+
+def test_early_stopping_stops_constant_training(tmp_path: Path) -> None:
+    sample = {
+        "sample_ids": ["constant"],
+        "visual_features": torch.ones(1, 4, 8),
+        "visual_mask": torch.ones(1, 4, dtype=torch.bool),
+        "grid_sizes": [(2, 2)],
+        "text_token_ids": torch.tensor([[1, 2, 0, 0]]),
+        "bbox": torch.tensor([[0.1, 0.1, 0.4, 0.4]]),
+        "is_unique_target": torch.tensor([1.0]),
+        "metadata": [{
+            "sample_id": "constant",
+            "object_class": "ship",
+            "referring_expression": "ship on the left",
+        }],
+    }
+    result = train_grounding_head(
+        GroundingHead(
+            visual_feature_dim=8,
+            hidden_dim=16,
+            text_vocabulary_size=32,
+            max_text_tokens=4,
+        ),
+        [sample],
+        [sample],
+        device="cpu",
+        precision="fp32",
+        epochs=5,
+        learning_rate=0.0,
+        weight_decay=0.0,
+        output_dir=tmp_path / "early-stop",
+        early_stopping_patience=1,
+        checkpoint_top_k=1,
+    )
+
+    assert result["stopped_early"] is True
+    assert result["epochs_completed"] == 2
