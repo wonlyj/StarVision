@@ -1,7 +1,7 @@
 # visual_grounding 第二轮改进策略报告
 
 > 日期：2026-07-11
-> 状态：前五项代码已实现并通过模块回归；真实第二轮训练因本机缺少完整 Qwen2-VL image processor 暂未启动
+> 状态：前五项代码已实现并通过模块回归；真实小样本训练已通过，完整第二轮参数筛选与正式评测待执行
 > 适用范围：`modules/visual_grounding/**`
 
 ## 1. 结论摘要
@@ -287,10 +287,11 @@ train 中 44.3% 目标面积小于整图 1%，63.2% 为非唯一目标。第一�
 - **共享视觉特征升级**：保留原始 1536 维视觉特征、可学习投影、视觉塔混合精度或遥感域 adapter。当前不实施，原因是会涉及 `shared/**` 或全局配置，超出队员 D 修改权限。
 - **外部数据/教师路线**：DIOR-RSVG、OPT-RSVG、RSVG-HR、GeoPix、RemoteCLIP/GeoRSCLIP。当前不实施；后续启用前必须完成许可证、内容哈希去重、VRSBench val 泄漏检查和教师人工质量验证。
 
-### 10.3 验证与当前阻塞
+### 10.3 验证与后续训练
 
 - 模块测试：29 passed；全量测试：209 passed / 2 skipped；全局契约子集：59 passed；`scripts/accept_module.py --module visual_grounding` 全部 PASS；`compileall` 与 train/evaluate dry-run 通过。当前环境未安装 `ruff`，因此没有把静态检查器写成已通过。
 - 第一轮默认真实 checkpoint 可由新加载器兼容读取：8,418,129 bytes、v1、2,102,791 参数、epoch 49；该项只证明权重格式兼容，不等同于真实端到端推理。
-- 真实准备已确认 VRSBench train 20,264 images / 36,297 samples，val 9,350 images / 16,152 samples；8 个 fit 小样本生成 8 个隔离增强样本，源数据未改写。
-- 在真实共享视觉特征提取阶段立即停止：本机 Hugging Face 缓存只有 `refs/main`，没有完整 Qwen2-VL blobs/snapshots，int4/int8/fp16 均无法加载 image processor。因此尚未产生可作为正式结果的第二轮 checkpoint 或指标。
-- 恢复训练条件：提供完整本地 `Qwen2-VL-2B-Instruct` 路径，或明确授权联网下载；不得用 mock smoke 代替真实训练与推理验收。
+- 真实准备确认 VRSBench train 20,264 images / 36,297 samples，val 9,350 images / 16,152 samples；8 个 fit 小样本生成 8 个隔离增强样本，源数据未改写。
+- 已使用本地完整 `models/Qwen2-VL-2B-Instruct` 真实加载 `Qwen2VLProcessor`，共享 MLLM 以 int4 在 CUDA 成功加载；缓存训练图像 9 张、dev 图像 3 张。
+- 真实 smoke：16 个训练样本、4 个 dev 样本、BF16、batch 2、1 epoch 完整通过；训练 loss=4.6765，dev Mean IoU=0.0742、Acc@0.5=0、Acc@0.7=0。该 4 样本 dev 指标仅证明链路，不用于模型选型或正式效果结论。
+- 已产生仅供 smoke 验证的四类 checkpoint；它们位于 Git 忽略 output_dir，不会提交。下一步是固定实验矩阵、3 seeds 训练和完整 VRSBench val 评测；不得用 mock smoke 替代真实验收。
