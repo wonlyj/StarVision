@@ -28,6 +28,8 @@ data:
   train_annotations: "Annotations_train"
   val_annotations: "Annotations_val"
   dev_ratio: 0.1
+  split_seed: 42
+  augmentation_seed: 42
 
 training:
   batch_size: 32

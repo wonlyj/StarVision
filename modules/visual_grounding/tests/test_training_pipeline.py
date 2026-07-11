@@ -33,6 +33,7 @@ from modules.visual_grounding.src.training import (
     evaluate_grounding_head,
     train_grounding_head,
 )
+from modules.visual_grounding.scripts.train import build_parser
 
 
 class FakeEncoder:
@@ -166,6 +167,18 @@ def test_training_vocabulary_is_stable_and_handles_unknown_tokens() -> None:
     assert vocabulary["<unk>"] == 1
     assert 1 < vocabulary["vehicle"] < 16
     assert encoded.tolist()[0][:2] == [vocabulary["vehicle"], 1]
+
+
+def test_training_parser_separates_model_and_data_seeds() -> None:
+    args = build_parser().parse_args([
+        "--seed", "3407",
+        "--split-seed", "42",
+        "--augmentation-seed", "42",
+    ])
+
+    assert args.seed == 3407
+    assert args.split_seed == 42
+    assert args.augmentation_seed == 42
 
 
 def test_spatial_head_loss_and_metrics_are_finite() -> None:

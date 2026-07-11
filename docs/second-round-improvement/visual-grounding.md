@@ -277,7 +277,7 @@ train 中 44.3% 目标面积小于整图 1%，63.2% 为非唯一目标。第一�
 1. **分层评测与失败诊断**：评测输出增加 tiny/small/medium/large、unique/non-unique、绝对空间/相对关系/属性描述和类别分层；可输出最低 IoU 失败样本。训练集按 image ID 固定拆分 fit/dev，同图多条指代不会跨集合，官方 val 不参与逐 epoch 调参。
 2. **VG-Head v2**：增加训练语料固定词表、文本位置编码、2 层 Transformer、2 层双向跨模态注意力、二维视觉位置编码、显式 token 热图和两阶段 bbox refinement。旧 v1 checkpoint 按 state-dict 结构自动识别并保持可加载。
 3. **小目标与硬负损失**：加入面积自适应样本权重、中心距离、token 区域监督、框外 hardest-negative ranking 和中间阶段 bbox 辅助损失；保留 bbox、GIoU、IoU confidence 与 uniqueness 损失。
-4. **系统化训练控制**：默认 100 epochs、batch 32、BF16、5% warmup、cosine decay、patience 15 early stopping、3 个 top-k；同时保存 composite、Mean IoU、Acc@0.5 和 Acc@0.7 最优 checkpoint。综合选模分数为 `0.40*MeanIoU + 0.35*Acc@0.5 + 0.25*Acc@0.7`。
+4. **系统化训练控制**：默认 100 epochs、batch 32、BF16、5% warmup、cosine decay、patience 15 early stopping、3 个 top-k；模型训练 `seed` 可变，但 `split_seed=42` 与 `augmentation_seed=42` 固定，确保 3-seed 使用相同 fit/dev 和增强样本；同时保存 composite、Mean IoU、Acc@0.5 和 Acc@0.7 最优 checkpoint。综合选模分数为 `0.40*MeanIoU + 0.35*Acc@0.5 + 0.25*Acc@0.7`。
 5. **原始数据只读增强**：默认对固定 50% fit 图像离线生成 photometric 与 1.25 倍多尺度视图，生成图片、manifest 和 feature cache 全部位于 Git 忽略的 output_dir。实现了 bbox/方向文本同步的水平、垂直和 180° 变换，但默认不开启；90°/270° 因方向语料尚未完成审计而明确拒绝。
 
 默认 v2 为 hidden 320、4,096 词表、10,387,852 参数，理论 FP32 参数大小约 39.63 MiB，满足单模块 ≤20M 参数和首选 ≤40 MiB 权重预算。hidden 384、8,192 词表方案约 61.5 MiB，仅保留为完整验证指标显著提升时的条件放宽候选。
@@ -289,9 +289,10 @@ train 中 44.3% 目标面积小于整图 1%，63.2% 为非唯一目标。第一�
 
 ### 10.3 验证与后续训练
 
-- 模块测试：29 passed；全量测试：209 passed / 2 skipped；全局契约子集：59 passed；`scripts/accept_module.py --module visual_grounding` 全部 PASS；`compileall` 与 train/evaluate dry-run 通过。当前环境未安装 `ruff`，因此没有把静态检查器写成已通过。
+- 模块测试：30 passed；全量测试：212 passed；`scripts/accept_module.py --module visual_grounding` 全部 PASS；`compileall` 与 train/evaluate dry-run 通过。当前环境未安装 `ruff`，因此没有把静态检查器写成已通过。
 - 第一轮默认真实 checkpoint 可由新加载器兼容读取：8,418,129 bytes、v1、2,102,791 参数、epoch 49；该项只证明权重格式兼容，不等同于真实端到端推理。
 - 真实准备确认 VRSBench train 20,264 images / 36,297 samples，val 9,350 images / 16,152 samples；8 个 fit 小样本生成 8 个隔离增强样本，源数据未改写。
 - 已使用本地完整 `models/Qwen2-VL-2B-Instruct` 真实加载 `Qwen2VLProcessor`，共享 MLLM 以 int4 在 CUDA 成功加载；缓存训练图像 9 张、dev 图像 3 张。
 - 真实 smoke：16 个训练样本、4 个 dev 样本、BF16、batch 2、1 epoch 完整通过；训练 loss=4.6765，dev Mean IoU=0.0742、Acc@0.5=0、Acc@0.7=0。该 4 样本 dev 指标仅证明链路，不用于模型选型或正式效果结论。
+- 可复现性补充：模型训练 `seed=3407`、固定 `split_seed=42` 与 `augmentation_seed=42` 的同规模真实 smoke 也已通过；训练 loss=4.6986，dev Mean IoU=0.0924、Acc@0.5=0、Acc@0.7=0。该结果同样仅验证链路。
 - 已产生仅供 smoke 验证的四类 checkpoint；它们位于 Git 忽略 output_dir，不会提交。下一步是固定实验矩阵、3 seeds 训练和完整 VRSBench val 评测；不得用 mock smoke 替代真实验收。

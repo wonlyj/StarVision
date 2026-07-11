@@ -65,6 +65,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-workers", type=int)
     parser.add_argument("--learning-rate", type=float)
     parser.add_argument("--seed", type=int)
+    parser.add_argument("--split-seed", type=int)
+    parser.add_argument("--augmentation-seed", type=int)
     parser.add_argument("--warmup-ratio", type=float)
     parser.add_argument("--early-stopping-patience", type=int)
     parser.add_argument("--checkpoint-top-k", type=int)
@@ -94,9 +96,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.config,
         )
         training = module_config.get("training", {})
+        data_config = module_config.get("data", {})
         data_root = _resolve_path(
             args.data_root
-            or module_config.get("data", {}).get(
+            or data_config.get(
                 "dataset_path",
                 global_config["datasets"]["vrsbench_path"],
             )
@@ -130,6 +133,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 args.seed if args.seed is not None
                 else training.get("seed", 42)
             ),
+            "split_seed": (
+                args.split_seed if args.split_seed is not None
+                else data_config.get("split_seed", 42)
+            ),
+            "augmentation_seed": (
+                args.augmentation_seed
+                if args.augmentation_seed is not None
+                else data_config.get("augmentation_seed", 42)
+            ),
             "warmup_ratio": (
                 args.warmup_ratio if args.warmup_ratio is not None
                 else training.get("warmup_ratio", 0.05)
@@ -152,7 +164,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ),
             "dev_ratio": (
                 args.dev_ratio if args.dev_ratio is not None
-                else module_config.get("data", {}).get("dev_ratio", 0.1)
+                else data_config.get("dev_ratio", 0.1)
             ),
             "prepare_only": args.prepare_only,
             "skip_cache_build": args.skip_cache_build,
@@ -196,7 +208,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         fit_records, dev_records = split_records_by_image(
             records["train"],
             dev_ratio=float(plan["dev_ratio"]),
-            seed=int(plan["seed"]),
+            seed=int(plan["split_seed"]),
         )
         if args.max_train_samples is not None:
             fit_records = fit_records[:args.max_train_samples]
@@ -230,7 +242,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 dataset_root=data_root,
                 output_root=output_dir / "augmented_images",
                 transforms=transforms,
-                seed=int(plan["seed"]),
+                seed=int(plan["augmentation_seed"]),
                 sample_ratio=float(augmentation.get("sample_ratio", 0.5)),
             )
             combined_records = [*fit_records, *augmented_records]

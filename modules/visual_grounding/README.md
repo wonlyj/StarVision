@@ -77,7 +77,8 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
 训练流程分为三层：
 
 1. 将 `Annotations_train/val` 转成每个指代目标一行的 JSONL manifest。
-2. 按 image ID 将官方 train 固定拆成 fit/dev，官方 val 不参与逐 epoch 调参。
+2. 按 image ID 将官方 train 固定拆成 fit/dev；`split_seed=42` 与
+   `augmentation_seed=42` 在所有 3-seed 复现实验中保持不变，官方 val 不参与逐 epoch 调参。
 3. 在隔离的 output_dir 生成只读离线增强视图；不修改原始图片或标注。
 4. 使用冻结的共享 Qwen2-VL 视觉编码器，为原图和增强图分别提取特征并缓存。
 5. 使用 warmup、cosine、早停和多指标 top-k checkpoint 训练 VG-Head v2。
