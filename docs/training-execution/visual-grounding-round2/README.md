@@ -52,7 +52,6 @@ export OUTPUT_ROOT=<STARVISION_ROOT>/modules/visual_grounding/outputs/vrsbench_r
 export HF_HUB_OFFLINE=1
 export PYTHONDONTWRITEBYTECODE=1
 
-chmod +x docs/training-execution/visual-grounding-round2/run_round2.sh
 docs/training-execution/visual-grounding-round2/run_round2.sh prepare
 docs/training-execution/visual-grounding-round2/run_round2.sh screen 5e-5
 docs/training-execution/visual-grounding-round2/run_round2.sh screen 1e-4
