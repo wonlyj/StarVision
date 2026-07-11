@@ -12,7 +12,7 @@ import logging
 import torch
 from torch.utils.data import Dataset
 
-from modules.visual_grounding.src.model import encode_text_tokens
+from modules.visual_grounding.src.model import encode_text_tokens, tokenize_text
 from modules.visual_grounding.src.utils import (
     normalize_bbox,
     oriented_corners_to_horizontal,
@@ -179,7 +179,11 @@ def cache_visual_features(
     root = Path(dataset_root).expanduser().resolve()
     cache = Path(cache_root).expanduser().resolve()
     cache.mkdir(parents=True, exist_ok=True)
-    images = list(dict.fromkeys(str(record["image"]) for record in records))
+    image_records = {
+        str(record["image"]): record
+        for record in records
+    }
+    images = list(image_records)
     stats = Counter(images=len(images), encoded=0, reused=0)
 
     for image_index, relative_image in enumerate(images, start=1):
@@ -187,7 +191,18 @@ def cache_visual_features(
         if target.is_file() and not overwrite:
             stats["reused"] += 1
             continue
-        encoded = encoder.encode(str(root / relative_image))
+        record = image_records[relative_image]
+        generated_path = record.get("generated_image_path")
+        image_path = (
+            Path(str(generated_path)).expanduser().resolve()
+            if generated_path
+            else (root / relative_image).resolve()
+        )
+        if not image_path.is_file():
+            raise FileNotFoundError(
+                f"Visual feature source image not found: {image_path}"
+            )
+        encoded = encoder.encode(str(image_path))
         features = encoded.get("features")
         grid_size = encoded.get("grid_size")
         if not isinstance(features, torch.Tensor) or features.ndim != 2:
@@ -240,6 +255,7 @@ class GroundingFeatureDataset(Dataset):
         text_vocabulary_size: int,
         max_text_tokens: int,
         max_samples: Optional[int] = None,
+        text_vocabulary: Optional[Mapping[str, int]] = None,
     ) -> None:
         self.records = load_manifest(
             manifest_path,
@@ -248,6 +264,9 @@ class GroundingFeatureDataset(Dataset):
         self.cache_root = Path(cache_root).expanduser().resolve()
         self.text_vocabulary_size = int(text_vocabulary_size)
         self.max_text_tokens = int(max_text_tokens)
+        self.text_vocabulary = (
+            dict(text_vocabulary) if text_vocabulary is not None else None
+        )
 
     def __len__(self) -> int:
         return len(self.records)
@@ -280,12 +299,25 @@ class GroundingFeatureDataset(Dataset):
                 record["referring_expression"],
                 vocabulary_size=self.text_vocabulary_size,
                 max_tokens=self.max_text_tokens,
+                vocabulary=self.text_vocabulary,
             ).squeeze(0),
             "bbox": torch.tensor(record["bbox"], dtype=torch.float32),
             "is_unique_target": torch.tensor(
                 float(record["is_unique_target"]),
                 dtype=torch.float32,
             ),
+            "metadata": {
+                "sample_id": str(record["sample_id"]),
+                "image": str(record["image"]),
+                "source_image": str(
+                    record.get("source_image", record["image"])
+                ),
+                "referring_expression": str(
+                    record["referring_expression"]
+                ),
+                "object_class": str(record.get("object_class", "")),
+                "augmentation": record.get("augmentation"),
+            },
         }
 
 
@@ -328,7 +360,83 @@ def grounding_collate_fn(
         "is_unique_target": torch.stack([
             sample["is_unique_target"] for sample in samples
         ]),
+        "metadata": [dict(sample["metadata"]) for sample in samples],
     }
+
+
+def write_manifest(
+    records: Sequence[Mapping[str, Any]],
+    output_path: str | Path,
+) -> None:
+    """Atomically write generated records outside the source dataset."""
+    output = Path(output_path).expanduser().resolve()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.with_suffix(output.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8", newline="\n") as handle:
+        for record in records:
+            handle.write(json.dumps(dict(record), ensure_ascii=False) + "\n")
+    temporary.replace(output)
+
+
+def split_records_by_image(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    dev_ratio: float,
+    seed: int,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Create a deterministic image-disjoint fit/dev split."""
+    if not 0.0 < dev_ratio < 1.0:
+        raise ValueError("dev_ratio must be in (0, 1)")
+    images = sorted({str(record["image"]) for record in records})
+    if len(images) < 2:
+        raise ValueError("At least two images are required for train/dev split")
+    ranked = sorted(
+        images,
+        key=lambda image: hashlib.sha256(
+            f"{seed}|{image}".encode("utf-8")
+        ).digest(),
+    )
+    dev_count = min(
+        len(images) - 1,
+        max(1, int(round(len(images) * dev_ratio))),
+    )
+    dev_images = set(ranked[:dev_count])
+    fit_records = [
+        dict(record) for record in records
+        if str(record["image"]) not in dev_images
+    ]
+    dev_records = [
+        dict(record) for record in records
+        if str(record["image"]) in dev_images
+    ]
+    return fit_records, dev_records
+
+
+def build_text_vocabulary(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    max_size: int,
+    min_frequency: int = 1,
+) -> dict[str, int]:
+    """Build a deterministic frequency-ranked vocabulary from fit only."""
+    if max_size < 2:
+        raise ValueError("max_size must be at least 2")
+    if min_frequency <= 0:
+        raise ValueError("min_frequency must be positive")
+    counts = Counter()
+    for record in records:
+        counts.update(tokenize_text(str(record["referring_expression"])))
+    ranked = sorted(
+        (
+            (token, count) for token, count in counts.items()
+            if count >= min_frequency
+        ),
+        key=lambda item: (-item[1], item[0]),
+    )
+    vocabulary = {"<unk>": 1}
+    for token, _ in ranked[:max_size - 2]:
+        vocabulary[token] = len(vocabulary) + 1
+    return vocabulary
 
 
 def _object_bbox(annotation: Mapping[str, Any]) -> list[float]:

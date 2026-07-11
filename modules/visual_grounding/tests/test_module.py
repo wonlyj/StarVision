@@ -30,7 +30,7 @@ def module() -> VisualGroundingModule:
 def test_module_contract(module: VisualGroundingModule) -> None:
     assert isinstance(module, BaseModule)
     assert module.module_name == "visual_grounding"
-    assert module.version == "0.1.0"
+    assert module.version == "0.2.0"
     assert "__call__" not in VisualGroundingModule.__dict__
 
 
