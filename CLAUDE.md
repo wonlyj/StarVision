@@ -3,7 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
-> **最后更新**：2026年7月9日
+> **最后更新**：2026年7月13日
 
 ---
 
@@ -41,6 +41,10 @@
 > “第一轮训练结束”标志。该结论只表示第一轮训练阶段闭环，不表示最终指标达标、默认生产路径
 > 全部落位或比赛提交可用。后续必须继续完成真实验收、默认路径对齐和第二轮质量改进。
 
+> **第二轮受控训练状态（2026-07-13）**：`visual_grounding` 的 VG-Head v2 与
+> `object_counting` 的多尺度学生工程和 4090 受控执行包均已合并。两模块尚未启动正式搜索、
+> 3-seed 复现、完整 val 或第二轮资源测量；不得将工程/smoke 结果写成第二轮正式指标或最终生产结论。
+
 > **设计理念**：先用目标值训练并评测，若精度不达预期，在不超过上限的前提下升级模型/增加参数。
 > 
 > **基础 MLLM 选型**：
@@ -71,6 +75,7 @@ StarVision/
 │   ├── coding-standards.md       # 编码规范 + Git 约定
 │   ├── compliance-checklist.md   # 提交前自检清单
 │   ├── training-guide.md         # 8-bit QLoRA 训练完整指南
+│   ├── training-execution/       # visual_grounding / object_counting 受控 4090 执行包
 │   ├── git-management.md         # Git 仓库管理约束（分支/提交/AI Agent 规则）
 │   ├── training-results/         # 训练结果、真实验收和未达标闭环记录
 │   ├── 基础MLLM选型与教师模型研究报告.html
@@ -368,9 +373,11 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 #           docs/modules/image-captioning.md, docs/modules/visual-qa.md
 #    队员D: docs/schemas/visual-grounding.md, docs/schemas/object-counting.md
 #           docs/modules/visual-grounding.md, docs/modules/object-counting.md
+#           第二轮正式训练还必须阅读 docs/training-execution/<module>-round2/README.md
 
 # 5. 阅读训练指南
-#    训练前必读: docs/training-guide.md（8-bit QLoRA 训练完整指南）
+#    MLLM/LoRA 训练前必读: docs/training-guide.md（8-bit QLoRA 训练完整指南）
+#    队员D 两模块正式训练: 对应 docs/training-execution/<module>-round2/README.md
 
 # 6. 运行测试
 python -m pytest orchestrator/tests tests -q --import-mode=importlib

@@ -5,7 +5,7 @@
 
 ---
 
-## 当前状态（2026-07-09）
+## 当前状态（2026-07-13）
 
 队长口径：当前 6 个任务模块均已回传第一轮训练结果产物，统一视为“第一轮训练结束”。这只是训练阶段闭环标志，不代表最终效果达标、默认生产路径已全部落位或比赛提交可用。后续工作进入真实验收、默认路径对齐和第二轮质量改进。
 
@@ -15,11 +15,16 @@
 | `change_captioning` | LoRA adapter 已放入默认本机路径。 | 补 `accept_module.py --real` 报告，并在第二轮确认描述质量与样例输出。 |
 | `image_captioning` | LoRA adapter 已放入默认路径并已有真实验收报告。 | 继续整理展示样例、复查指标口径并优化真实推理耗时。 |
 | `visual_qa` | LoRA adapter 已放入默认路径，已有交付包路径真实验收。 | 补默认路径复验，重点关注 direction/size/position/object_category 等弱项。 |
-| `visual_grounding` | `grounding_head.pth` 已放入默认路径，训练链路已跑通。 | 核心定位指标未达目标，必须进入第二轮改进；具体方向待定。 |
-| `object_counting` | 监督基线与 yolov8x-obb 蒸馏对比产物均已交付。 | 选择监督 best 复制/重命名为默认 checkpoint 后再真实验收；当前计数指标偏低，需第二轮改进。 |
+| `visual_grounding` | `grounding_head.pth` 已放入默认路径，训练链路已跑通。 | 第二轮 VG-Head v2 与受控 4090 执行包已合并；正式筛选、3-seed、完整 val 和最终权重尚未开始。 |
+| `object_counting` | 监督基线与 yolov8x-obb 蒸馏对比产物均已交付，监督候选已放入模块 `weights/`。 | 第二轮工程与受控 4090 执行包已合并；默认 `object_detector.pth` 尚未对齐，正式搜索、3-seed、完整 val 尚未开始。 |
 
 训练结果和真实验收记录见 `docs/training-results/`。资源口径见
 `系统资源估算与可行性分析.md`：当前本机训练产物不等同于最终 INT4 部署包，比赛报告前必须重新测量文件大小、真实推理耗时和峰值显存。
+
+`visual_grounding` 与 `object_counting` 的 4090 正式训练必须分别从
+`docs/training-execution/visual-grounding-round2/README.md` 和
+`docs/training-execution/object-counting-round2/README.md` 启动。两个执行包均要求先完成阶段 A
+筛选、回传证据并取得人工 `final_selection.json` 批准；不得把小样本 smoke 当作正式结果。
 
 ## 快速开始
 
@@ -72,6 +77,9 @@ python scripts/run.py \
 # 训练与评测分发
 python scripts/train_module.py --module change_detection --precision fp16
 python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
+
+# visual_grounding 与 object_counting 的正式 4090 训练不使用上述泛用分发命令；
+# 以 docs/training-execution/<module>-round2/README.md 的受控执行包为唯一入口。
 
 # 仅检查分发计划，不实际执行
 python scripts/train_module.py --module change_detection --dry-run
@@ -133,6 +141,7 @@ StarVision/
 │   ├── coding-standards.md    # 编码规范
 │   ├── compliance-checklist.md
 │   ├── training-guide.md      # 8-bit QLoRA 训练指南
+│   ├── training-execution/    # 受控 4090 训练执行包
 │   ├── git-management.md      # Git 仓库管理约束
 │   ├── training-results/      # 训练摘要、真实验收报告和未达标闭环
 │   ├── schemas/               # 模块 JSON Schema

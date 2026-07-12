@@ -7,7 +7,7 @@
 
 ## 队长口径
 
-当前交付 `grounding_head.pth` 视为 `visual_grounding` 第一轮训练结束标志。该结论只说明训练链路已跑通；Acc@0.5、Acc@0.7 和 Mean IoU 均未达训练方案目标，必须进入第二轮改进，具体方向由队长和模块负责人后续确定。
+当前交付 `grounding_head.pth` 视为 `visual_grounding` 第一轮训练结束标志。该结论只说明训练链路已跑通；Acc@0.5、Acc@0.7 和 Mean IoU 均未达训练方案目标，必须进入第二轮改进。
 
 ## 产物放置
 
@@ -37,7 +37,17 @@ modules/visual_grounding/weights/grounding_head.pth
 该文件只表示本机默认配置可读取第一轮训练权重，不表示普通 Git 已发布权重。`.pth`
 仍由 `.gitignore` 排除，最终是否进入 Git LFS、Release 附件或外部分发由队长统一决定。
 
-## 训练摘要
+## 第二轮前置状态（2026-07-13）
+
+第二轮 VG-Head v2 工程改进和受控 4090 执行包已合并到 `main`。执行包位于
+`docs/training-execution/visual-grounding-round2/`，固定 `split_seed=42` 和
+`augmentation_seed=42`，并在阶段 A 筛选与阶段 B 复现之间设置人工 `final_selection.json` 门禁。
+
+当前尚未启动 4090 正式筛选、3-seed 复现或完整 val；默认 `grounding_head.pth` 仍是第一轮
+可运行基线，不能代表第二轮结果。第二轮完成后在本文件追加每个 seed 的完整 val、分层指标、
+资源 CSV、checkpoint SHA256 和人工最终选型记录，不改写下方第一轮历史证据。
+
+## 第一轮训练摘要
 
 | 项目 | 内容 |
 | --- | --- |
@@ -79,11 +89,14 @@ python3 -u -m modules.visual_grounding.scripts.train \
 
 结论：第一轮训练可以证明链路可跑通，但三项核心定位指标均低于训练方案目标，不能作为最终效果结论。
 
-## 闭环要求
+## 第二轮闭环要求
 
-`visual_grounding` 必须进入“重训/调参/代码修复”闭环：
+第二轮工程已完成，训练阶段必须严格使用
+`docs/training-execution/visual-grounding-round2/README.md`：
 
-1. 队员D 先确认是否需要修改训练代码以支持 best checkpoint、数据增强或更完整的验证集监控。
-2. 第二轮优先尝试 100 epochs、batch size 16、fp32，并做 `learning_rate=5e-5` 与 `1e-4` 对照。
-3. 若第二轮仍未达标，再评估 GeoPix 等教师软标签方案；教师权重和软标签不进入普通 Git。
-4. 每轮训练都必须回传 `metrics.json`、`training_summary.json`、样例输出和训练命令。
+1. 先执行阶段 A 的固定筛选矩阵，不得以官方 val 选择学习率。
+2. 阶段 A 完成后停止，回传 Git revision、manifest SHA、训练历史、checkpoint SHA、固定 dev 指标和
+   GPU 资源样本；不得由训练机 agent 自行选型。
+3. 人工批准 `final_selection.json` 后，才可复现剩余两个 seed 并对三个 seed 执行完整 val。
+4. 若发生 shape、Schema、参数、缓存、数据、CUDA OOM、checkpoint 或评测异常，立即停止并回传
+   命令、traceback、Git 状态、`nvidia-smi` 和输出目录；不得在训练机修改代码或参数。

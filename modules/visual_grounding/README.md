@@ -46,7 +46,8 @@ modules/visual_grounding/weights/grounding_head.pth
 队长本机当前已经存在该默认权重文件。它来自第一轮 VRSBench Referring 训练，可用于默认
 路径验收；但该轮 Acc@0.5、Acc@0.7 和 Mean IoU 均未达到目标，因此只能作为可运行基线，
 不能作为最终效果结论。队长已将当前 `grounding_head.pth` 确认为本模块第一轮训练结束标志；
-第二轮代码已经实现，但默认路径在替换为验证集更优权重前仍保留第一轮生产基线。
+第二轮代码和 Linux RTX 4090 受控训练执行包已经合并，但正式筛选、3-seed 复现和完整 val
+尚未开始；默认路径在替换为验证集更优权重前仍保留第一轮生产基线。
 
 生产模式要求：
 
@@ -74,6 +75,11 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
 
 ## VRSBench 第二轮训练
 
+第二轮唯一正式训练入口是
+`docs/training-execution/visual-grounding-round2/README.md`。该执行包锁定源码身份、
+`split_seed=42`、`augmentation_seed=42`、输出目录和人工最终选型门禁。完成阶段 A 后必须先
+回传筛选证据；未提供人工批准的 `final_selection.json` 前，不得启动剩余 seed 或完整 val。
+
 训练流程分为三层：
 
 1. 将 `Annotations_train/val` 转成每个指代目标一行的 JSONL manifest。
@@ -88,7 +94,7 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
 & 'D:\anaconda3\envs\starvision\python.exe' -m `
   modules.visual_grounding.scripts.train --prepare-only
 
-# 正式训练
+# 开发期或小样本链路训练
 & 'D:\anaconda3\envs\starvision\python.exe' scripts/train_module.py `
   --module visual_grounding
 
@@ -97,7 +103,7 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
   modules.visual_grounding.scripts.train `
   --max-train-samples 32 --max-val-samples 16 --epochs 1
 
-# 评测训练产物
+# 开发期评测训练产物
 & 'D:\anaconda3\envs\starvision\python.exe' scripts/evaluate.py `
   --module visual_grounding `
   --dataset VRSBench `

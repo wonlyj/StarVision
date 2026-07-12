@@ -6,6 +6,19 @@
 
 ---
 
+## 受控训练入口
+
+本指南的 QLoRA 内容适用于 MLLM/LoRA 模块及开发期参考。`visual_grounding` 和
+`object_counting` 的第二轮正式 4090 训练不使用本文的泛化脚本或参数建议，必须分别执行：
+
+- `docs/training-execution/visual-grounding-round2/README.md`
+- `docs/training-execution/object-counting-round2/README.md`
+
+两个执行包固定数据划分、训练矩阵、只读源码/仅输出可写边界和人工最终选型门禁。小样本 smoke、
+开发期训练或本指南中的示例不能替代阶段 A 筛选、3-seed 复现或完整 val。
+
+---
+
 ## 目录
 
 1. [为什么需要量化训练](#1-为什么需要量化训练)

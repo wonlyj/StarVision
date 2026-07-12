@@ -1,7 +1,7 @@
 # object_counting
 
 > 负责人：队员D  
-> 版本：0.1.0  
+> 版本：0.2.0
 > 数据集：VRSBench、MME-RealWorld RS
 
 ## 功能
@@ -15,16 +15,21 @@
 输入和输出严格遵守 `docs/schemas/object-counting.md`。模块继承
 `BaseModule`，未覆写 `BaseModule.__call__`。
 
-## 当前训练方案
+## 第二轮训练状态
 
-模块采用轻量 YOLO-style 学生检测器 `TinyObjectDetector`，默认参数量低于
-5M。第一阶段训练闭环已经支持：
+第二轮工程改进和 Linux RTX 4090 受控训练执行包已经合并到 `main`，但正式搜索、3-seed
+复现、完整 val 与最终生产权重尚未开始或产生。本模块当前不能宣称第二轮指标达标。
 
-1. VRSBench 人工框监督训练。
-2. teacher pseudo manifest 蒸馏训练。
-3. count consistency loss，用于让学生模型在目标数量上贴近人工/教师计数。
-4. 训练后保存 `object_detector_best.pth` 与 `object_detector_last.pth`。
-5. VRSBench validation 上计算 Accuracy、MAE、RMSE、Precision、Recall。
+第二轮采用轻量多尺度学生检测器，并已实现：
+
+1. VRSBench 人工框监督与教师蒸馏的统一训练入口，以及严格教师审计门禁。
+2. 真实图像级计数损失、动态增强、类别均衡、固定 train/dev 划分和负查询。
+3. 分层指标、逐类置信度阈值校准，以及监督/蒸馏的同协议对照。
+4. 固定 `split_seed=42`、`augmentation_seed=42`；正式训练必须执行受控清单，而非自行扩展搜索空间。
+
+4090 正式训练的唯一入口是
+`docs/training-execution/object-counting-round2/README.md`。先完成阶段 A 的受控筛选，
+人工写入 `final_selection.json` 后才允许复现和完整 val。
 
 教师模型只在训练阶段使用。教师权重、伪标签、训练输出和最终 `.pth` 权重都不提交
 Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
@@ -47,11 +52,11 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 | MAE | 1.09 | 2.21 |
 | RMSE | 1.42 | 4.12 |
 
-因此近期集成展示应优先使用监督基线权重。当前项目内
-`modules/object_counting/weights/` 尚未放入生产权重，按默认配置运行生产模式会明确失败。
-若要启用默认生产路径，应由队长复制/重命名候选权重为
-`modules/object_counting/weights/object_detector.pth`。第一轮 Accuracy 偏低，后续必须进入第二轮
-改进，具体方向由队长和模块负责人后续确定。
+因此近期集成展示应优先使用监督基线权重。当前项目内已有第一轮监督候选
+`modules/object_counting/weights/object_detector_best.pth`，但默认配置仍解析
+`modules/object_counting/weights/object_detector.pth`。两者尚未对齐，因此默认生产路径仍未落位；
+直接按默认配置运行仍会明确失败。若要启用默认生产路径，应由队长完成候选权重的选择和复制/重命名。
+第一轮 Accuracy 偏低；第二轮策略已实现，正式训练结果待回填。
 
 ## 数据准备
 
@@ -79,7 +84,9 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.jsonl
 ```
 
-## 训练
+## 开发与 smoke 训练
+
+以下命令只用于本机开发、小样本链路验证或问题复现，不替代 4090 正式训练执行包。
 
 小样本 smoke 训练：
 

@@ -2,10 +2,22 @@
 
 ## 负责模块
 
-| 模块 | 类型 | 训练方式 | 预估时间 |
-|------|------|---------|---------|
-| visual_grounding | MLLM特征 + 独立头 | FP16 | ~6h GPU |
-| object_counting | 独立检测器 | FP16 + 蒸馏 | ~6h GPU |
+| 模块 | 类型 | 当前第二轮状态 |
+|------|------|---------|
+| visual_grounding | MLLM 特征 + VG-Head v2 | 工程和受控 4090 执行包已合并；正式筛选、3-seed、完整 val 未开始 |
+| object_counting | 多尺度独立检测器 | 工程和受控 4090 执行包已合并；默认生产路径、正式搜索、3-seed、完整 val 未完成 |
+
+## 当前阶段：受控第二轮训练
+
+本节优先于本文后续的通用开发/小样本命令。两个模块的第二轮工程已经完成，但没有正式指标或
+最终生产权重可报告。4090 训练机只能使用以下入口：
+
+- `docs/training-execution/visual-grounding-round2/README.md`
+- `docs/training-execution/object-counting-round2/README.md`
+
+执行包锁定源码身份、数据划分、训练矩阵和输出路径。必须先完成阶段 A 并回传证据；只有队长/人工
+写入批准的 `final_selection.json` 后，才允许执行剩余 seed、完整 val 与资源测量。训练机只写
+模块 `outputs/`，不得修改源码、配置、数据、模型或 Git 历史；遇到异常立即停止并回传完整证据。
 
 ## 开发前必读
 
@@ -15,8 +27,9 @@
 4. `configs/loader.py` — 配置合并和命令行覆盖规则
 5. `docs/interface-spec.md` — BaseModule 接口规范
 6. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
-7. `docs/training-guide.md` — 训练环境与统一入口
+7. `docs/training-guide.md` — 通用训练环境说明
 8. `docs/git-management.md` — 分支和 PR 规则
+9. 对应的 `docs/training-execution/<module>-round2/README.md` — 当前正式 4090 训练唯一入口
 
 开始开发前，在自己的功能分支执行：
 
@@ -25,7 +38,8 @@ git fetch origin
 git rebase origin/main
 ```
 
-> 注意：你的两个模块参数量小（5M/20M），**不需要量化训练**，直接 FP16 即可。
+> 注意：本文中的通用开发命令只用于代码维护与小样本验证。正式第二轮参数、精度和阶段门禁以两个
+> 受控执行包为准，不得自行变更。
 
 ## 模块文档
 
