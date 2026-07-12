@@ -5,10 +5,12 @@ device: "cuda:0"
 precision: "fp16"
 
 detector: "yolo_nano"
-checkpoint: "weights/object_detector_best.pth"
+model_architecture: "tiny_multiscale"
+checkpoint: "weights/object_detector.pth"
 input_size: [640, 640]
 model_width: 24
 min_confidence: 0.3
+class_confidence_thresholds: {}
 nms_iou_threshold: 0.5
 max_detections: 300
 
@@ -49,10 +51,23 @@ training:
   batch_size: 32
   learning_rate: 0.001
   weight_decay: 0.0001
-  epochs: 300
+  epochs: 120
   num_workers: 4
   seed: 42
+  split_seed: 42
+  augmentation_seed: 42
+  class_balanced_sampling: true
+  augmentation:
+    horizontal_flip_probability: 0.5
+    vertical_flip_probability: 0.5
+    rotate90_probability: 0.5
+    brightness: 0.1
+    contrast: 0.1
+  dev_fraction: 0.1
   gradient_clip_norm: 5.0
+  warmup_epochs: 5
+  min_epochs: 30
+  early_stopping_patience: 15
   amp_init_scale: 128.0
   output_dir: "modules/object_counting/outputs"
   loss:
@@ -70,3 +85,4 @@ teacher:
   checkpoint: null
   pseudo_manifest: null
   confidence_threshold: 0.25
+  min_match_iou: 0.3

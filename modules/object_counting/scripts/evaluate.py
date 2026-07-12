@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 import argparse
+import hashlib
 import json
 import logging
 import sys
@@ -17,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from modules.object_counting.src.data import load_manifest
+from modules.object_counting.src.metrics import calibrate_count_thresholds
 from modules.object_counting.src.training import (
     build_dataloader,
     ensure_vrsbench_manifests,
@@ -39,6 +41,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--dataset", default="VRSBench")
     parser.add_argument("--split", default="val")
+    parser.add_argument("--manifest")
     parser.add_argument("--checkpoint")
     parser.add_argument("--data-root")
     parser.add_argument("--output-dir")
@@ -46,8 +49,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-workers", type=int)
     parser.add_argument("--max-samples", type=int)
     parser.add_argument("--object-type")
+    parser.add_argument("--negative-classes-per-image", type=int, default=0)
     parser.add_argument("--rebuild-manifests", action="store_true")
     parser.add_argument("--output-json")
+    parser.add_argument("--calibrate-thresholds", action="store_true")
+    parser.add_argument(
+        "--threshold-candidates",
+        default="0.1,0.2,0.3,0.4,0.5,0.6,0.7",
+    )
+    parser.add_argument("--min-calibration-samples", type=int, default=20)
     parser.add_argument("--precision", choices=["fp32", "fp16", "bf16"])
     parser.add_argument("--device")
     parser.add_argument("--dry-run", action="store_true")
@@ -96,6 +106,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         eval_config = _load_yaml(args.config)
         config = _deep_update(base_config, eval_config)
 
+        if args.calibrate_thresholds and not args.manifest:
+            raise ValueError("--calibrate-thresholds requires a fixed --manifest")
+
         if args.dataset != "VRSBench":
             raise ValueError("object_counting evaluation currently supports VRSBench")
         if args.split not in {"train", "val"}:
@@ -121,6 +134,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "config": str(Path(args.config).resolve()),
             "dataset": args.dataset,
             "split": args.split,
+            "manifest": args.manifest,
             "checkpoint": checkpoint,
             "data_root": args.data_root
             or data_config.get("vrsbench_path", "datasets/VRSBench"),
@@ -133,6 +147,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ),
             "max_samples": args.max_samples,
             "object_type": args.object_type,
+            "negative_classes_per_image": args.negative_classes_per_image,
             "metrics": config.get("metrics", ["accuracy", "mae", "rmse"]),
             "dry_run": bool(args.dry_run),
         }
@@ -143,13 +158,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         class_names = tuple(config.get("class_names", []))
         if not class_names:
             raise ValueError("class_names must be configured for evaluation")
-        manifests = ensure_vrsbench_manifests(
-            dataset_root=plan["data_root"],
-            output_dir=plan["output_dir"],
-            class_names=class_names,
-            rebuild=bool(args.rebuild_manifests),
-        )
-        records = load_manifest(manifests[args.split])
+        if args.manifest:
+            records = load_manifest(args.manifest)
+            if args.calibrate_thresholds and any(
+                str(record.get("split", "")).lower() == "val" for record in records
+            ):
+                raise ValueError(
+                    "threshold calibration refuses manifests marked as official val"
+                )
+        else:
+            manifests = ensure_vrsbench_manifests(
+                dataset_root=plan["data_root"],
+                output_dir=plan["output_dir"],
+                class_names=class_names,
+                rebuild=bool(args.rebuild_manifests),
+            )
+            records = load_manifest(manifests[args.split])
         data_loader = build_dataloader(
             records,
             dataset_root=plan["data_root"],
@@ -173,6 +197,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             device=device,
             precision=precision,
         )
+        threshold_candidates = [
+            float(value.strip())
+            for value in args.threshold_candidates.split(",")
+            if value.strip()
+        ]
+        calibration_samples = [] if args.calibrate_thresholds else None
         metrics = evaluate_detector(
             model=model,
             data_loader=data_loader,
@@ -183,6 +213,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             device=next(model.parameters()).device,
             precision=precision,
             object_type=args.object_type,
+            calibration_samples=calibration_samples,
+            calibration_floor=(
+                min(threshold_candidates) if args.calibrate_thresholds else None
+            ),
+            negative_classes_per_image=args.negative_classes_per_image,
         )
         result = {
             "module": "object_counting",
@@ -190,7 +225,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "split": args.split,
             "checkpoint": str(resolved_checkpoint),
             "metrics": metrics,
+            "evaluation_manifest": str(Path(args.manifest).expanduser()) if args.manifest else None,
+            "manifest_sha256": _sha256(Path(args.manifest).expanduser()) if args.manifest else None,
         }
+        if calibration_samples is not None:
+            result["threshold_calibration"] = calibrate_count_thresholds(
+                calibration_samples,
+                candidates=threshold_candidates,
+                shared_threshold=float(config.get("min_confidence", 0.3)),
+                min_samples_per_class=args.min_calibration_samples,
+            )
         if args.output_json:
             output_json = resolve_path(args.output_json)
             output_json.parent.mkdir(parents=True, exist_ok=True)
@@ -208,7 +252,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ImportError,
     ) as error:
         print(f"[object_counting evaluate] {error}", file=sys.stderr)
-        return 2
+    return 2
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Dict, Iterable, Sequence
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 
@@ -106,6 +107,99 @@ class TinyObjectDetector(nn.Module):
         return self.prediction_head(self.backbone(images))
 
 
+class MultiScaleObjectDetector(nn.Module):
+    """Lightweight FPN detector with stride 8, 16, and 32 predictions."""
+
+    def __init__(
+        self,
+        class_names: Sequence[str] = DEFAULT_CLASS_NAMES,
+        *,
+        width: int = 24,
+    ) -> None:
+        super().__init__()
+        if not class_names:
+            raise ValueError("class_names must not be empty")
+        if width <= 0:
+            raise ValueError("width must be positive")
+
+        self.class_names = tuple(str(name) for name in class_names)
+        c1, c2, c3, c4, c5 = (
+            width,
+            width * 2,
+            width * 4,
+            width * 6,
+            width * 8,
+        )
+        neck_channels = width * 4
+        output_channels = 5 + len(self.class_names)
+        self.stem = ConvBlock(3, c1, stride=2)
+        self.stage2 = nn.Sequential(
+            ConvBlock(c1, c2, stride=2),
+            ConvBlock(c2, c2),
+        )
+        self.stage3 = nn.Sequential(
+            ConvBlock(c2, c3, stride=2),
+            ConvBlock(c3, c3),
+        )
+        self.stage4 = nn.Sequential(
+            ConvBlock(c3, c4, stride=2),
+            ConvBlock(c4, c4),
+        )
+        self.stage5 = nn.Sequential(
+            ConvBlock(c4, c5, stride=2),
+            ConvBlock(c5, c5),
+        )
+        self.lateral3 = nn.Conv2d(c3, neck_channels, kernel_size=1)
+        self.lateral4 = nn.Conv2d(c4, neck_channels, kernel_size=1)
+        self.lateral5 = nn.Conv2d(c5, neck_channels, kernel_size=1)
+        self.smooth3 = ConvBlock(neck_channels, neck_channels)
+        self.smooth4 = ConvBlock(neck_channels, neck_channels)
+        self.smooth5 = ConvBlock(neck_channels, neck_channels)
+        self.head3 = nn.Conv2d(neck_channels, output_channels, kernel_size=1)
+        self.head4 = nn.Conv2d(neck_channels, output_channels, kernel_size=1)
+        self.head5 = nn.Conv2d(neck_channels, output_channels, kernel_size=1)
+
+    def forward(self, images: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Return stride 8, 16, and 32 raw detector predictions."""
+        x1 = self.stem(images)
+        x2 = self.stage2(x1)
+        x3 = self.stage3(x2)
+        x4 = self.stage4(x3)
+        x5 = self.stage5(x4)
+
+        p5 = self.lateral5(x5)
+        p4 = self.lateral4(x4) + F.interpolate(
+            p5,
+            size=x4.shape[-2:],
+            mode="nearest",
+        )
+        p3 = self.lateral3(x3) + F.interpolate(
+            p4,
+            size=x3.shape[-2:],
+            mode="nearest",
+        )
+        return {
+            "p3": self.head3(self.smooth3(p3)),
+            "p4": self.head4(self.smooth4(p4)),
+            "p5": self.head5(self.smooth5(p5)),
+        }
+
+
+def build_detector(
+    *,
+    architecture: str,
+    class_names: Sequence[str] = DEFAULT_CLASS_NAMES,
+    width: int = 24,
+) -> nn.Module:
+    """Build one supported detector architecture."""
+    normalized = str(architecture).strip().lower()
+    if normalized in {"tiny_single_scale", "tiny_object_detector", "yolo_nano"}:
+        return TinyObjectDetector(class_names, width=width)
+    if normalized in {"tiny_multiscale", "multiscale"}:
+        return MultiScaleObjectDetector(class_names, width=width)
+    raise ValueError(f"Unsupported detector architecture '{architecture}'")
+
+
 class DeterministicMockDetector:
     """CPU-only deterministic detector used for interface smoke tests."""
 
@@ -134,7 +228,7 @@ def load_detector_checkpoint(
     *,
     class_names: Iterable[str] = DEFAULT_CLASS_NAMES,
     width: int = 24,
-) -> tuple[TinyObjectDetector, Dict[str, Any]]:
+) -> tuple[nn.Module, Dict[str, Any]]:
     """
     Load a safe state-dict checkpoint and construct its detector.
 
@@ -173,8 +267,16 @@ def load_detector_checkpoint(
     configured_names = metadata.get("class_names", tuple(class_names))
     model_config = metadata.get("model_config", {})
     configured_width = int(model_config.get("width", width))
-    model = TinyObjectDetector(
-        configured_names,
+    architecture = model_config.get("architecture")
+    if not architecture:
+        architecture = (
+            "tiny_multiscale"
+            if any(str(key).startswith("lateral") for key in state_dict)
+            else "tiny_single_scale"
+        )
+    model = build_detector(
+        architecture=str(architecture),
+        class_names=configured_names,
         width=configured_width,
     )
     normalized_state = {
