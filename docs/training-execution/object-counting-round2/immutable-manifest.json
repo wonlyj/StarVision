@@ -7,7 +7,7 @@
     "required_ancestor_commit": "474f2ada8d04436f91cee9522b73908e039f59e5",
     "required_clean_worktree": true,
     "locked_trees": {
-      "modules/object_counting": "2c516556490f003ac54ccb20f13b3a8d2182ab61"
+      "modules/object_counting": "86a980fde98e2ca6ab589bd659cefef94ab147eb"
     },
     "locked_blobs": {
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",

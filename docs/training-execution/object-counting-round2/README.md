@@ -4,7 +4,7 @@
 
 ## 合并前置条件
 
-本包锁定 object_counting 第二轮工程提交 `474f2ad`。训练机 wrapper 要求该提交是 `main` 的祖先，且 `modules/object_counting` 树和关键配置 blob 完全一致。本包合并后将替代旧的 `modules/object_counting/ROUND2_EXECUTION.md`；旧文件只会在本包进入 `main` 后从 object_counting 功能 PR 移除，避免出现两个可执行入口。
+本包要求 object_counting 第二轮工程提交 `474f2ad` 是 `main` 的祖先，并锁定删除旧入口后的 `d004a79` 中 `modules/object_counting` 树和关键配置 blob。训练机 wrapper 会同时检查这些身份。本包合并后将替代旧的 `modules/object_counting/ROUND2_EXECUTION.md`；旧文件只会在本包进入 `main` 后从 object_counting 功能 PR 移除，避免出现两个可执行入口。
 
 因此，在 PR #21 未合并到 main 前，preflight 必然失败，这是预期的安全门禁。PR 合并后如采用 squash 导致该提交不再是祖先，必须由队员 D 重新生成 manifest；训练 agent 不得自行删除或放宽该检查。
 
