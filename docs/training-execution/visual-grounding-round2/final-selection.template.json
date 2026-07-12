@@ -1,0 +1,13 @@
+{
+  "selected_learning_rate": "<one of: 5e-5, 1e-4, 2e-4>",
+  "selection_metric": "composite",
+  "screening_run_directories": [
+    "runs/screen/lr_5e-5/seed_42",
+    "runs/screen/lr_1e-4/seed_42",
+    "runs/screen/lr_2e-4/seed_42"
+  ],
+  "approved_by": "<human name>",
+  "approved_at_utc": "<YYYY-MM-DDTHH:MM:SSZ>",
+  "immutable_manifest_sha256": "<sha256sum immutable-manifest.json>",
+  "notes": "Human approval is required before replicate runs."
+}

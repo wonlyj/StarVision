@@ -133,3 +133,14 @@ def test_detector_stays_below_parameter_target() -> None:
         parameter.numel() for parameter in model.parameters()
     )
     assert parameter_count < 5_000_000
+
+
+def test_per_class_confidence_threshold_uses_normalized_alias() -> None:
+    module = ObjectCountingModule({
+        "mock_mode": True,
+        "min_confidence": 0.3,
+        "class_confidence_thresholds": {"airplane": 0.45},
+    })
+
+    assert module._confidence_threshold("aircraft") == 0.45
+    assert module._confidence_threshold("ship") == 0.3

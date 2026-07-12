@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Dict
+from collections import defaultdict
+from typing import Any, Dict, Mapping, Sequence
+import re
 
 import torch
 
@@ -31,6 +33,14 @@ def generalized_box_iou_loss(
     target: torch.Tensor,
 ) -> torch.Tensor:
     """Return mean aligned generalized-IoU loss."""
+    return (1.0 - aligned_generalized_box_iou(predicted, target)).mean()
+
+
+def aligned_generalized_box_iou(
+    predicted: torch.Tensor,
+    target: torch.Tensor,
+) -> torch.Tensor:
+    """Compute generalized IoU for aligned xyxy box pairs."""
     iou = aligned_box_iou(predicted, target)
     enclosing_top_left = torch.minimum(
         predicted[..., :2],
@@ -60,7 +70,7 @@ def generalized_box_iou_loss(
     giou = iou - (
         enclosing_area - union
     ) / enclosing_area.clamp_min(torch.finfo(predicted.dtype).eps)
-    return (1.0 - giou).mean()
+    return giou
 
 
 class GroundingMetricAccumulator:
@@ -102,3 +112,126 @@ class GroundingMetricAccumulator:
             "mean_iou": self.iou_sum / self.count,
             "uniqueness_accuracy": self.unique_correct / self.count,
         }
+
+
+class StratifiedGroundingMetricAccumulator(GroundingMetricAccumulator):
+    """Accumulate canonical metrics plus failure-oriented strata."""
+
+    def __init__(self, *, failure_limit: int = 0) -> None:
+        super().__init__()
+        self.failure_limit = max(0, int(failure_limit))
+        self._groups: dict[str, dict[str, GroundingMetricAccumulator]] = (
+            defaultdict(dict)
+        )
+        self._failures: list[dict[str, Any]] = []
+
+    def update(
+        self,
+        predicted_bbox: torch.Tensor,
+        target_bbox: torch.Tensor,
+        predicted_unique: torch.Tensor,
+        target_unique: torch.Tensor,
+        *,
+        metadata: Sequence[Mapping[str, Any]],
+    ) -> None:
+        if len(metadata) != int(predicted_bbox.shape[0]):
+            raise ValueError("metadata length must match batch size")
+        super().update(
+            predicted_bbox,
+            target_bbox,
+            predicted_unique,
+            target_unique,
+        )
+        predicted_cpu = predicted_bbox.detach().float().cpu()
+        target_cpu = target_bbox.detach().float().cpu()
+        predicted_unique_cpu = predicted_unique.detach().float().cpu()
+        target_unique_cpu = target_unique.detach().float().cpu()
+        ious = aligned_box_iou(predicted_cpu, target_cpu)
+
+        for index, values in enumerate(metadata):
+            target = target_cpu[index]
+            width, height = (target[2:] - target[:2]).clamp_min(0.0)
+            area = float((width * height).item())
+            expression = str(values.get("referring_expression", ""))
+            groups = {
+                "target_size": _target_size_bucket(area),
+                "uniqueness": (
+                    "unique"
+                    if bool(target_unique_cpu[index].item() >= 0.5)
+                    else "non_unique"
+                ),
+                "relation": _relation_bucket(expression),
+                "object_class": str(
+                    values.get("object_class") or "unknown"
+                ).strip().lower(),
+            }
+            for dimension, label in groups.items():
+                accumulator = self._groups[dimension].setdefault(
+                    label,
+                    GroundingMetricAccumulator(),
+                )
+                accumulator.update(
+                    predicted_cpu[index:index + 1],
+                    target_cpu[index:index + 1],
+                    predicted_unique_cpu[index:index + 1],
+                    target_unique_cpu[index:index + 1],
+                )
+
+            iou = float(ious[index].item())
+            if self.failure_limit and iou < 0.5:
+                self._failures.append({
+                    "sample_id": str(values.get("sample_id", "")),
+                    "object_class": groups["object_class"],
+                    "referring_expression": expression,
+                    "target_size": groups["target_size"],
+                    "relation": groups["relation"],
+                    "is_unique_target": groups["uniqueness"] == "unique",
+                    "iou": iou,
+                    "target_bbox": target.tolist(),
+                    "predicted_bbox": predicted_cpu[index].tolist(),
+                })
+
+    def compute(self) -> Dict[str, Any]:
+        results: Dict[str, Any] = dict(super().compute())
+        results["stratified"] = {
+            dimension: {
+                label: accumulator.compute()
+                for label, accumulator in sorted(groups.items())
+            }
+            for dimension, groups in sorted(self._groups.items())
+        }
+        if self.failure_limit:
+            results["failures"] = sorted(
+                self._failures,
+                key=lambda item: item["iou"],
+            )[:self.failure_limit]
+        return results
+
+
+def _target_size_bucket(area: float) -> str:
+    if area < 0.01:
+        return "tiny"
+    if area < 0.04:
+        return "small"
+    if area < 0.16:
+        return "medium"
+    return "large"
+
+
+def _relation_bucket(expression: str) -> str:
+    normalized = expression.lower()
+    relative_terms = (
+        " left of ", " right of ", " above ", " below ",
+        " near ", " next to ", " between ", " larger ", " smaller ",
+        "左边的", "右边的", "上方的", "下方的", "附近", "之间",
+    )
+    if any(term in f" {normalized} " for term in relative_terms):
+        return "relative_relation"
+    absolute_pattern = re.compile(
+        r"\b(left|right|upper|lower|top|bottom|center|middle|corner|edge|"
+        r"north|south|east|west)\b|左侧|右侧|上方|下方|中央|中心|角落|边缘",
+        flags=re.IGNORECASE,
+    )
+    if absolute_pattern.search(normalized):
+        return "absolute_spatial"
+    return "attribute_only"

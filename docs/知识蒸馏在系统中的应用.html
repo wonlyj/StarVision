@@ -235,17 +235,17 @@
  │                              │     │                          │
  │  <span class="p">YOLOv8-L (44M)</span> ──蒸馏──▶ <span class="g">YOLO-Nano (5M)</span>│────▶│  <span class="g">YOLO-Nano (5M, 10MB)</span> │ 目标计数
  │                              │     │                          │
- │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 变化描述
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (目标)</span>  │────▶│  <span class="c">LoRA adapter</span>         │ 变化描述
  │                              │     │                          │
- │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 图像描述
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (目标)</span>  │────▶│  <span class="c">LoRA adapter</span>         │ 图像描述
  │                              │     │                          │
- │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (20M)</span>   │────▶│  <span class="c">LoRA (20M, 40MB)</span>    │ 视觉问答
+ │       <span class="c">（无教师）</span>  ──微调──▶ <span class="c">LoRA (目标)</span>  │────▶│  <span class="c">LoRA adapter</span>         │ 视觉问答
  │                              │     │                          │
  │       <span class="c">（无教师）</span>  ──训练──▶ <span class="o">Grounding (20M)</span>│────▶│ <span class="o">Grounding (20M,40MB)</span> │ 视觉定位
  │                              │     │                          │
  └──────────────────────────────┘     └──────────────────────────┘
    <span class="r">❌ 教师模型全部删除</span>               <span class="g">✅ 仅学生权重 + LoRA 进入系统</span>
-                                       <span class="g">   总磁盘占用：~1.68 GB</span>
+                                       <span class="g">   早期目标估算；当前大小见资源估算文档</span>
 </div>
 
 <!-- ============================================================ -->
@@ -501,8 +501,8 @@
   </div>
   <div class="summary-card">
     <div class="label">系统总尺寸</div>
-    <div class="value">~1.68 GB</div>
-    <div class="label">含全部模块权重</div>
+    <div class="value">需复测</div>
+    <div class="label">以当前资源估算文档为准</div>
   </div>
   <div class="summary-card">
     <div class="label">对调度中心</div>

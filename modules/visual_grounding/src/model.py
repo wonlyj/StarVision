@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Dict, Mapping, Optional, Sequence
 import hashlib
 import math
 import re
@@ -16,21 +16,27 @@ def encode_text_tokens(
     *,
     vocabulary_size: int,
     max_tokens: int,
+    vocabulary: Optional[Dict[str, int]] = None,
 ) -> torch.Tensor:
-    """Encode text into stable hashed token IDs without external tokenizers."""
+    """Encode text with a saved vocabulary or the legacy stable hash."""
     if vocabulary_size < 2:
         raise ValueError("vocabulary_size must be at least 2")
     if max_tokens <= 0:
         raise ValueError("max_tokens must be positive")
 
-    words = re.findall(
-        r"[a-z0-9]+(?:-[a-z0-9]+)*|[\u4e00-\u9fff]",
-        text.strip().lower(),
-    )
+    words = tokenize_text(text)
     if not words:
         words = [text.strip().lower()]
     token_ids = []
     for word in words[:max_tokens]:
+        if vocabulary is not None:
+            token_id = int(vocabulary.get(word, vocabulary.get("<unk>", 1)))
+            if not 0 < token_id < vocabulary_size:
+                raise ValueError(
+                    f"Vocabulary ID for {word!r} is outside model range"
+                )
+            token_ids.append(token_id)
+            continue
         digest = hashlib.blake2b(
             word.encode("utf-8"),
             digest_size=8,
@@ -40,6 +46,104 @@ def encode_text_tokens(
         )
     token_ids.extend([0] * (max_tokens - len(token_ids)))
     return torch.tensor([token_ids], dtype=torch.long)
+
+
+def tokenize_text(text: str) -> list[str]:
+    """Tokenize VRSBench expressions without an external runtime dependency."""
+    return re.findall(
+        r"[a-z0-9]+(?:-[a-z0-9]+)*|[\u4e00-\u9fff]",
+        text.strip().lower(),
+    )
+
+
+def grounding_model_config(config: Mapping[str, Any]) -> Dict[str, Any]:
+    """Normalize all GroundingHead constructor fields from module config."""
+    return {
+        "visual_feature_dim": int(config.get("visual_feature_dim", 1024)),
+        "hidden_dim": int(config.get("hidden_dim", 256)),
+        "text_vocabulary_size": int(
+            config.get("text_vocabulary_size", 4096)
+        ),
+        "max_text_tokens": int(config.get("max_text_tokens", 32)),
+        "architecture_version": str(
+            config.get("architecture_version", "v1")
+        ),
+        "text_encoder_layers": int(config.get("text_encoder_layers", 2)),
+        "cross_attention_layers": int(
+            config.get("cross_attention_layers", 2)
+        ),
+        "attention_heads": int(config.get("attention_heads", 8)),
+        "refinement_stages": int(config.get("refinement_stages", 2)),
+        "dropout": float(config.get("dropout", 0.1)),
+    }
+
+
+class BidirectionalCrossAttentionBlock(nn.Module):
+    """Update text and visual tokens through symmetric cross attention."""
+
+    def __init__(
+        self,
+        hidden_dim: int,
+        attention_heads: int,
+        dropout: float,
+    ) -> None:
+        super().__init__()
+        self.text_to_visual = nn.MultiheadAttention(
+            hidden_dim,
+            attention_heads,
+            dropout=dropout,
+            batch_first=True,
+        )
+        self.visual_to_text = nn.MultiheadAttention(
+            hidden_dim,
+            attention_heads,
+            dropout=dropout,
+            batch_first=True,
+        )
+        self.text_attention_norm = nn.LayerNorm(hidden_dim)
+        self.visual_attention_norm = nn.LayerNorm(hidden_dim)
+        self.text_ffn = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim * 4),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim * 4, hidden_dim),
+        )
+        self.visual_ffn = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim * 4),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim * 4, hidden_dim),
+        )
+        self.text_ffn_norm = nn.LayerNorm(hidden_dim)
+        self.visual_ffn_norm = nn.LayerNorm(hidden_dim)
+
+    def forward(
+        self,
+        text: torch.Tensor,
+        visual: torch.Tensor,
+        *,
+        text_padding_mask: torch.Tensor,
+        visual_padding_mask: torch.Tensor,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        text_delta, _ = self.text_to_visual(
+            text,
+            visual,
+            visual,
+            key_padding_mask=visual_padding_mask,
+            need_weights=False,
+        )
+        visual_delta, _ = self.visual_to_text(
+            visual,
+            text,
+            text,
+            key_padding_mask=text_padding_mask,
+            need_weights=False,
+        )
+        text = self.text_attention_norm(text + text_delta)
+        visual = self.visual_attention_norm(visual + visual_delta)
+        text = self.text_ffn_norm(text + self.text_ffn(text))
+        visual = self.visual_ffn_norm(visual + self.visual_ffn(visual))
+        return text, visual
 
 
 class GroundingHead(nn.Module):
@@ -52,6 +156,12 @@ class GroundingHead(nn.Module):
         hidden_dim: int = 256,
         text_vocabulary_size: int = 4096,
         max_text_tokens: int = 32,
+        architecture_version: str = "v1",
+        text_encoder_layers: int = 2,
+        cross_attention_layers: int = 2,
+        attention_heads: int = 8,
+        refinement_stages: int = 2,
+        dropout: float = 0.1,
     ) -> None:
         super().__init__()
         for name, value in {
@@ -59,6 +169,10 @@ class GroundingHead(nn.Module):
             "hidden_dim": hidden_dim,
             "text_vocabulary_size": text_vocabulary_size,
             "max_text_tokens": max_text_tokens,
+            "text_encoder_layers": text_encoder_layers,
+            "cross_attention_layers": cross_attention_layers,
+            "attention_heads": attention_heads,
+            "refinement_stages": refinement_stages,
         }.items():
             if value <= 0:
                 raise ValueError(f"{name} must be positive")
@@ -67,6 +181,21 @@ class GroundingHead(nn.Module):
         self.hidden_dim = int(hidden_dim)
         self.text_vocabulary_size = int(text_vocabulary_size)
         self.max_text_tokens = int(max_text_tokens)
+        self.architecture_version = str(architecture_version).lower()
+        if self.architecture_version not in {"v1", "v2"}:
+            raise ValueError("architecture_version must be 'v1' or 'v2'")
+        self.text_encoder_layers = int(text_encoder_layers)
+        self.cross_attention_layers = int(cross_attention_layers)
+        self.attention_heads = int(attention_heads)
+        self.refinement_stages = int(refinement_stages)
+        self.dropout = float(dropout)
+        if not 0.0 <= self.dropout < 1.0:
+            raise ValueError("dropout must be in [0, 1)")
+        if (
+            self.architecture_version == "v2"
+            and self.hidden_dim % self.attention_heads != 0
+        ):
+            raise ValueError("hidden_dim must be divisible by attention_heads")
 
         self.visual_projection = nn.Sequential(
             nn.Linear(self.visual_feature_dim, self.hidden_dim),
@@ -83,18 +212,58 @@ class GroundingHead(nn.Module):
             self.hidden_dim,
             padding_idx=0,
         )
-        self.text_projection = nn.Sequential(
-            nn.LayerNorm(self.hidden_dim),
-            nn.GELU(),
-        )
+        if self.architecture_version == "v1":
+            self.text_projection = nn.Sequential(
+                nn.LayerNorm(self.hidden_dim),
+                nn.GELU(),
+            )
+        else:
+            self.text_position_embedding = nn.Embedding(
+                self.max_text_tokens,
+                self.hidden_dim,
+            )
+            encoder_layer = nn.TransformerEncoderLayer(
+                d_model=self.hidden_dim,
+                nhead=self.attention_heads,
+                dim_feedforward=self.hidden_dim * 4,
+                dropout=self.dropout,
+                activation="gelu",
+                batch_first=True,
+                norm_first=True,
+            )
+            self.text_encoder = nn.TransformerEncoder(
+                encoder_layer,
+                num_layers=self.text_encoder_layers,
+                norm=nn.LayerNorm(self.hidden_dim),
+                enable_nested_tensor=False,
+            )
+            self.cross_attention = nn.ModuleList([
+                BidirectionalCrossAttentionBlock(
+                    self.hidden_dim,
+                    self.attention_heads,
+                    self.dropout,
+                )
+                for _ in range(self.cross_attention_layers)
+            ])
+            self.text_pool_score = nn.Linear(self.hidden_dim, 1)
         self.fusion = nn.Sequential(
             nn.Linear(self.hidden_dim * 5, self.hidden_dim * 2),
             nn.GELU(),
-            nn.Dropout(0.1),
+            nn.Dropout(self.dropout),
             nn.Linear(self.hidden_dim * 2, self.hidden_dim),
             nn.GELU(),
         )
         self.bbox_head = nn.Linear(self.hidden_dim, 4)
+        if self.architecture_version == "v2":
+            self.bbox_refinement = nn.ModuleList([
+                nn.Sequential(
+                    nn.Linear(self.hidden_dim + 4, self.hidden_dim),
+                    nn.GELU(),
+                    nn.Dropout(self.dropout),
+                    nn.Linear(self.hidden_dim, 4),
+                )
+                for _ in range(self.refinement_stages - 1)
+            ])
         self.iou_head = nn.Linear(self.hidden_dim, 1)
         self.uniqueness_head = nn.Linear(self.hidden_dim, 1)
         self.angle_head = nn.Linear(self.hidden_dim, 1)
@@ -144,6 +313,24 @@ class GroundingHead(nn.Module):
             raise ValueError(
                 "text_token_ids batch size must match visual_features"
             )
+        if token_ids.shape[1] > self.max_text_tokens:
+            raise ValueError(
+                f"text_token_ids exceeds max_text_tokens={self.max_text_tokens}"
+            )
+        if self.architecture_version == "v2":
+            return self._forward_v2(
+                visual,
+                token_ids,
+                mask,
+            )
+        return self._forward_v1(visual, token_ids, mask)
+
+    def _forward_v1(
+        self,
+        visual: torch.Tensor,
+        token_ids: torch.Tensor,
+        mask: torch.Tensor,
+    ) -> Dict[str, torch.Tensor]:
         embedded = self.text_embedding(token_ids)
         valid = token_ids.ne(0).unsqueeze(-1)
         denominator = valid.sum(dim=1).clamp_min(1)
@@ -175,6 +362,91 @@ class GroundingHead(nn.Module):
             "iou_logit": self.iou_head(fused).squeeze(-1),
             "uniqueness_logit": self.uniqueness_head(fused).squeeze(-1),
             "angle_logit": self.angle_head(fused).squeeze(-1),
+        }
+
+    def _forward_v2(
+        self,
+        visual: torch.Tensor,
+        token_ids: torch.Tensor,
+        visual_mask: torch.Tensor,
+    ) -> Dict[str, torch.Tensor]:
+        text_mask = token_ids.ne(0)
+        if not text_mask.any(dim=1).all():
+            raise ValueError("Every sample must contain at least one text token")
+        positions = torch.arange(
+            token_ids.shape[1],
+            device=token_ids.device,
+        ).unsqueeze(0)
+        text_tokens = (
+            self.text_embedding(token_ids)
+            + self.text_position_embedding(positions)
+        )
+        text_tokens = self.text_encoder(
+            text_tokens,
+            src_key_padding_mask=~text_mask,
+        )
+        for block in self.cross_attention:
+            text_tokens, visual = block(
+                text_tokens,
+                visual,
+                text_padding_mask=~text_mask,
+                visual_padding_mask=~visual_mask,
+            )
+
+        text_pool_logits = self.text_pool_score(text_tokens).squeeze(-1)
+        text_pool_logits = text_pool_logits.masked_fill(~text_mask, -1e4)
+        text_weights = text_pool_logits.softmax(dim=1)
+        text = (text_tokens * text_weights.unsqueeze(-1)).sum(dim=1)
+
+        attention_logits = (
+            visual * text.unsqueeze(1)
+        ).sum(dim=-1) / math.sqrt(self.hidden_dim)
+        attention_logits = attention_logits.masked_fill(~visual_mask, -1e4)
+        attention = attention_logits.softmax(dim=1)
+        attended_visual = (
+            visual * attention.unsqueeze(-1)
+        ).sum(dim=1)
+        mask_values = visual_mask.unsqueeze(-1).to(visual.dtype)
+        global_visual = (
+            visual * mask_values
+        ).sum(dim=1) / mask_values.sum(dim=1).clamp_min(1.0)
+        fused = self.fusion(torch.cat([
+            attended_visual,
+            global_visual,
+            text,
+            attended_visual * text,
+            torch.abs(attended_visual - text),
+        ], dim=-1))
+
+        stages = [self.bbox_head(fused)]
+        for refinement in self.bbox_refinement:
+            previous_box = bbox_from_raw(stages[-1])
+            delta = refinement(torch.cat([fused, previous_box], dim=-1))
+            stages.append(stages[-1] + delta)
+        bbox_stages = torch.stack(stages, dim=1)
+        return {
+            "bbox_raw": bbox_stages[:, -1],
+            "bbox_stages_raw": bbox_stages,
+            "attention_logits": attention_logits,
+            "iou_logit": self.iou_head(fused).squeeze(-1),
+            "uniqueness_logit": self.uniqueness_head(fused).squeeze(-1),
+            "angle_logit": self.angle_head(fused).squeeze(-1),
+        }
+
+    @property
+    def model_config(self) -> Dict[str, Any]:
+        """Return the complete architecture config stored in checkpoints."""
+        return {
+            "visual_feature_dim": self.visual_feature_dim,
+            "hidden_dim": self.hidden_dim,
+            "text_vocabulary_size": self.text_vocabulary_size,
+            "max_text_tokens": self.max_text_tokens,
+            "architecture_version": self.architecture_version,
+            "text_encoder_layers": self.text_encoder_layers,
+            "cross_attention_layers": self.cross_attention_layers,
+            "attention_heads": self.attention_heads,
+            "refinement_stages": self.refinement_stages,
+            "dropout": self.dropout,
         }
 
     @staticmethod
@@ -327,7 +599,7 @@ def decode_grounding_output(
 
 def bbox_from_raw(raw_bbox: torch.Tensor) -> torch.Tensor:
     """Differentiably convert raw ``cx, cy, w, h`` logits to clipped xyxy."""
-    values = raw_bbox.sigmoid()
+    values = bbox_cxcywh_from_raw(raw_bbox)
     center_x, center_y, width, height = values.unbind(dim=-1)
     x1 = (center_x - width / 2.0).clamp(0.0, 1.0)
     y1 = (center_y - height / 2.0).clamp(0.0, 1.0)
@@ -337,6 +609,11 @@ def bbox_from_raw(raw_bbox: torch.Tensor) -> torch.Tensor:
     x2 = torch.maximum(x2, (x1 + epsilon).clamp(max=1.0))
     y2 = torch.maximum(y2, (y1 + epsilon).clamp(max=1.0))
     return torch.stack([x1, y1, x2, y2], dim=-1)
+
+
+def bbox_cxcywh_from_raw(raw_bbox: torch.Tensor) -> torch.Tensor:
+    """Convert raw logits to normalized cxcywh without boundary clipping."""
+    return raw_bbox.sigmoid()
 
 
 def load_grounding_checkpoint(
@@ -379,10 +656,15 @@ def load_grounding_checkpoint(
         if not isinstance(saved_config, dict):
             raise ValueError("checkpoint model_config must be an object")
         model_config.update(saved_config)
-    model = GroundingHead(**model_config)
     normalized_state = {
         key.removeprefix("module."): value
         for key, value in state_dict.items()
     }
+    is_v2 = any(
+        key.startswith("text_encoder.") or key.startswith("cross_attention.")
+        for key in normalized_state
+    )
+    model_config["architecture_version"] = "v2" if is_v2 else "v1"
+    model = GroundingHead(**model_config)
     model.load_state_dict(normalized_state, strict=True)
     return model, metadata

@@ -153,6 +153,53 @@ def test_empty_mllm_plan_falls_back_to_rules(monkeypatch):
     assert intent["tasks"][0]["tool"] == "object_counting"
 
 
+def test_empty_mllm_chat_plan_for_visual_query_falls_back_to_rules(monkeypatch):
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    monkeypatch.setattr(
+        agent,
+        "_mllm_parse_intent",
+        lambda query: {
+            "tasks": [],
+            "query_type": "chat",
+            "original_language": "en",
+        },
+    )
+
+    intent = agent._parse_intent("Does the image contain any other objects?")
+
+    assert intent["tasks"][0]["tool"] == "visual_qa"
+
+
+def test_invalid_mllm_plan_falls_back_to_a_valid_rule_plan(monkeypatch):
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    monkeypatch.setattr(
+        agent,
+        "_mllm_parse_intent",
+        lambda query: {
+            "tasks": [{
+                "task_id": "detect_changes",
+                "tool": "change_detection",
+                "inputs": {
+                    "image_t1": "<from_user>",
+                    "image_t2": "<from_user>",
+                },
+                "depends_on": ["detect_changes"],
+            }],
+            "query_type": "simple",
+            "original_language": "en",
+        },
+    )
+
+    result = agent.process_detailed(
+        "Does the image contain any other visible objects?",
+        {"image": "scene.png"},
+    )
+
+    assert [plan.tool_name for plan in result.plan] == ["visual_qa"]
+
+
 def test_capability_chat_does_not_call_modules_even_when_mllm_available(monkeypatch):
     agent, tools = build_agent()
     agent._mllm_available = True

@@ -44,6 +44,21 @@ Output schema:
 - Missing production weights fail clearly. Use `mock_mode: true` only for smoke
   tests and center-dispatch integration.
 
+Current local delivery status on the team lead machine:
+
+- Recommended distilled checkpoint:
+  `modules/change_detection/weights/change_detector_ca_best_distill.pth`
+- Supervised baseline checkpoint:
+  `modules/change_detection/weights/change_detector_best.pth`
+
+The team lead treats these first-round supervised/distilled artifacts as the
+end marker for first-round training. This does not mean the module has reached
+the final MIoU target; second-round quality improvement remains open.
+
+The code-level default remains `change_detector.pth`. For production checks,
+either copy/rename the recommended distilled checkpoint to that default name or
+set `modules.change_detection.checkpoint` explicitly.
+
 ## Data Preparation
 
 Expected annotation shape:

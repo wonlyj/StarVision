@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "module": "visual_grounding",
+  "purpose": "second-round controlled training on Linux RTX 4090",
+  "source": {
+    "required_branch": "main",
+    "required_ancestor_commit": "d9c3a1e668c22fd6157db42332046e8525ed20a2",
+    "required_clean_worktree": true,
+    "locked_trees": {
+      "modules/visual_grounding": "db8995378b7b27d3cce13495e029fa15c796c928"
+    },
+    "locked_blobs": {
+      "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
+      "shared/vision_encoder.py": "61feb904fe0cbd4345b11473f49d83489225879b",
+      "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f"
+    },
+    "forbidden_git_commands": ["commit", "push", "merge", "rebase", "reset", "checkout", "switch"]
+  },
+  "write_policy": {
+    "allowed_output_root": "modules/visual_grounding/outputs/vrsbench_round2",
+    "forbidden_paths": ["modules/visual_grounding", "configs", "shared", "scripts", "orchestrator", "datasets", "models"],
+    "allowed_generated_artifacts": ["feature_cache", "augmented_images", "manifests", "checkpoints", "logs", "metrics", "resource samples"]
+  },
+  "fixed_data_protocol": {
+    "dataset": "VRSBench",
+    "split_seed": 42,
+    "augmentation_seed": 42,
+    "dev_ratio": 0.1,
+    "augmentation_mode": "offline",
+    "augmentation_transforms": ["photometric", "scale_125"],
+    "official_val_policy": "final evaluation only; never select hyperparameters with official val"
+  },
+  "fixed_training_protocol": {
+    "precision": "bf16",
+    "batch_size": 32,
+    "num_workers": 8,
+    "epochs": 100,
+    "weight_decay": 0.05,
+    "warmup_ratio": 0.05,
+    "early_stopping_patience": 15,
+    "checkpoint_top_k": 3,
+    "model_seeds": [42, 3407, 20260710]
+  },
+  "screening_matrix": {
+    "model_seed": 42,
+    "learning_rates": ["5e-5", "1e-4", "2e-4"],
+    "selection_metric": "0.40*mean_iou + 0.35*acc_at_0.5 + 0.25*acc_at_0.7",
+    "selection_authority": "human only"
+  },
+  "replication_protocol": {
+    "requires_final_selection_json": true,
+    "remaining_model_seeds": [3407, 20260710],
+    "reuse_seed_42_if_identical": true,
+    "full_val_per_seed": true,
+    "resource_measurement_per_seed": true
+  },
+  "failure_policy": "stop immediately; do not edit code; preserve command, traceback, git state, and resource log"
+}

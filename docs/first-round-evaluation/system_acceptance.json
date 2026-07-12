@@ -1,0 +1,345 @@
+{
+  "status": "pass",
+  "environment": {
+    "python": "3.11.15",
+    "executable": "D:\\anaconda3\\envs\\starvision\\python.exe",
+    "platform": "Windows-10-10.0.22631-SP0",
+    "torch": "2.11.0+cu128",
+    "transformers": "5.12.1",
+    "cuda": "12.8",
+    "cuda_available": true,
+    "gpu": "NVIDIA GeForce RTX 5060",
+    "gpu_memory_bytes": 8546353152
+  },
+  "mllm_available": true,
+  "registered_tools": [
+    "change_captioning",
+    "change_detection",
+    "image_captioning",
+    "object_counting",
+    "visual_grounding",
+    "visual_qa"
+  ],
+  "cases": [
+    {
+      "name": "change_detection",
+      "query": "请检测这两期图像中的变化区域。",
+      "images": {
+        "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000476.png",
+        "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000476.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "detect_changes",
+            "tool": "change_detection",
+            "inputs": {
+              "image_t1": "<from_user>",
+              "image_t2": "<from_user>"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "检测变化区域"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "change_detection"
+      ],
+      "actual_tools": [
+        "change_detection"
+      ],
+      "steps": [
+        {
+          "task_id": "detect_changes",
+          "tool": "change_detection",
+          "status": "success",
+          "duration_ms": 106.14,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 12.658
+    },
+    {
+      "name": "change_captioning",
+      "query": "请描述这两期图像发生的变化。",
+      "images": {
+        "image_t1": "datasets/Levir-CC-dataset/images/test/A/test_000441.png",
+        "image_t2": "datasets/Levir-CC-dataset/images/test/B/test_000441.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "describe_changes",
+            "tool": "change_captioning",
+            "inputs": {
+              "image_t1": "<from_user>",
+              "image_t2": "<from_user>",
+              "language": "zh"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "描述变化内容"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "change_captioning"
+      ],
+      "actual_tools": [
+        "change_captioning"
+      ],
+      "steps": [
+        {
+          "task_id": "describe_changes",
+          "tool": "change_captioning",
+          "status": "success",
+          "duration_ms": 2371.82,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 11.59
+    },
+    {
+      "name": "image_captioning",
+      "query": "请详细描述这张遥感图像。",
+      "images": {
+        "image": "datasets/VRSBench/Images_val/10808_0000.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "describe_image",
+            "tool": "image_captioning",
+            "inputs": {
+              "image": "<from_user>",
+              "style": "detailed",
+              "language": "zh"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "生成图像描述"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "image_captioning"
+      ],
+      "actual_tools": [
+        "image_captioning"
+      ],
+      "steps": [
+        {
+          "task_id": "describe_image",
+          "tool": "image_captioning",
+          "status": "success",
+          "duration_ms": 7400.2,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 18.078
+    },
+    {
+      "name": "visual_qa",
+      "query": "Does the image contain any other visible objects besides the ship?",
+      "images": {
+        "image": "datasets/VRSBench/Images_val/07052_0000.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "tool": "visual_qa",
+            "inputs": {
+              "image": "<from_user>",
+              "language": "en",
+              "question": "Does the image contain any other visible objects besides the ship?"
+            },
+            "depends_on": [],
+            "label": "visual_qa"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "en"
+      },
+      "expected_tools": [
+        "visual_qa"
+      ],
+      "actual_tools": [
+        "visual_qa"
+      ],
+      "steps": [
+        {
+          "task_id": "visual_qa_1",
+          "tool": "visual_qa",
+          "status": "success",
+          "duration_ms": 1244.74,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 26.39
+    },
+    {
+      "name": "visual_grounding",
+      "query": "请定位：The uppermost tennis court is positioned in the top-middle region of the image.",
+      "images": {
+        "image": "datasets/VRSBench/Images_val/10712_0000.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "locate_tennis_court",
+            "tool": "visual_grounding",
+            "inputs": {
+              "image": "<from_user>",
+              "referring_expression": "The uppermost tennis court is positioned in the top-middle region of the image"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "定位网球场地"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "visual_grounding"
+      ],
+      "actual_tools": [
+        "visual_grounding"
+      ],
+      "steps": [
+        {
+          "task_id": "locate_tennis_court",
+          "tool": "visual_grounding",
+          "status": "success",
+          "duration_ms": 168.33,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 34.588
+    },
+    {
+      "name": "object_counting",
+      "query": "请统计图中车辆的数量。",
+      "images": {
+        "image": "datasets/VRSBench/Images_val/05865_0000.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "count_vehicles",
+            "tool": "object_counting",
+            "inputs": {
+              "image": "<from_user>",
+              "object_type": "vehicle",
+              "counting_mode": "overall"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "统计车辆数量"
+          }
+        ],
+        "query_type": "simple",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "object_counting"
+      ],
+      "actual_tools": [
+        "object_counting"
+      ],
+      "steps": [
+        {
+          "task_id": "count_vehicles",
+          "tool": "object_counting",
+          "status": "success",
+          "duration_ms": 57.09,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 9.517
+    },
+    {
+      "name": "change_composite",
+      "query": "请检测这两期图像的变化并描述变化内容。",
+      "images": {
+        "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000476.png",
+        "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000476.png"
+      },
+      "mllm_available": true,
+      "intent": {
+        "tasks": [
+          {
+            "task_id": "detect_changes",
+            "tool": "change_detection",
+            "inputs": {
+              "image_t1": "<from_user>",
+              "image_t2": "<from_user>"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "检测变化区域"
+          },
+          {
+            "task_id": "describe_changes",
+            "tool": "change_captioning",
+            "inputs": {
+              "image_t1": "<from_user>",
+              "image_t2": "<from_user>"
+            },
+            "depends_on": [],
+            "input_bindings": {},
+            "label": "描述变化内容"
+          }
+        ],
+        "query_type": "composite",
+        "original_language": "zh"
+      },
+      "expected_tools": [
+        "change_detection",
+        "change_captioning"
+      ],
+      "actual_tools": [
+        "change_detection",
+        "change_captioning"
+      ],
+      "steps": [
+        {
+          "task_id": "detect_changes",
+          "tool": "change_detection",
+          "status": "success",
+          "duration_ms": 21.95,
+          "error": null
+        },
+        {
+          "task_id": "describe_changes",
+          "tool": "change_captioning",
+          "status": "success",
+          "duration_ms": 1715.47,
+          "error": null
+        }
+      ],
+      "passed": true,
+      "wall_time_s": 24.536
+    }
+  ],
+  "wall_time_s": 151.731
+}

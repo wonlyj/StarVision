@@ -1,6 +1,6 @@
 # 合规检查清单 — 模块提交前自检
 
-> **版本**: v2.0
+> **版本**: v2.1
 > **适用范围**: 所有队员提交 PR 前必须逐项确认
 
 ---
@@ -42,6 +42,9 @@
 □ 30. MLLM-LoRA 模块已覆盖真实推理路径 fake-real 测试：generate() 不接收 prompt 等辅助字段，processor 输出 tensor 会搬到模型设备
 □ 31. MLLM-LoRA 模块训练完成前，不以 --smoke --mock 作为真实模型推理路径的唯一验收依据
 □ 32. 训练产物交付后，队长使用 accept_module.py --module <module> --real --input-file <sample.json> 执行真实权重/adapter 验收并保存报告
+□ 33. 蒸馏模块必须交付 teacher 使用记录：teacher checkpoint 来源、导出命令、teacher logits/soft masks/pseudo labels 清单、蒸馏训练命令和 baseline 对比指标
+□ 34. teacher 权重、teacher logits、soft masks、pseudo labels、训练输出和中间 checkpoint 未提交普通 Git
+□ 35. 第一轮训练未达标模块已进入“重训/调参/代码修复”闭环，并在训练结果文档中记录下一步动作
 ```
 
 ---
@@ -61,6 +64,9 @@
 - 向输入注入 Schema 外依赖结果
 - 绕过统一配置或训练/评测入口
 - 修改了其他队员负责的目录
+- 训练产物交付后拒绝或遗漏真实权重/adapter `--real` 验收
+- 蒸馏模块只提交监督 baseline，却没有 teacher 使用记录和蒸馏对比
+- 第一轮训练指标未达标但未给出重训、调参或代码修复闭环计划
 
 ### 编码规范违规（等级2）
 

@@ -14,6 +14,7 @@ from modules.visual_grounding.src.model import (
     GroundingHead,
     decode_grounding_output,
     encode_text_tokens,
+    grounding_model_config,
     load_grounding_checkpoint,
 )
 from modules.visual_grounding.src.utils import (
@@ -33,7 +34,7 @@ class VisualGroundingModule(BaseModule):
 
     module_name = "visual_grounding"
     description = "根据自然语言指代描述，在遥感图像中定位目标并返回归一化边界框"
-    version = "0.1.0"
+    version = "0.2.0"
 
     input_schema = {
         "type": "object",
@@ -116,6 +117,10 @@ class VisualGroundingModule(BaseModule):
             default_config=self._model_config(),
         )
         self.checkpoint_metadata = metadata
+        vocabulary = metadata.get("text_vocabulary")
+        self.text_vocabulary = (
+            dict(vocabulary) if isinstance(vocabulary, dict) else None
+        )
         self._move_model_to_runtime(model)
         model.eval()
 
@@ -141,6 +146,7 @@ class VisualGroundingModule(BaseModule):
             expression,
             vocabulary_size=model_config["text_vocabulary_size"],
             max_tokens=model_config["max_text_tokens"],
+            vocabulary=getattr(self, "text_vocabulary", None),
         )
         return {
             "image_path": image_path,
@@ -231,19 +237,8 @@ class VisualGroundingModule(BaseModule):
             return (PROJECT_ROOT / path).resolve()
         return (MODULE_ROOT / path).resolve()
 
-    def _model_config(self) -> Dict[str, int]:
-        return {
-            "visual_feature_dim": int(
-                self.config.get("visual_feature_dim", 1024)
-            ),
-            "hidden_dim": int(self.config.get("hidden_dim", 256)),
-            "text_vocabulary_size": int(
-                self.config.get("text_vocabulary_size", 4096)
-            ),
-            "max_text_tokens": int(
-                self.config.get("max_text_tokens", 32)
-            ),
-        }
+    def _model_config(self) -> Dict[str, Any]:
+        return grounding_model_config(self.config)
 
     def _active_model_config(self) -> Dict[str, int]:
         if isinstance(self.model, GroundingHead):

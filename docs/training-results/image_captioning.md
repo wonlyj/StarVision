@@ -1,8 +1,12 @@
 # image_captioning 训练结果记录
 
-> 记录日期: 2026-07-02
+> 记录日期: 2026-07-04
 > 模块负责人: 队员C
 > 训练产物来源: `C:\Users\Administrator\Desktop\模块训练结果\image_captioning_delivery`
+
+## 队长口径
+
+当前交付 LoRA adapter 和真实验收报告视为 `image_captioning` 第一轮训练结束标志。该结论不等于最终效果达标；后续仍需复查 BLEU/CIDEr/CHAIR 等指标口径、整理展示样例，并优化真实推理耗时。
 
 ## 产物放置
 
@@ -95,8 +99,32 @@ docs/training-results/image_captioning_real_acceptance.json
 
 本次验收使用 `accept_module.py --module image_captioning --real` 加载本地 Qwen2-VL-2B-Instruct 与 `modules/image_captioning/weights/lora_adapter/`，确认真实 `module.__call__` 输出符合 Schema。
 
+队长侧 2026-07-04 复验命令:
+
+```powershell
+& 'D:\anaconda3\envs\starvision\python.exe' scripts\accept_module.py `
+  --module image_captioning `
+  --real `
+  --input-file modules\image_captioning\tests\fixtures\smoke_input.json `
+  --set orchestrator.mllm_model=models/Qwen2-VL-2B-Instruct `
+  --set orchestrator.mllm_local_files_only=true `
+  --json `
+  --output docs\training-results\image_captioning_real_acceptance.json
+```
+
+复验结果:
+
+| 项目 | 结果 |
+| --- | --- |
+| 验收状态 | PASS |
+| 真实调用耗时 | 20,224.61 ms |
+| CUDA peak allocated | 2,023.13 MiB |
+| 输出 Schema | PASS |
+| 产物是否进入普通 Git | 否 |
+
 ## 后续动作
 
 1. 在本地保留 `modules/image_captioning/weights/lora_adapter/` 用于真实推理和评测。
 2. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
-3. 所有模块训练产物收齐后，统一决定 Git LFS、Release 附件或外部分发策略。
+3. 当前第一轮训练已结束，但第二轮仍需围绕指标口径、样例质量和真实推理耗时继续改进。
+4. 所有模块训练产物收齐后，统一决定 Git LFS、Release 附件或外部分发策略。

@@ -19,13 +19,22 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from configs.loader import load_config, load_module_config
 from modules.visual_grounding.src.data import (
+    build_text_vocabulary,
     GroundingFeatureDataset,
     cache_visual_features,
     convert_vrsbench_split,
     grounding_collate_fn,
     load_manifest,
+    split_records_by_image,
+    write_manifest,
 )
-from modules.visual_grounding.src.model import GroundingHead
+from modules.visual_grounding.src.augmentation import (
+    create_offline_augmentations,
+)
+from modules.visual_grounding.src.model import (
+    GroundingHead,
+    grounding_model_config,
+)
 from modules.visual_grounding.src.training import train_grounding_head
 from shared.mllm_runtime import clear_shared_mllm_runtimes
 from shared.vision_encoder import SharedVisionEncoder
@@ -55,6 +64,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--num-workers", type=int)
     parser.add_argument("--learning-rate", type=float)
+    parser.add_argument("--seed", type=int)
+    parser.add_argument("--split-seed", type=int)
+    parser.add_argument("--augmentation-seed", type=int)
+    parser.add_argument("--warmup-ratio", type=float)
+    parser.add_argument("--early-stopping-patience", type=int)
+    parser.add_argument("--checkpoint-top-k", type=int)
+    parser.add_argument("--dev-ratio", type=float)
+    parser.add_argument(
+        "--augmentation-mode",
+        choices=["none", "offline"],
+    )
     parser.add_argument("--resume")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--rebuild-manifests", action="store_true")
@@ -76,9 +96,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             args.config,
         )
         training = module_config.get("training", {})
+        data_config = module_config.get("data", {})
         data_root = _resolve_path(
             args.data_root
-            or module_config.get("data", {}).get(
+            or data_config.get(
                 "dataset_path",
                 global_config["datasets"]["vrsbench_path"],
             )
@@ -108,6 +129,43 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ),
             "learning_rate": args.learning_rate
             or training.get("learning_rate", 1e-4),
+            "seed": (
+                args.seed if args.seed is not None
+                else training.get("seed", 42)
+            ),
+            "split_seed": (
+                args.split_seed if args.split_seed is not None
+                else data_config.get("split_seed", 42)
+            ),
+            "augmentation_seed": (
+                args.augmentation_seed
+                if args.augmentation_seed is not None
+                else data_config.get("augmentation_seed", 42)
+            ),
+            "warmup_ratio": (
+                args.warmup_ratio if args.warmup_ratio is not None
+                else training.get("warmup_ratio", 0.05)
+            ),
+            "early_stopping_patience": (
+                args.early_stopping_patience
+                if args.early_stopping_patience is not None
+                else training.get("early_stopping_patience", 15)
+            ),
+            "checkpoint_top_k": (
+                args.checkpoint_top_k
+                if args.checkpoint_top_k is not None
+                else training.get("checkpoint_top_k", 3)
+            ),
+            "augmentation_mode": (
+                args.augmentation_mode
+                or module_config.get("augmentation", {}).get(
+                    "mode", "none"
+                )
+            ),
+            "dev_ratio": (
+                args.dev_ratio if args.dev_ratio is not None
+                else data_config.get("dev_ratio", 0.1)
+            ),
             "prepare_only": args.prepare_only,
             "skip_cache_build": args.skip_cache_build,
             "max_train_samples": args.max_train_samples,
@@ -140,20 +198,74 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         records = {
             "train": load_manifest(
                 manifests["train"],
-                max_samples=args.max_train_samples,
+                max_samples=None,
             ),
             "val": load_manifest(
                 manifests["val"],
                 max_samples=args.max_val_samples,
             ),
         }
+        fit_records, dev_records = split_records_by_image(
+            records["train"],
+            dev_ratio=float(plan["dev_ratio"]),
+            seed=int(plan["split_seed"]),
+        )
+        if args.max_train_samples is not None:
+            fit_records = fit_records[:args.max_train_samples]
+        if args.max_val_samples is not None:
+            dev_records = dev_records[:args.max_val_samples]
+        fit_manifest = manifest_dir / "train_fit.jsonl"
+        dev_manifest = manifest_dir / "dev.jsonl"
+        write_manifest(fit_records, fit_manifest)
+        write_manifest(dev_records, dev_manifest)
+        records["train"] = fit_records
+        text_vocabulary = build_text_vocabulary(
+            fit_records,
+            max_size=int(module_config.get("text_vocabulary_size", 4096)),
+            min_frequency=int(
+                module_config.get("text_vocabulary_min_frequency", 1)
+            ),
+        )
+        (output_dir / "text_vocabulary.json").write_text(
+            json.dumps(text_vocabulary, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        train_manifest = fit_manifest
+        augmentation = module_config.get("augmentation", {})
+        if plan["augmentation_mode"] == "offline":
+            transforms = augmentation.get(
+                "transforms",
+                ["photometric", "scale_125"],
+            )
+            augmented_records = create_offline_augmentations(
+                fit_records,
+                dataset_root=data_root,
+                output_root=output_dir / "augmented_images",
+                transforms=transforms,
+                seed=int(plan["augmentation_seed"]),
+                sample_ratio=float(augmentation.get("sample_ratio", 0.5)),
+            )
+            combined_records = [*fit_records, *augmented_records]
+            train_manifest = manifest_dir / "train_augmented.jsonl"
+            write_manifest(combined_records, train_manifest)
+            records["train"] = combined_records
+            logging.info(
+                "Prepared offline augmentation: base=%d augmented=%d total=%d",
+                len(fit_records),
+                len(augmented_records),
+                len(combined_records),
+            )
         if not args.skip_cache_build:
             encoder = SharedVisionEncoder(
                 module_config["vision_encoder"]
             )
-            for split in ("train", "val"):
+            cache_records = {
+                "train": records["train"],
+                "dev": dev_records,
+            }
+            for split, split_records in cache_records.items():
                 stats = cache_visual_features(
-                    records[split],
+                    split_records,
                     dataset_root=data_root,
                     cache_root=cache_dir,
                     encoder=encoder,
@@ -166,25 +278,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(json.dumps({
                 **plan,
                 "train_samples": len(records["train"]),
-                "val_samples": len(records["val"]),
+                "dev_samples": len(dev_records),
+                "official_val_samples": len(records["val"]),
                 "cache_dir": str(cache_dir),
             }, ensure_ascii=False, indent=2))
             return 0
 
         model_config = _model_config(module_config)
         train_dataset = GroundingFeatureDataset(
-            manifests["train"],
+            train_manifest,
             cache_root=cache_dir,
             text_vocabulary_size=model_config["text_vocabulary_size"],
             max_text_tokens=model_config["max_text_tokens"],
-            max_samples=args.max_train_samples,
+            max_samples=None,
+            text_vocabulary=text_vocabulary,
         )
         val_dataset = GroundingFeatureDataset(
-            manifests["val"],
+            dev_manifest,
             cache_root=cache_dir,
             text_vocabulary_size=model_config["text_vocabulary_size"],
             max_text_tokens=model_config["max_text_tokens"],
-            max_samples=args.max_val_samples,
+            max_samples=None,
+            text_vocabulary=text_vocabulary,
         )
         loader_kwargs = {
             "batch_size": int(plan["batch_size"]),
@@ -206,8 +321,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             drop_last=False,
             **loader_kwargs,
         )
+        model = GroundingHead(**model_config)
+        model.text_vocabulary = text_vocabulary
         result = train_grounding_head(
-            GroundingHead(**model_config),
+            model,
             train_loader,
             val_loader,
             device=str(module_config.get("device", "cuda:0")),
@@ -218,16 +335,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             output_dir=output_dir,
             loss_config=training.get("loss", {}),
             resume_path=args.resume,
-            seed=int(training.get("seed", 42)),
+            seed=int(plan["seed"]),
             gradient_clip_norm=float(
                 training.get("gradient_clip_norm", 1.0)
             ),
+            warmup_ratio=float(plan["warmup_ratio"]),
+            early_stopping_patience=int(
+                plan["early_stopping_patience"]
+            ),
+            checkpoint_top_k=int(plan["checkpoint_top_k"]),
         )
         print(json.dumps({
             **plan,
             **result,
             "train_samples": len(train_dataset),
-            "val_samples": len(val_dataset),
+            "dev_samples": len(val_dataset),
+            "official_val_samples": len(records["val"]),
         }, ensure_ascii=False, indent=2))
         return 0
     except Exception as error:
@@ -241,14 +364,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
 
 def _model_config(config: dict) -> dict:
-    return {
-        "visual_feature_dim": int(config.get("visual_feature_dim", 1024)),
-        "hidden_dim": int(config.get("hidden_dim", 256)),
-        "text_vocabulary_size": int(
-            config.get("text_vocabulary_size", 4096)
-        ),
-        "max_text_tokens": int(config.get("max_text_tokens", 32)),
-    }
+    return grounding_model_config(config)
 
 
 def _resolve_path(value: str | Path) -> Path:

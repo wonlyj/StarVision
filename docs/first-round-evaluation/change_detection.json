@@ -1,0 +1,304 @@
+{
+  "module": "change_detection",
+  "status": "pass",
+  "dataset": "LEVIR-MCI",
+  "split": "val",
+  "data": {
+    "evaluated_samples": 200,
+    "requested_samples": 200,
+    "failed_samples": 0
+  },
+  "weights": {
+    "configured_path": "modules/change_detection/weights/change_detector_ca_best_distill.pth",
+    "files": [
+      {
+        "path": "modules/change_detection/weights/change_detector_ca_best_distill.pth",
+        "bytes": 61440,
+        "sha256": "2200aacec45b7c1c34fb5fcff666b9d37bde5c3c6a0d3d61ecafa1443afcd5a9"
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.11.15",
+    "torch": "2.11.0+cu128",
+    "cuda": "12.8",
+    "gpu": "NVIDIA GeForce RTX 5060"
+  },
+  "metrics": {
+    "iou_background": 0.93261,
+    "iou_road": 0.0,
+    "iou_building": 0.0,
+    "miou": 0.31087,
+    "precision_change": 0.600838,
+    "recall_change": 0.41375,
+    "f1_change": 0.490045
+  },
+  "performance": {
+    "samples": 200,
+    "total_inference_s": 4.734,
+    "mean_inference_ms": 23.67,
+    "median_inference_ms": 20.175,
+    "p95_inference_ms": 38.248,
+    "throughput_samples_per_s": 42.246723
+  },
+  "resources": {
+    "cuda_peak_allocated_mib": 49.593,
+    "cuda_peak_reserved_mib": 80.0,
+    "nvidia_smi_samples": 10,
+    "nvidia_smi_max_utilization_percent": 6.0,
+    "nvidia_smi_max_memory_used_mib": 1061.0,
+    "nvidia_smi_max_power_draw_w": 28.79
+  },
+  "failures": [],
+  "sample_pairs": [
+    {
+      "id": "val_000002",
+      "inference_time_ms": 220.398,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000002.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000002.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000002.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 64345
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 1191
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000032",
+      "inference_time_ms": 23.02,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000032.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000032.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000032.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 63216
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 2320
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000035",
+      "inference_time_ms": 21.023,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000035.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000035.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000035.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 62788
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 2748
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000042",
+      "inference_time_ms": 24.367,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000042.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000042.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000042.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 60121
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 5415
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000048",
+      "inference_time_ms": 17.965,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000048.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000048.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000048.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 65296
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 240
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000050",
+      "inference_time_ms": 20.227,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000050.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000050.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000050.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 64701
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 835
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000056",
+      "inference_time_ms": 21.971,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000056.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000056.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000056.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 62105
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 3431
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    },
+    {
+      "id": "val_000061",
+      "inference_time_ms": 19.301,
+      "image_t1": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/A/val_000061.png",
+      "image_t2": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/B/val_000061.png",
+      "ground_truth_mask": "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val/label/val_000061.png",
+      "prediction": {
+        "mask_array_shape": [
+          256,
+          256
+        ],
+        "classes": [
+          {
+            "id": 0,
+            "name": "background",
+            "pixel_count": 65532
+          },
+          {
+            "id": 1,
+            "name": "road",
+            "pixel_count": 0
+          },
+          {
+            "id": 2,
+            "name": "building",
+            "pixel_count": 4
+          }
+        ]
+      },
+      "prediction_mask_available": true
+    }
+  ],
+  "wall_time_s": 9.665
+}

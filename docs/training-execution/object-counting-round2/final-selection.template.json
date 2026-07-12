@@ -1,0 +1,13 @@
+{
+  "selection_type": "supervised_lr",
+  "selected": {
+    "learning_rate": 0.001
+  },
+  "approved_by": "<human name>",
+  "approved_at_utc": "<YYYY-MM-DDTHH:MM:SSZ>",
+  "immutable_manifest_sha256": "<sha256sum immutable-manifest.json>",
+  "evidence_paths": [
+    "<screening run directories or audit JSON paths>"
+  ],
+  "notes": "Copy this template to the selection file required by the next stage. Only a human may approve it."
+}
