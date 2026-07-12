@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import json
 
+import pytest
 from PIL import Image
 
 from modules.object_counting.src.data import (
@@ -13,6 +14,10 @@ from modules.object_counting.src.data import (
     detection_collate_fn,
     load_manifest,
     merge_manifests,
+    build_class_balanced_sample_weights,
+    attach_teacher_targets,
+    split_records_by_image,
+    validate_teacher_provenance,
 )
 
 
@@ -166,3 +171,113 @@ def test_merge_teacher_manifest_marks_soft_labels(tmp_path: Path) -> None:
     assert len(merged) == 2
     assert merged[0]["is_soft"] is False
     assert merged[1]["is_soft"] is True
+
+
+def test_split_records_by_image_is_deterministic_and_grouped() -> None:
+    records = [
+        {"image": f"Images_train/{index}.png", "is_soft": False}
+        for index in range(10)
+    ]
+    records.extend([
+        {"image": "Images_train/2.png", "is_soft": True},
+        {"image": "Images_train/7.png", "is_soft": True},
+    ])
+
+    first_train, first_dev = split_records_by_image(
+        records,
+        dev_fraction=0.2,
+        seed=42,
+    )
+    second_train, second_dev = split_records_by_image(
+        list(reversed(records)),
+        dev_fraction=0.2,
+        seed=42,
+    )
+
+    first_train_images = {record["image"] for record in first_train}
+    first_dev_images = {record["image"] for record in first_dev}
+    assert first_train_images.isdisjoint(first_dev_images)
+    assert first_dev_images == {record["image"] for record in second_dev}
+    assert first_train_images == {record["image"] for record in second_train}
+    assert len(first_dev_images) == 2
+
+
+def test_dynamic_horizontal_flip_keeps_boxes_aligned(tmp_path: Path) -> None:
+    image_path = tmp_path / "image.png"
+    Image.new("RGB", (32, 32), color=(20, 80, 120)).save(image_path)
+    records = [{
+        "image": str(image_path),
+        "boxes": [[0.1, 0.2, 0.3, 0.4]],
+        "labels": [0],
+        "scores": [1.0],
+    }]
+    dataset = DetectionManifestDataset(
+        records,
+        dataset_root=tmp_path,
+        input_size=[32, 32],
+        class_names=["vehicle"],
+        augmentation={"horizontal_flip_probability": 1.0},
+        augmentation_seed=42,
+    )
+
+    box = dataset[0]["target"]["boxes"][0]
+
+    assert box.tolist() == pytest.approx([0.7, 0.2, 0.9, 0.4])
+
+
+def test_class_balancing_upweights_rare_class_images() -> None:
+    records = [
+        {"image": f"common-{index}.png", "labels": [0]}
+        for index in range(4)
+    ] + [{"image": "rare.png", "labels": [1]}]
+
+    weights = build_class_balanced_sample_weights(records, num_classes=2)
+
+    assert weights[-1] > weights[0]
+
+
+def test_teacher_targets_attach_without_duplicating_hard_sample() -> None:
+    hard = [{
+        "image": "Images_train/a.png",
+        "boxes": [[0.1, 0.1, 0.2, 0.2]],
+        "labels": [0],
+        "scores": [1.0],
+    }]
+    teacher = [{
+        "image": "Images_train/a.png",
+        "boxes": [[0.11, 0.1, 0.21, 0.2], [0.5, 0.5, 0.6, 0.6]],
+        "labels": [0, 1],
+        "scores": [0.9, 0.1],
+    }]
+
+    attached, audit = attach_teacher_targets(
+        hard,
+        teacher,
+        confidence_threshold=0.25,
+    )
+
+    assert len(attached) == 1
+    assert attached[0]["teacher_labels"] == [0]
+    assert audit == {
+        "hard_images": 1,
+        "teacher_images_matched": 1,
+        "teacher_boxes_kept": 1,
+        "teacher_boxes_filtered": 1,
+        "teacher_boxes_unmatched": 0,
+    }
+
+
+def test_teacher_provenance_requires_consistent_identity() -> None:
+    provenance = {
+        "teacher_name": "LAE-DINO",
+        "teacher_version": "v1",
+        "teacher_license": "Apache-2.0",
+        "checkpoint_sha256": "a" * 64,
+    }
+
+    result = validate_teacher_provenance([
+        {"image": "a.png", "teacher": provenance},
+        {"image": "b.png", "teacher": dict(provenance)},
+    ])
+
+    assert result["teacher_name"] == "LAE-DINO"

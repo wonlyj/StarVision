@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, Optional, Sequence
 import argparse
+import hashlib
 import json
 import sys
+import time
 
 import yaml
 
@@ -19,6 +21,7 @@ from modules.object_counting.src.data import (
     convert_vrsbench_split,
     default_manifest_path,
     load_manifest,
+    write_manifest,
 )
 from modules.object_counting.src.model import DEFAULT_CLASS_NAMES
 from modules.object_counting.src.training import resolve_path
@@ -40,11 +43,20 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--split", choices=["train", "val", "all"], default="all")
     parser.add_argument("--max-images", type=int)
     parser.add_argument("--rebuild", action="store_true")
-    parser.add_argument("--teacher-backend", choices=["none", "ultralytics_obb"], default="none")
+    parser.add_argument(
+        "--teacher-backend",
+        choices=["none", "ultralytics_obb", "external_manifest"],
+        default="none",
+    )
     parser.add_argument("--teacher-checkpoint")
     parser.add_argument("--teacher-source-manifest")
     parser.add_argument("--teacher-output")
     parser.add_argument("--teacher-confidence", type=float, default=0.25)
+    parser.add_argument("--teacher-name", default="YOLOv8-OBB")
+    parser.add_argument("--teacher-version", default="unknown")
+    parser.add_argument("--teacher-license", default="unknown")
+    parser.add_argument("--teacher-resource-metadata")
+    parser.add_argument("--teacher-class-map")
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -124,6 +136,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     teacher_checkpoint=args.teacher_checkpoint,
                     class_names=class_names,
                     confidence_threshold=float(args.teacher_confidence),
+                    teacher_name=args.teacher_name,
+                    teacher_version=args.teacher_version,
+                    teacher_license=args.teacher_license,
+                )
+            elif args.teacher_backend == "external_manifest":
+                if not args.teacher_source_manifest or not args.teacher_output:
+                    raise ValueError(
+                        "external_manifest requires --teacher-source-manifest "
+                        "and --teacher-output"
+                    )
+                teacher_result = import_external_teacher_manifest(
+                    source_manifest=args.teacher_source_manifest,
+                    output_manifest=args.teacher_output,
+                    teacher_checkpoint=args.teacher_checkpoint,
+                    teacher_name=args.teacher_name,
+                    teacher_version=args.teacher_version,
+                    teacher_license=args.teacher_license,
+                    teacher_resource_metadata=args.teacher_resource_metadata,
+                    teacher_class_map=args.teacher_class_map,
+                    class_names=class_names,
                 )
         print(json.dumps({
             "module": "object_counting",
@@ -144,6 +176,9 @@ def generate_ultralytics_teacher_manifest(
     teacher_checkpoint: Optional[str],
     class_names: Sequence[str],
     confidence_threshold: float,
+    teacher_name: str = "YOLOv8-OBB",
+    teacher_version: str = "unknown",
+    teacher_license: str = "unknown",
 ) -> Dict[str, Any]:
     """
     Generate teacher pseudo labels with an optional Ultralytics OBB detector.
@@ -165,10 +200,27 @@ def generate_ultralytics_teacher_manifest(
     output_path = resolve_path(output_manifest)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     class_lookup = [normalize_object_type(name) for name in class_names]
-    teacher = YOLO(str(resolve_path(teacher_checkpoint)))
+    checkpoint_path = resolve_path(teacher_checkpoint)
+    teacher = YOLO(str(checkpoint_path))
+    checkpoint_sha256 = _sha256(checkpoint_path)
+    provenance = {
+        "teacher_name": str(teacher_name),
+        "teacher_version": str(teacher_version),
+        "teacher_license": str(teacher_license),
+        "checkpoint_sha256": checkpoint_sha256,
+        "backend": "ultralytics_obb",
+        "confidence_threshold": float(confidence_threshold),
+    }
 
     written = 0
     boxes_written = 0
+    try:
+        import torch
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
+    except ImportError:
+        torch = None
+    inference_started = time.perf_counter()
     with output_path.open("w", encoding="utf-8") as handle:
         for record in records:
             image_path = dataset_root / record["image"]
@@ -196,17 +248,140 @@ def generate_ultralytics_teacher_manifest(
                 "object_classes": [class_names[item["label"]] for item in detections],
                 "is_soft": True,
                 "source": "ultralytics_obb_teacher",
+                "teacher": provenance,
             }
             handle.write(json.dumps(pseudo, ensure_ascii=False) + "\n")
             written += 1
             boxes_written += len(detections)
+    inference_seconds = time.perf_counter() - inference_started
+    peak_cuda_memory_mb = (
+        torch.cuda.max_memory_allocated() / (1024 ** 2)
+        if torch is not None and torch.cuda.is_available()
+        else 0.0
+    )
+    metadata = {
+        **provenance,
+        "inference_seconds": float(inference_seconds),
+        "images": int(written),
+        "milliseconds_per_image": (
+            inference_seconds * 1000.0 / written if written else 0.0
+        ),
+        "peak_cuda_memory_mb": float(peak_cuda_memory_mb),
+    }
+    metadata_path = output_path.with_suffix(output_path.suffix + ".metadata.json")
+    metadata_path.write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     return {
         "backend": "ultralytics_obb",
         "source_manifest": str(source_manifest),
         "output_manifest": str(output_path),
         "records": written,
         "boxes": boxes_written,
+        "metadata": str(metadata_path),
+        "provenance": provenance,
+        "resources": metadata,
     }
+
+
+def import_external_teacher_manifest(
+    *,
+    source_manifest: str | Path,
+    output_manifest: str | Path,
+    teacher_checkpoint: Optional[str],
+    teacher_name: str,
+    teacher_version: str,
+    teacher_license: str,
+    teacher_resource_metadata: Optional[str] = None,
+    teacher_class_map: Optional[str] = None,
+    class_names: Sequence[str] = DEFAULT_CLASS_NAMES,
+) -> Dict[str, Any]:
+    """Normalize an external open-source teacher into the project schema."""
+    if not teacher_checkpoint:
+        raise ValueError("--teacher-checkpoint is required for provenance")
+    values = (teacher_name, teacher_version, teacher_license)
+    if any(not str(value).strip() or str(value).strip().lower() == "unknown" for value in values):
+        raise ValueError("teacher name, version, and license must be explicit")
+    checkpoint = resolve_path(teacher_checkpoint)
+    if not teacher_class_map:
+        raise ValueError("external_manifest requires --teacher-class-map")
+    raw_mapping = json.loads(
+        Path(teacher_class_map).expanduser().read_text(encoding="utf-8")
+    )
+    if not isinstance(raw_mapping, dict) or not raw_mapping:
+        raise ValueError("teacher class map must be a non-empty JSON object")
+    normalized_names = [normalize_object_type(name) for name in class_names]
+    class_mapping: Dict[str, int] = {}
+    for source_label, target in raw_mapping.items():
+        if isinstance(target, int):
+            target_index = int(target)
+            if not 0 <= target_index < len(class_names):
+                raise ValueError(f"mapped class index out of range: {target_index}")
+        else:
+            normalized_target = normalize_object_type(str(target))
+            if normalized_target not in normalized_names:
+                raise ValueError(f"mapped class name is unsupported: {target}")
+            target_index = normalized_names.index(normalized_target)
+        class_mapping[str(source_label)] = target_index
+    provenance = {
+        "teacher_name": str(teacher_name),
+        "teacher_version": str(teacher_version),
+        "teacher_license": str(teacher_license),
+        "checkpoint_sha256": _sha256(checkpoint),
+        "backend": "external_manifest",
+        "class_mapping": class_mapping,
+    }
+    records = load_manifest(source_manifest)
+    normalized = []
+    for record in records:
+        item = dict(record)
+        mapped_labels = []
+        for label in item.get("labels", []):
+            key = str(int(label))
+            if key not in class_mapping:
+                raise ValueError(f"teacher class id {key} is missing from class map")
+            mapped_labels.append(class_mapping[key])
+        item["labels"] = mapped_labels
+        item["is_soft"] = True
+        item["source"] = "external_teacher_manifest"
+        item["teacher"] = provenance
+        normalized.append(item)
+    if not teacher_resource_metadata:
+        raise ValueError("external_manifest requires --teacher-resource-metadata")
+    resources = json.loads(
+        Path(teacher_resource_metadata).expanduser().read_text(encoding="utf-8")
+    )
+    required_resources = ("inference_seconds", "images", "peak_cuda_memory_mb")
+    if not isinstance(resources, dict) or any(key not in resources for key in required_resources):
+        raise ValueError(
+            "teacher resource metadata must contain inference_seconds, images, "
+            "and peak_cuda_memory_mb"
+        )
+    output = write_manifest(normalized, resolve_path(output_manifest))
+    metadata_path = output.with_suffix(output.suffix + ".metadata.json")
+    metadata_path.write_text(
+        json.dumps({**provenance, **resources}, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return {
+        "backend": "external_manifest",
+        "source_manifest": str(source_manifest),
+        "output_manifest": str(output),
+        "records": len(normalized),
+        "boxes": sum(len(record.get("boxes", [])) for record in normalized),
+        "provenance": provenance,
+        "metadata": str(metadata_path),
+    }
+
+
+def _sha256(path: Path) -> str:
+    """Return a streaming SHA256 digest for teacher provenance."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _extract_ultralytics_boxes(

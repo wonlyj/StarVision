@@ -12,11 +12,12 @@ from modules.base_module import BaseModule
 from modules.object_counting.src.model import (
     DEFAULT_CLASS_NAMES,
     DeterministicMockDetector,
+    MultiScaleObjectDetector,
     TinyObjectDetector,
     load_detector_checkpoint,
 )
 from modules.object_counting.src.utils import (
-    decode_detector_output,
+    decode_detector_outputs,
     filter_detections_by_region,
     load_image_tensor,
     normalize_object_type,
@@ -136,7 +137,11 @@ class ObjectCountingModule(BaseModule):
         detector_name = str(
             self.config.get("detector", "yolo_nano")
         ).lower()
-        if detector_name not in {"yolo_nano", "tiny_object_detector"}:
+        if detector_name not in {
+            "yolo_nano",
+            "tiny_object_detector",
+            "tiny_multiscale",
+        }:
             raise ValueError(
                 f"Unsupported detector '{detector_name}'"
             )
@@ -194,7 +199,10 @@ class ObjectCountingModule(BaseModule):
         """Run mock or production detector inference."""
         if isinstance(self.model, DeterministicMockDetector):
             return self.model.predict(processed_inputs)
-        if not isinstance(self.model, TinyObjectDetector):
+        if not isinstance(
+            self.model,
+            (TinyObjectDetector, MultiScaleObjectDetector),
+        ):
             raise TypeError(
                 "Loaded detector does not implement the expected model contract"
             )
@@ -209,11 +217,16 @@ class ObjectCountingModule(BaseModule):
 
         with torch.inference_mode():
             raw_output = self.model(image)
-        return decode_detector_output(
-            raw_output.float().cpu(),
+        cpu_output = (
+            {key: value.float().cpu() for key, value in raw_output.items()}
+            if isinstance(raw_output, dict)
+            else raw_output.float().cpu()
+        )
+        return decode_detector_outputs(
+            cpu_output,
             class_index=class_index,
-            min_confidence=self._threshold(
-                "min_confidence", 0.3
+            min_confidence=self._confidence_threshold(
+                processed_inputs["object_type"]
             ),
             nms_iou_threshold=self._threshold(
                 "nms_iou_threshold", 0.5
@@ -233,7 +246,7 @@ class ObjectCountingModule(BaseModule):
             validate_detection(detection)
             for detection in raw_outputs
         ]
-        min_confidence = self._threshold("min_confidence", 0.3)
+        min_confidence = self._confidence_threshold(inputs["object_type"])
         detections = [
             detection
             for detection in detections
@@ -275,7 +288,7 @@ class ObjectCountingModule(BaseModule):
             return (MODULE_ROOT / path).resolve()
         return (PROJECT_ROOT / path).resolve()
 
-    def _move_model_to_runtime(self, model: TinyObjectDetector) -> None:
+    def _move_model_to_runtime(self, model: torch.nn.Module) -> None:
         if self.device.startswith("cuda") and not torch.cuda.is_available():
             raise RuntimeError(
                 f"CUDA device requested but unavailable: {self.device}"
@@ -300,6 +313,20 @@ class ObjectCountingModule(BaseModule):
         if not 0.0 <= value <= 1.0:
             raise ValueError(f"{key} must be in [0, 1]")
         return value
+
+    def _confidence_threshold(self, object_type: str) -> float:
+        """Resolve an optional per-class threshold with shared fallback."""
+        thresholds = self.config.get("class_confidence_thresholds", {})
+        if thresholds is None:
+            thresholds = {}
+        if not isinstance(thresholds, dict):
+            raise ValueError("class_confidence_thresholds must be an object")
+        normalized = normalize_object_type(object_type)
+        value = thresholds.get(normalized, self.config.get("min_confidence", 0.3))
+        threshold = float(value)
+        if not 0.0 <= threshold <= 1.0:
+            raise ValueError("confidence threshold must be in [0, 1]")
+        return threshold
 
     def _positive_int(self, key: str, default: int) -> int:
         value = int(self.config.get(key, default))
