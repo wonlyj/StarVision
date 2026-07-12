@@ -11,6 +11,8 @@ from typing import Any, ContextManager, Dict, Iterator, Mapping, Optional, Proto
 import gc
 import logging
 
+from shared.generation import prepare_generation_inputs
+
 
 logger = logging.getLogger(__name__)
 
@@ -319,7 +321,12 @@ class SharedMLLMHandle:
     def generate(self, *args: Any, **kwargs: Any) -> Any:
         """Generate with the base model or this handle's adapter."""
         with self.session() as session:
-            return session.model.generate(*args, **kwargs)
+            prepared = prepare_generation_inputs(
+                kwargs,
+                model=session.model,
+                fallback_device=self.runtime.spec.device,
+            )
+            return session.model.generate(*args, **prepared)
 
     @property
     def processor(self) -> Any:

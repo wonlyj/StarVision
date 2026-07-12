@@ -48,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="实例化模块并执行样例输入",
     )
     parser.add_argument(
+        "--real",
+        action="store_true",
+        help="使用非 mock 配置执行真实权重/adapter 推理验收",
+    )
+    parser.add_argument(
         "--mock",
         action="store_true",
         help="Smoke 验收时显式启用模块 mock_mode",
@@ -139,8 +144,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             module_configs[module_names[0]] = custom
 
         inputs = _load_inputs(args)
-        if args.smoke and inputs is None:
-            raise ConfigError("--smoke requires --input or --input-file")
+        if (args.smoke or args.real) and inputs is None:
+            raise ConfigError(
+                "--smoke/--real requires --input or --input-file"
+            )
         if args.mock and not args.smoke:
             raise ConfigError("--mock requires --smoke")
 
@@ -150,21 +157,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if args.mock:
                 module_configs[module_name]["mock_mode"] = True
             smoke_input = None
-            if args.smoke and inputs is not None:
-                smoke_input = (
+            real_input = None
+            if (args.smoke or args.real) and inputs is not None:
+                module_input = (
                     inputs.get(module_name)
                     if args.module == "all"
                     else inputs
                 )
-                if not isinstance(smoke_input, dict):
+                if not isinstance(module_input, dict):
                     raise ConfigError(
-                        f"Missing smoke input object for '{module_name}'"
+                        f"Missing input object for '{module_name}'"
                     )
+                if args.smoke:
+                    smoke_input = module_input
+                if args.real:
+                    real_input = module_input
             report = runner.run(
                 module_name,
                 module_configs.get(module_name, {}),
                 run_script_dry_run=not args.skip_script_dry_run,
                 smoke_input=smoke_input,
+                real_input=real_input,
             )
             reports.append(report.to_dict())
 

@@ -8,6 +8,8 @@ from typing import Any, Dict, Iterable, Optional, Sequence
 import json
 import logging
 import math
+import random
+import re
 
 import numpy as np
 import torch
@@ -15,7 +17,7 @@ from PIL import Image, ImageOps
 from torch.utils.data import Dataset
 
 from modules.object_counting.src.model import DEFAULT_CLASS_NAMES
-from modules.object_counting.src.utils import normalize_object_type, parse_input_size
+from modules.object_counting.src.utils import bbox_iou, normalize_object_type, parse_input_size
 
 
 logger = logging.getLogger(__name__)
@@ -56,6 +58,8 @@ def convert_vrsbench_split(
 
     normalized_class_names = [normalize_object_type(name) for name in class_names]
     annotation_files = sorted(annotations_dir.glob("*.json"))
+    if not annotation_files:
+        annotation_files = sorted(annotations_dir.rglob("*.json"))
     if max_images is not None:
         annotation_files = annotation_files[: int(max_images)]
 
@@ -67,7 +71,7 @@ def convert_vrsbench_split(
         stats["images_seen"] += 1
         data = json.loads(annotation_path.read_text(encoding="utf-8"))
         image_name = str(data.get("image") or f"{annotation_path.stem}.png")
-        image_path = images_dir / Path(image_name).name
+        image_path = resolve_vrsbench_image_path(root, images_dir, image_name)
         if not image_path.is_file():
             stats["missing_images"] += 1
             continue
@@ -124,6 +128,24 @@ def convert_vrsbench_split(
     }
     logger.info("Converted VRSBench %s manifest: %s", split, result)
     return result
+
+
+def resolve_vrsbench_image_path(
+    root: Path,
+    images_dir: Path,
+    image_name: str,
+) -> Path:
+    """Resolve VRSBench image paths across flat and one-level nested layouts."""
+    image_leaf = Path(image_name).name
+    candidates = [
+        images_dir / image_leaf,
+        images_dir / images_dir.name / image_leaf,
+        root / image_name,
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
 
 def object_to_hbb(obj: Dict[str, Any]) -> Optional[list[float]]:
@@ -228,6 +250,185 @@ def merge_manifests(
     return records
 
 
+def write_manifest(
+    records: Sequence[Dict[str, Any]],
+    path: str | Path,
+) -> Path:
+    """Write records as stable UTF-8 JSONL without touching source datasets."""
+    output = Path(path).expanduser()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with output.open("w", encoding="utf-8", newline="\n") as handle:
+        for record in records:
+            handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+    return output
+
+
+def split_records_by_image(
+    records: Sequence[Dict[str, Any]],
+    *,
+    dev_fraction: float,
+    seed: int,
+) -> tuple[list[Dict[str, Any]], list[Dict[str, Any]]]:
+    """Split records deterministically while keeping each image in one split."""
+    fraction = float(dev_fraction)
+    if not 0.0 <= fraction < 1.0:
+        raise ValueError("dev_fraction must be in [0, 1)")
+
+    grouped: dict[str, list[Dict[str, Any]]] = {}
+    for record in records:
+        image = str(record.get("image", "")).replace("\\", "/").strip()
+        if not image:
+            raise ValueError("Each record must contain a non-empty image path")
+        grouped.setdefault(image, []).append(record)
+
+    image_keys = sorted(grouped)
+    if not image_keys or fraction == 0.0:
+        return [record for key in image_keys for record in grouped[key]], []
+
+    shuffled = list(image_keys)
+    random.Random(int(seed)).shuffle(shuffled)
+    dev_size = max(1, int(round(len(shuffled) * fraction)))
+    dev_size = min(dev_size, max(1, len(shuffled) - 1))
+    dev_images = set(shuffled[:dev_size])
+    train_records = [
+        record
+        for key in image_keys
+        if key not in dev_images
+        for record in grouped[key]
+    ]
+    dev_records = [
+        record
+        for key in image_keys
+        if key in dev_images
+        for record in grouped[key]
+    ]
+    return train_records, dev_records
+
+
+def build_class_balanced_sample_weights(
+    records: Sequence[Dict[str, Any]],
+    *,
+    num_classes: int,
+) -> list[float]:
+    """Return inverse-sqrt image-frequency weights for long-tail sampling."""
+    frequencies = Counter[int]()
+    record_classes: list[set[int]] = []
+    for record in records:
+        labels = {
+            int(label)
+            for label in record.get("labels", [])
+            if 0 <= int(label) < int(num_classes)
+        }
+        record_classes.append(labels)
+        frequencies.update(labels)
+    weights = []
+    for labels in record_classes:
+        if not labels:
+            weights.append(1.0)
+            continue
+        weights.append(max(1.0 / math.sqrt(frequencies[label]) for label in labels))
+    mean_weight = sum(weights) / max(1, len(weights))
+    return [weight / max(mean_weight, 1e-12) for weight in weights]
+
+
+def attach_teacher_targets(
+    hard_records: Sequence[Dict[str, Any]],
+    teacher_records: Sequence[Dict[str, Any]],
+    *,
+    confidence_threshold: float,
+    min_match_iou: float = 0.3,
+) -> tuple[list[Dict[str, Any]], Dict[str, int]]:
+    """Attach filtered teacher outputs to hard samples without duplication."""
+    threshold = float(confidence_threshold)
+    if not 0.0 <= threshold <= 1.0:
+        raise ValueError("teacher confidence_threshold must be in [0, 1]")
+    if not 0.0 <= float(min_match_iou) <= 1.0:
+        raise ValueError("teacher min_match_iou must be in [0, 1]")
+
+    def image_key(record: Dict[str, Any]) -> str:
+        return str(record.get("image", "")).replace("\\", "/").strip()
+
+    teacher_by_image = {image_key(record): record for record in teacher_records}
+    attached: list[Dict[str, Any]] = []
+    audit = {
+        "hard_images": len(hard_records),
+        "teacher_images_matched": 0,
+        "teacher_boxes_kept": 0,
+        "teacher_boxes_filtered": 0,
+        "teacher_boxes_unmatched": 0,
+    }
+    for hard_record in hard_records:
+        record = dict(hard_record)
+        teacher = teacher_by_image.get(image_key(hard_record))
+        if teacher is not None:
+            audit["teacher_images_matched"] += 1
+            boxes: list[list[float]] = []
+            labels: list[int] = []
+            scores: list[float] = []
+            for box, label, score in zip(
+                teacher.get("boxes", []),
+                teacher.get("labels", []),
+                teacher.get("scores", []),
+            ):
+                if float(score) < threshold:
+                    audit["teacher_boxes_filtered"] += 1
+                    continue
+                clipped = clip_box(box)
+                if clipped is None:
+                    audit["teacher_boxes_filtered"] += 1
+                    continue
+                matched = any(
+                    int(hard_label) == int(label)
+                    and bbox_iou(clipped, hard_box) >= float(min_match_iou)
+                    for hard_box, hard_label in zip(
+                        hard_record.get("boxes", []),
+                        hard_record.get("labels", []),
+                    )
+                )
+                if not matched:
+                    audit["teacher_boxes_unmatched"] += 1
+                    continue
+                boxes.append(clipped)
+                labels.append(int(label))
+                scores.append(float(score))
+                audit["teacher_boxes_kept"] += 1
+            record["teacher_boxes"] = boxes
+            record["teacher_labels"] = labels
+            record["teacher_scores"] = scores
+        attached.append(record)
+    return attached, audit
+
+
+def validate_teacher_provenance(
+    teacher_records: Sequence[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Validate consistent teacher identity, license, and checkpoint digest."""
+    if not teacher_records:
+        raise ValueError("teacher manifest contains no records")
+    required = (
+        "teacher_name",
+        "teacher_version",
+        "teacher_license",
+        "checkpoint_sha256",
+    )
+    first = teacher_records[0].get("teacher")
+    if not isinstance(first, dict):
+        raise ValueError("teacher manifest is missing provenance metadata")
+    provenance = {key: str(first.get(key, "")).strip() for key in required}
+    if any(not value or value.lower() == "unknown" for value in provenance.values()):
+        raise ValueError("teacher provenance contains empty or unknown fields")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", provenance["checkpoint_sha256"]):
+        raise ValueError("teacher checkpoint_sha256 must contain 64 hex characters")
+    for record in teacher_records[1:]:
+        metadata = record.get("teacher")
+        if not isinstance(metadata, dict) or any(
+            str(metadata.get(key, "")).strip() != provenance[key]
+            for key in required
+        ):
+            raise ValueError("teacher provenance is inconsistent across records")
+    return provenance
+
+
 class DetectionManifestDataset(Dataset):
     """Torch dataset for image-level detection manifests."""
 
@@ -239,12 +440,17 @@ class DetectionManifestDataset(Dataset):
         input_size: int | Sequence[int],
         class_names: Sequence[str] = DEFAULT_CLASS_NAMES,
         max_samples: Optional[int] = None,
+        augmentation: Optional[Dict[str, Any]] = None,
+        augmentation_seed: int = 42,
     ) -> None:
         self.dataset_root = Path(dataset_root).expanduser()
         if not self.dataset_root.is_absolute():
             self.dataset_root = (PROJECT_ROOT / self.dataset_root).resolve()
         self.input_size = parse_input_size(input_size)
         self.class_names = tuple(class_names)
+        self.augmentation = dict(augmentation or {})
+        self.augmentation_seed = int(augmentation_seed)
+        self.epoch = 0
         selected = list(records)
         if max_samples is not None:
             selected = selected[: int(max_samples)]
@@ -254,6 +460,10 @@ class DetectionManifestDataset(Dataset):
         """Return the number of image records."""
         return len(self.records)
 
+    def set_epoch(self, epoch: int) -> None:
+        """Advance reproducible augmentation randomness between epochs."""
+        self.epoch = int(epoch)
+
     def __getitem__(self, index: int) -> Dict[str, Any]:
         """Load and return one image plus its detection targets."""
         record = self.records[index]
@@ -262,20 +472,39 @@ class DetectionManifestDataset(Dataset):
         boxes = torch.tensor(record.get("boxes", []), dtype=torch.float32)
         if boxes.numel() == 0:
             boxes = torch.zeros((0, 4), dtype=torch.float32)
+        else:
+            boxes = boxes.reshape(-1, 4)
         labels = torch.tensor(record.get("labels", []), dtype=torch.long)
         scores = torch.tensor(record.get("scores", []), dtype=torch.float32)
         if scores.numel() == 0:
             scores = torch.zeros((0,), dtype=torch.float32)
+        teacher_boxes = torch.tensor(
+            record.get("teacher_boxes", []),
+            dtype=torch.float32,
+        ).reshape(-1, 4)
+        all_boxes = torch.cat((boxes, teacher_boxes), dim=0)
+        image, all_boxes = self._augment(image, all_boxes, index)
+        boxes = all_boxes[: len(boxes)]
+        teacher_boxes = all_boxes[len(boxes) :]
         return {
-            "image": image,
+            "image": image.contiguous(),
             "target": {
-                "boxes": boxes,
-                "labels": labels,
-                "scores": scores,
+                "boxes": boxes.contiguous(),
+                "labels": labels.reshape(-1).contiguous(),
+                "scores": scores.reshape(-1).contiguous(),
                 "is_soft": bool(record.get("is_soft", False)),
                 "image": str(image_path),
                 "sample_id": record.get("sample_id", str(index)),
                 "original_size": original_size,
+                "teacher_boxes": teacher_boxes.contiguous(),
+                "teacher_labels": torch.tensor(
+                    record.get("teacher_labels", []),
+                    dtype=torch.long,
+                ).reshape(-1),
+                "teacher_scores": torch.tensor(
+                    record.get("teacher_scores", []),
+                    dtype=torch.float32,
+                ).reshape(-1),
             },
         }
 
@@ -298,14 +527,72 @@ class DetectionManifestDataset(Dataset):
                 Image.Resampling.BILINEAR,
             )
             array = np.asarray(resized, dtype=np.float32).copy()
-        tensor = torch.from_numpy(array).permute(2, 0, 1).div_(255.0)
-        return tensor, original_size
+        tensor = torch.from_numpy(array).permute(2, 0, 1).contiguous().div_(255.0)
+        return tensor.contiguous(), original_size
+
+    def _augment(
+        self,
+        image: torch.Tensor,
+        boxes: torch.Tensor,
+        index: int,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Apply reproducible in-memory transforms without touching source data."""
+        if not self.augmentation:
+            return image, boxes
+        rng = random.Random(
+            self.augmentation_seed + int(index) + self.epoch * 1_000_003
+        )
+
+        def probability(name: str) -> float:
+            value = float(self.augmentation.get(name, 0.0))
+            if not 0.0 <= value <= 1.0:
+                raise ValueError(f"augmentation {name} must be in [0, 1]")
+            return value
+
+        if rng.random() < probability("horizontal_flip_probability"):
+            image = torch.flip(image, dims=(2,))
+            if boxes.numel():
+                boxes = boxes[:, [2, 1, 0, 3]]
+                boxes[:, [0, 2]] = 1.0 - boxes[:, [0, 2]]
+        if rng.random() < probability("vertical_flip_probability"):
+            image = torch.flip(image, dims=(1,))
+            if boxes.numel():
+                boxes = boxes[:, [0, 3, 2, 1]]
+                boxes[:, [1, 3]] = 1.0 - boxes[:, [1, 3]]
+        if rng.random() < probability("rotate90_probability"):
+            turns = rng.choice((1, 2, 3)) if image.shape[1] == image.shape[2] else 2
+            for _ in range(turns):
+                image = torch.rot90(image, k=1, dims=(1, 2))
+                if boxes.numel():
+                    x1, y1, x2, y2 = boxes.unbind(dim=1)
+                    boxes = torch.stack((y1, 1.0 - x2, y2, 1.0 - x1), dim=1)
+
+        brightness = float(self.augmentation.get("brightness", 0.0))
+        contrast = float(self.augmentation.get("contrast", 0.0))
+        if brightness < 0.0 or contrast < 0.0:
+            raise ValueError("augmentation brightness and contrast must be non-negative")
+        if brightness:
+            image = image * rng.uniform(1.0 - brightness, 1.0 + brightness)
+        if contrast:
+            mean = image.mean(dim=(1, 2), keepdim=True)
+            image = mean + (image - mean) * rng.uniform(1.0 - contrast, 1.0 + contrast)
+        return image.clamp_(0.0, 1.0).contiguous(), boxes.contiguous()
 
 
 def detection_collate_fn(batch: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     """Collate variable-length detection targets."""
-    images = torch.stack([item["image"] for item in batch], dim=0)
-    targets = [item["target"] for item in batch]
+    images = torch.stack([item["image"].contiguous() for item in batch], dim=0)
+    targets = []
+    for item in batch:
+        target = dict(item["target"])
+        target["boxes"] = target["boxes"].reshape(-1, 4).contiguous()
+        target["labels"] = target["labels"].reshape(-1).contiguous()
+        target["scores"] = target["scores"].reshape(-1).contiguous()
+        for key in ("teacher_boxes", "teacher_labels", "teacher_scores"):
+            if key in target:
+                shape = (-1, 4) if key == "teacher_boxes" else (-1,)
+                target[key] = target[key].reshape(*shape).contiguous()
+        targets.append(target)
     return {"images": images, "targets": targets}
 
 

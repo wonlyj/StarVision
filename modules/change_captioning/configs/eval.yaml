@@ -1,1 +1,10 @@
-# change_captioning
+# Change-captioning evaluation defaults.
+dataset: "Levir-CC"
+data_root: "datasets/Levir-CC-dataset"
+adapter_path: "weights/lora_adapter"
+language: "en"
+metrics:
+  - "bleu_4"
+  - "meteor"
+  - "rouge_l"
+  - "cider_d"

@@ -118,6 +118,7 @@ class ModuleAcceptanceRunner:
         *,
         run_script_dry_run: bool = True,
         smoke_input: Optional[Mapping[str, Any]] = None,
+        real_input: Optional[Mapping[str, Any]] = None,
     ) -> ModuleAcceptanceReport:
         """Run static checks and an optional instantiated smoke call."""
         report = ModuleAcceptanceReport(module_name)
@@ -157,7 +158,7 @@ class ModuleAcceptanceRunner:
             module_class,
         )
 
-        if smoke_input is not None:
+        if smoke_input is not None or real_input is not None:
             if (
                 issubclass(module_class, BaseModule)
                 and not isabstract(module_class)
@@ -170,18 +171,34 @@ class ModuleAcceptanceRunner:
                     dict,
                 )
             ):
-                self._run_smoke(
-                    report,
-                    module_name,
-                    module_class,
-                    dict(module_config or {}),
-                    dict(smoke_input),
-                )
+                if smoke_input is not None:
+                    self._run_module_call(
+                        report,
+                        module_name,
+                        module_class,
+                        dict(module_config or {}),
+                        dict(smoke_input),
+                        prefix="smoke",
+                        label="Smoke",
+                    )
+                if real_input is not None:
+                    real_config = dict(module_config or {})
+                    real_config["mock_mode"] = False
+                    self._run_module_call(
+                        report,
+                        module_name,
+                        module_class,
+                        real_config,
+                        dict(real_input),
+                        prefix="real",
+                        label="Real",
+                        require_production=True,
+                    )
             else:
                 report.add(
-                    "smoke_prerequisites",
+                    "call_prerequisites",
                     "fail",
-                    "Smoke test skipped because static contract checks failed",
+                    "Module call skipped because static contract checks failed",
                 )
         return report
 
@@ -571,18 +588,30 @@ class ModuleAcceptanceRunner:
                 )
 
     @staticmethod
-    def _run_smoke(
+    def _run_module_call(
         report: ModuleAcceptanceReport,
         module_name: str,
         module_class: type,
         module_config: Dict[str, Any],
-        smoke_input: Dict[str, Any],
+        call_input: Dict[str, Any],
+        *,
+        prefix: str,
+        label: str,
+        require_production: bool = False,
     ) -> None:
+        if require_production and module_config.get("mock_mode", False):
+            report.add(
+                f"{prefix}_mode",
+                "fail",
+                f"{label} acceptance must run with mock_mode=false",
+            )
+            return
+
         try:
             instance = module_class(module_config)
         except Exception as error:
             report.add(
-                "smoke_instantiation",
+                f"{prefix}_instantiation",
                 "fail",
                 f"Module instantiation failed: {error}",
                 error_type=type(error).__name__,
@@ -590,7 +619,7 @@ class ModuleAcceptanceRunner:
             return
 
         report.add(
-            "smoke_instantiation",
+            f"{prefix}_instantiation",
             "pass",
             "Module instantiated successfully",
         )
@@ -600,37 +629,47 @@ class ModuleAcceptanceRunner:
             registry.register(instance)
         except Exception as error:
             report.add(
-                "smoke_registration",
+                f"{prefix}_registration",
                 "fail",
                 f"Dynamic registration failed: {error}",
             )
             return
         report.add(
-            "smoke_registration",
+            f"{prefix}_registration",
             "pass",
             "Module registered in ToolRegistry",
         )
 
         try:
-            Draft7Validator(instance.input_schema).validate(smoke_input)
+            Draft7Validator(instance.input_schema).validate(call_input)
         except ValidationError as error:
             report.add(
-                "smoke_input",
+                f"{prefix}_input",
                 "fail",
-                f"Smoke input does not match input_schema: {error.message}",
+                f"{label} input does not match input_schema: {error.message}",
             )
             return
         report.add(
-            "smoke_input",
+            f"{prefix}_input",
             "pass",
-            "Smoke input matches input_schema",
+            f"{label} input matches input_schema",
         )
 
+        cuda_peak_mib = None
+        if prefix == "real":
+            try:
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.reset_peak_memory_stats()
+            except Exception:
+                pass
+
         try:
-            result = registry.call(module_name, smoke_input)
+            result = registry.call(module_name, call_input)
         except Exception as error:
             report.add(
-                "smoke_call",
+                f"{prefix}_call",
                 "fail",
                 f"Module call raised {type(error).__name__}: {error}",
             )
@@ -638,7 +677,7 @@ class ModuleAcceptanceRunner:
 
         if not isinstance(result, dict):
             report.add(
-                "smoke_call",
+                f"{prefix}_call",
                 "fail",
                 "Module call must return a dictionary",
             )
@@ -647,21 +686,21 @@ class ModuleAcceptanceRunner:
         missing = sorted(COMMON_OUTPUT_FIELDS - set(result))
         if missing:
             report.add(
-                "smoke_common_output",
+                f"{prefix}_common_output",
                 "fail",
-                "Smoke output is missing common fields",
+                f"{label} output is missing common fields",
                 missing=missing,
             )
         else:
             report.add(
-                "smoke_common_output",
+                f"{prefix}_common_output",
                 "pass",
-                "Smoke output contains common fields",
+                f"{label} output contains common fields",
             )
 
         if result.get("status") != "success":
             report.add(
-                "smoke_call",
+                f"{prefix}_call",
                 "fail",
                 f"Module returned status={result.get('status')}",
                 error=result.get("error"),
@@ -673,13 +712,32 @@ class ModuleAcceptanceRunner:
             Draft7Validator(instance.output_schema).validate(result)
         except ValidationError as error:
             report.add(
-                "smoke_output_schema",
+                f"{prefix}_output_schema",
                 "fail",
-                f"Smoke output violates output_schema: {error.message}",
+                f"{label} output violates output_schema: {error.message}",
             )
         else:
             report.add(
-                "smoke_output_schema",
+                f"{prefix}_output_schema",
                 "pass",
-                "Smoke output matches output_schema",
+                f"{label} output matches output_schema",
             )
+            if prefix == "real":
+                try:
+                    import torch
+
+                    if torch.cuda.is_available():
+                        cuda_peak_mib = round(
+                            torch.cuda.max_memory_allocated() / 1024 ** 2,
+                            2,
+                        )
+                except Exception:
+                    cuda_peak_mib = None
+                report.add(
+                    "real_performance",
+                    "pass",
+                    "Real module call completed",
+                    inference_time_ms=result.get("inference_time_ms"),
+                    cuda_peak_allocated_mib=cuda_peak_mib,
+                    output_keys=sorted(result.keys()),
+                )

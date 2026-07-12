@@ -24,7 +24,10 @@ from modules.visual_grounding.src.data import (
     grounding_collate_fn,
     load_manifest,
 )
-from modules.visual_grounding.src.model import load_grounding_checkpoint
+from modules.visual_grounding.src.model import (
+    grounding_model_config,
+    load_grounding_checkpoint,
+)
 from modules.visual_grounding.src.training import evaluate_grounding_head
 from shared.mllm_runtime import clear_shared_mllm_runtimes
 from shared.vision_encoder import SharedVisionEncoder
@@ -55,6 +58,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-cache-build", action="store_true")
     parser.add_argument("--overwrite-cache", action="store_true")
     parser.add_argument("--output-json")
+    parser.add_argument("--failure-limit", type=int, default=200)
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -107,6 +111,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 else module_config.get("num_workers", 4)
             ),
             "max_samples": args.max_samples,
+            "failure_limit": args.failure_limit,
         }
         if args.dry_run:
             print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -142,19 +147,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             del encoder
             clear_shared_mllm_runtimes()
 
-        default_model_config = {
-            "visual_feature_dim": int(
-                module_config.get("visual_feature_dim", 1024)
-            ),
-            "hidden_dim": int(module_config.get("hidden_dim", 256)),
-            "text_vocabulary_size": int(
-                module_config.get("text_vocabulary_size", 4096)
-            ),
-            "max_text_tokens": int(
-                module_config.get("max_text_tokens", 32)
-            ),
-        }
-        model, _ = load_grounding_checkpoint(
+        default_model_config = grounding_model_config(module_config)
+        model, checkpoint_metadata = load_grounding_checkpoint(
             str(checkpoint),
             default_config=default_model_config,
         )
@@ -164,6 +158,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             text_vocabulary_size=model.text_vocabulary_size,
             max_text_tokens=model.max_text_tokens,
             max_samples=args.max_samples,
+            text_vocabulary=(
+                checkpoint_metadata.get("text_vocabulary")
+                if isinstance(
+                    checkpoint_metadata.get("text_vocabulary"), dict
+                )
+                else None
+            ),
         )
         data_loader = DataLoader(
             dataset,
@@ -177,6 +178,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             data_loader,
             device=str(module_config.get("device", "cuda:0")),
             precision=str(module_config.get("precision", "fp32")),
+            failure_limit=args.failure_limit,
         )
         payload = {**plan, "metrics": metrics}
         rendered = json.dumps(payload, ensure_ascii=False, indent=2)

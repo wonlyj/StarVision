@@ -43,6 +43,13 @@ class ObjectCountingModule(BaseModule):
 [`docs/schemas/object-counting.md`](../schemas/object-counting.md)。模块不得复制或扩展
 Schema，也不得覆写 `BaseModule.__call__`。
 
+当前队长本机的 2026-07-09 训练交付中，`object_counting_delivery` 同时包含监督基线和
+蒸馏两套产物，队长已将其确认为本模块第一轮训练结束标志。对比结果显示监督基线在
+Accuracy、MAE、RMSE 上均优于 yolov8x-obb 蒸馏结果；若近期要集成展示，应优先采用监督基线
+`supervised_baseline/weights/object_detector_best.pth`。项目默认生产路径仍是
+`modules/object_counting/weights/object_detector.pth`，当前该默认路径尚未放入权重。第一轮
+Accuracy 偏低，第二轮改进方向由队长和模块负责人后续确定。
+
 ---
 
 ## 3. 计数模式详解
@@ -84,6 +91,8 @@ Schema，也不得覆写 `BaseModule.__call__`。
 ## 5. 知识蒸馏方案
 
 > 教师模型仅在训练阶段使用，训练完成后删除，不进入最终系统。
+> 当前一轮 yolov8x-obb 伪标签蒸馏未超过监督基线，因此蒸馏结果应作为对比证据保留，
+> 不能在没有新证据时覆盖监督基线作为默认部署权重。
 
 ### 蒸馏路径：高精度 RS 检测教师 → 轻量学生
 

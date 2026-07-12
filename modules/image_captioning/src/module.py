@@ -21,6 +21,7 @@ from modules.image_captioning.src.utils import (
     resolve_style,
 )
 from shared.mllm_runtime import get_shared_mllm_handle
+from shared.generation import generate_with_model
 
 
 logger = logging.getLogger(__name__)
@@ -112,15 +113,15 @@ class ImageCaptioningModule(BaseModule):
                 "language": processed_inputs["language"],
                 "style": processed_inputs["style"],
             })
+            outputs = self.model.generate(**model_inputs)
         else:
-            model_inputs.pop("prompt", None)
-            device = self._generation_device()
-            model_inputs = {
-                key: (value.to(device) if hasattr(value, "to") else value)
-                for key, value in model_inputs.items()
-            }
+            outputs = generate_with_model(
+                self.model,
+                model_inputs,
+                fallback_device=self.device,
+            )
         return {
-            "outputs": self.model.generate(**model_inputs),
+            "outputs": outputs,
             "input_token_count": processed_inputs.get("input_token_count", 0),
         }
 

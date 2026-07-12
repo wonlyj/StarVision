@@ -44,6 +44,21 @@ Output schema:
 - Missing production weights fail clearly. Use `mock_mode: true` only for smoke
   tests and center-dispatch integration.
 
+Current local delivery status on the team lead machine:
+
+- Recommended distilled checkpoint:
+  `modules/change_detection/weights/change_detector_ca_best_distill.pth`
+- Supervised baseline checkpoint:
+  `modules/change_detection/weights/change_detector_best.pth`
+
+The team lead treats these first-round supervised/distilled artifacts as the
+end marker for first-round training. This does not mean the module has reached
+the final MIoU target; second-round quality improvement remains open.
+
+The code-level default remains `change_detector.pth`. For production checks,
+either copy/rename the recommended distilled checkpoint to that default name or
+set `modules.change_detection.checkpoint` explicitly.
+
 ## Data Preparation
 
 Expected annotation shape:
@@ -82,15 +97,36 @@ Run supervised TinyCD-Lite training:
 ```bash
 python -m modules.change_detection.scripts.train \
   --train-jsonl outputs/change_detection/train.jsonl \
+  --val-jsonl outputs/change_detection/val.jsonl \
   --output modules/change_detection/weights/change_detector.pth \
+  --best-output modules/change_detection/weights/change_detector_best.pth \
   --input-size 256,256 \
   --epochs 200 \
   --batch-size 16 \
+  --loss-type ce_dice \
+  --class-weights 1,4,4 \
+  --dice-weight 0.7 \
+  --augment hflip,vflip,rot90 \
   --precision fp16
 ```
 
 The loop loads RGB pairs and nearest-neighbour masks, optimizes cross entropy,
-and saves a checkpoint with `state_dict` and training metadata.
+Dice/focal variants for imbalanced changed pixels, and saves a checkpoint with
+`state_dict` and training metadata. When `--val-jsonl` and `--best-output` are
+provided, validation mIoU is computed after each epoch and the best checkpoint
+is saved separately from the final checkpoint.
+
+Recommended first pass after the 4090 supervised baseline:
+
+- Use `--loss-type ce_dice --class-weights 1,4,4 --dice-weight 0.7` to reduce
+  the conservative low-recall behavior caused by change/background imbalance.
+- Keep `--augment hflip,vflip,rot90` enabled for LEVIR-style paired images and
+  masks.
+- Compare `change_detector_best.pth` against the final checkpoint before
+  delivery.
+- For inference recall tuning, test `confidence_threshold: 0.3` in
+  `modules/change_detection/configs/default.yaml` or pass
+  `"confidence_threshold": 0.3` in the module input.
 
 ## Knowledge Distillation
 
@@ -132,11 +168,17 @@ template.
 ```bash
 python -m modules.change_detection.scripts.train \
   --train-jsonl outputs/change_detection/train.jsonl \
+  --val-jsonl outputs/change_detection/val.jsonl \
   --distill \
   --teacher-logits-jsonl outputs/change_detection/teacher_logits.jsonl \
   --output modules/change_detection/weights/change_detector.pth \
+  --best-output modules/change_detection/weights/change_detector_best.pth \
   --alpha 0.3 \
   --temperature 4.0 \
+  --loss-type ce_dice \
+  --class-weights 1,4,4 \
+  --dice-weight 0.7 \
+  --augment hflip,vflip,rot90 \
   --input-size 256,256 \
   --epochs 200 \
   --batch-size 16 \

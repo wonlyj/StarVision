@@ -3,6 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
+> **最后更新**：2026年7月9日
 
 ---
 
@@ -30,6 +31,15 @@
 | 单个独立工具模块参数量 | ≤ 20M | ≤ 30M | 仅变化检测/视觉定位/目标计数 |
 | 系统总权重文件大小 | ≤ 2GB | ≤ 2.5GB | 含 INT4 MLLM + LoRA + 独立模块 |
 | 推理峰值显存 | ≤ 6GB | ≤ 8GB | Lazy loading 后的复合任务峰值 |
+
+> **当前资源口径（2026-07-09）**：以上是最终部署目标，不等于队长本机训练产物大小。
+> 当前 `modules/*/weights/` 下本机验收产物约 875 MiB，本地
+> `models/Qwen2-VL-2B-Instruct/` 约 4.13 GiB；最终提交前必须重新量化/打包并测量真实
+> 文件大小、推理耗时和峰值显存。详见 `系统资源估算与可行性分析.md`。
+
+> **当前训练交付口径（2026-07-09）**：队长已将 6 个任务模块当前训练结果产物统一确认为
+> “第一轮训练结束”标志。该结论只表示第一轮训练阶段闭环，不表示最终指标达标、默认生产路径
+> 全部落位或比赛提交可用。后续必须继续完成真实验收、默认路径对齐和第二轮质量改进。
 
 > **设计理念**：先用目标值训练并评测，若精度不达预期，在不超过上限的前提下升级模型/增加参数。
 > 
@@ -62,6 +72,7 @@ StarVision/
 │   ├── compliance-checklist.md   # 提交前自检清单
 │   ├── training-guide.md         # 8-bit QLoRA 训练完整指南
 │   ├── git-management.md         # Git 仓库管理约束（分支/提交/AI Agent 规则）
+│   ├── training-results/         # 训练结果、真实验收和未达标闭环记录
 │   ├── 基础MLLM选型与教师模型研究报告.html
 │   ├── 知识蒸馏在系统中的应用.html
 │   ├── schemas/                  # 各模块 JSON Schema（每人看自己的）
@@ -204,6 +215,12 @@ class BaseModule(ABC):
   不得静默回退到裸基座、随机模型或伪造结果。
 - mock 模型只用于验证实例化、注册、预处理、推理、后处理和 Schema 闭环；输出必须
   确定、CPU 可运行且符合 Schema，不用于报告精度。
+- 训练产物交付后必须在 `docs/training-results/` 记录训练摘要、指标、权重落位状态和
+  真实验收状态。mock smoke 成功不得作为生产可用结论。
+- 当前 6 个任务模块的第一轮训练均以现有训练结果产物交付为结束标志；第一轮结束不等于最终
+  达标。指标不理想、默认权重未落位或真实验收未补齐的模块必须继续进入第二轮改进或复验闭环。
+- 蒸馏模块必须保留 teacher 使用记录和 baseline 对比。如果蒸馏结果低于监督基线，应优先采用
+  验证集上更优的权重，并记录蒸馏失败原因。
 
 异常时：
 ```python
@@ -262,7 +279,7 @@ class BaseModule(ABC):
 1. 必须继承 modules/base_module.py 中的 BaseModule
 2. 输入/输出必须严格遵守 docs/schemas/ 中对应模块的 JSON Schema
 3. 不得修改 orchestrator/ 和其他 modules/ 目录下的文件
-4. 模型权重文件放 modules/<module>/weights/（Git LFS管理）
+4. 模型权重文件放 modules/<module>/weights/ 作为本机/发布候选；普通 Git 不提交权重，最终发布方式由队长决定
 5. 单元测试放 modules/<module>/tests/
 6. Git 操作严格遵守 docs/git-management.md（禁止push main、禁止force push等）
 
@@ -316,6 +333,7 @@ main 分支（稳定版本，始终可运行）
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
 | `docs/training-guide.md` | 8-bit QLoRA 训练完整指南（环境/代码/调试） | 队员B/C/D（训练时必读） |
+| `docs/training-results/` | 当前训练结果、真实验收报告和未达标闭环 | 队长/全员集成时参考 |
 | `docs/git-management.md` | Git 仓库管理约束（分支/提交/AI Agent 规则） | 全员（开发前必读） |
 | `docs/基础MLLM选型与教师模型研究报告.html` | MLLM 选型对比 + 教师模型调研 | 全员参考 |
 | `docs/知识蒸馏在系统中的应用.html` | 蒸馏流程 + 全模块策略 | 全员参考 |

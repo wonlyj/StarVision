@@ -6,6 +6,7 @@ from modules.change_captioning.src.utils import (
     build_prompt,
     count_words,
     extract_caption,
+    render_chat_text,
 )
 
 
@@ -14,7 +15,7 @@ class FakeSharedHandle:
         self.processor = object()
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"]
+        assert "prompt" not in processed_inputs
         return ["A new building appears beside the road."]
 
 
@@ -32,14 +33,81 @@ class FakeTokenProcessor:
         return "new caption tokens"
 
 
+class FakeTensor:
+    def __init__(self, values, device="cpu"):
+        self.values = values
+        self.device = device
+
+    def to(self, device):
+        return FakeTensor(self.values, device=device)
+
+    def detach(self):
+        return self
+
+    def cpu(self):
+        return self
+
+    def tolist(self):
+        return self.values
+
+
 class FakeTokenHandle:
     def __init__(self):
         self.processor = FakeTokenProcessor()
 
     def generate(self, **processed_inputs):
-        assert processed_inputs["prompt"].count("<image>") == 2
-        assert processed_inputs["image_count"] == 2
+        assert "prompt" not in processed_inputs
+        assert "image_count" not in processed_inputs
+        assert "return_tensors" not in processed_inputs
         return [[10, 11, 12, 21, 22]]
+
+
+class FakeStrictRealProcessor(FakeTokenProcessor):
+    def __call__(self, *, text, images, return_tensors="pt"):
+        return {
+            "prompt": text[0],
+            "input_ids": FakeTensor([[10, 11, 12]], device="cpu"),
+            "attention_mask": FakeTensor([[1, 1, 1]], device="cpu"),
+            "image_count": len(images),
+            "return_tensors": return_tensors,
+        }
+
+
+class FakeStrictRealHandle:
+    def __init__(self, expected_device):
+        self.processor = FakeStrictRealProcessor()
+        self.expected_device = expected_device
+        self.seen_kwargs = None
+
+    def generate(self, **processed_inputs):
+        self.seen_kwargs = processed_inputs
+        assert "prompt" not in processed_inputs
+        assert processed_inputs["input_ids"].device == self.expected_device
+        assert processed_inputs["attention_mask"].device == self.expected_device
+        return [[10, 11, 12, 21, 22]]
+
+
+class FakeChatTemplateProcessor(FakeTokenProcessor):
+    def __init__(self):
+        self.messages = None
+
+    def apply_chat_template(
+        self,
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+    ):
+        self.messages = messages
+        return "<rendered-change-chat>"
+
+    def __call__(self, *, text, images, return_tensors="pt"):
+        assert text == ["<rendered-change-chat>"]
+        return super().__call__(text=text, images=images, return_tensors=return_tensors)
+
+
+class FakeChatTemplateHandle(FakeTokenHandle):
+    def __init__(self):
+        self.processor = FakeChatTemplateProcessor()
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -194,3 +262,73 @@ def test_production_generation_decodes_only_new_tokens(monkeypatch):
 
     assert result["status"] == "success"
     assert result["caption"] == "new caption tokens"
+
+
+def test_real_generation_moves_tensors_to_model_device(monkeypatch):
+    handle = FakeStrictRealHandle(expected_device="cuda:3")
+
+    def fake_get_shared_mllm_handle(config, *, adapter_name, adapter_path):
+        return handle
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        fake_get_shared_mllm_handle,
+    )
+    image_t1, image_t2 = changed_pair()
+    module = ChangeCaptioningModule({
+        "mock_mode": False,
+        "device": "cuda:3",
+        "precision": "fp32",
+        "adapter_path": str(FIXTURES / "lora_adapter"),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cuda:3",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({"image_t1": image_t1, "image_t2": image_t2})
+
+    assert result["status"] == "success"
+    assert result["caption"] == "new caption tokens"
+
+
+def test_preprocess_uses_chat_template_for_dual_image_prompt(monkeypatch):
+    handle = FakeChatTemplateHandle()
+
+    def fake_get_shared_mllm_handle(config, *, adapter_name, adapter_path):
+        return handle
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        fake_get_shared_mllm_handle,
+    )
+    image_t1, image_t2 = changed_pair()
+    module = ChangeCaptioningModule({
+        "mock_mode": False,
+        "device": "cpu",
+        "precision": "fp32",
+        "adapter_path": str(FIXTURES / "lora_adapter"),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({"image_t1": image_t1, "image_t2": image_t2, "language": "en"})
+
+    assert result["status"] == "success"
+    content = handle.processor.messages[0]["content"]
+    assert [item["type"] for item in content] == ["image", "image", "text"]
+    assert "<image>" not in content[-1]["text"]
+
+
+def test_render_chat_text_falls_back_to_prompt_without_template():
+    prompt = build_prompt("en", True)
+
+    rendered = render_chat_text(object(), prompt=prompt, images=[object(), object()])
+
+    assert rendered == prompt

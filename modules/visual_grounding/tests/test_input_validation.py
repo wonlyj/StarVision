@@ -72,7 +72,7 @@ def test_invalid_inputs_return_standard_error(
 
     assert result["status"] == "error"
     assert result["module"] == "visual_grounding"
-    assert result["module_version"] == "0.1.0"
+    assert result["module_version"] == "0.2.0"
     assert result["error_type"] == error_type
     assert isinstance(result["inference_time_ms"], float)
 

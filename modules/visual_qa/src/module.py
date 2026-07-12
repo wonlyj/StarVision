@@ -21,6 +21,7 @@ from modules.visual_qa.src.utils import (
     should_refuse,
 )
 from shared.mllm_runtime import get_shared_mllm_handle
+from shared.generation import generate_with_model
 
 
 logger = logging.getLogger(__name__)
@@ -164,18 +165,20 @@ class VisualQAModule(BaseModule):
                 return_tensors="pt",
             )
             model_inputs = dict(model_inputs)
-            model_inputs.setdefault("prompt", chat_text)
+            prompt_text = chat_text
         else:
             model_inputs = {
                 "prompt": prompt,
                 "image_count": 1,
             }
+            prompt_text = prompt
         return {
             "model_inputs": model_inputs,
             "input_token_count": input_token_count(model_inputs),
             "question": question,
             "question_type": question_type,
             "language": language,
+            "prompt": prompt_text,
         }
 
     def infer(self, processed_inputs: Dict[str, Any]) -> Any:
@@ -189,8 +192,15 @@ class VisualQAModule(BaseModule):
                 "question_type": processed_inputs["question_type"],
                 "language": processed_inputs["language"],
             })
+            outputs = self.model.generate(**model_inputs)
+        else:
+            outputs = generate_with_model(
+                self.model,
+                model_inputs,
+                fallback_device=self.device,
+            )
         return {
-            "outputs": self.model.generate(**model_inputs),
+            "outputs": outputs,
             "input_token_count": processed_inputs.get("input_token_count", 0),
         }
 

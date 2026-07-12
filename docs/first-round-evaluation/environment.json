@@ -1,0 +1,11 @@
+{
+  "python": "3.11.15",
+  "executable": "D:\\anaconda3\\envs\\starvision\\python.exe",
+  "platform": "Windows-10-10.0.22631-SP0",
+  "torch": "2.11.0+cu128",
+  "transformers": "5.12.1",
+  "cuda": "12.8",
+  "cuda_available": true,
+  "gpu": "NVIDIA GeForce RTX 5060",
+  "gpu_memory_bytes": 8546353152
+}

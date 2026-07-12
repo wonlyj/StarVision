@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Iterable, Sequence
+from typing import Any, Dict, Iterable, Mapping, Sequence
 import math
 import re
 
@@ -23,6 +23,8 @@ OBJECT_TYPE_ALIASES = {
     "bus": "vehicle",
     "buses": "vehicle",
     "vehicles": "vehicle",
+    "small-vehicle": "vehicle",
+    "large-vehicle": "vehicle",
     "ships": "ship",
     "boats": "ship",
     "boat": "ship",
@@ -158,6 +160,42 @@ def decode_detector_output(
     return kept[:max_detections]
 
 
+def decode_detector_outputs(
+    raw_output: torch.Tensor | Mapping[str, torch.Tensor],
+    *,
+    class_index: int,
+    min_confidence: float,
+    nms_iou_threshold: float,
+    max_detections: int,
+) -> list[Dict[str, Any]]:
+    """Decode either legacy output or all feature-pyramid levels."""
+    if isinstance(raw_output, torch.Tensor):
+        return decode_detector_output(
+            raw_output,
+            class_index=class_index,
+            min_confidence=min_confidence,
+            nms_iou_threshold=nms_iou_threshold,
+            max_detections=max_detections,
+        )
+    if not isinstance(raw_output, Mapping):
+        raise TypeError("Detector output must be a tensor or a scale mapping")
+
+    detections: list[Dict[str, Any]] = []
+    for scale in ("p3", "p4", "p5"):
+        if scale not in raw_output:
+            raise ValueError(f"Detector output is missing scale '{scale}'")
+        detections.extend(
+            decode_detector_output(
+                raw_output[scale],
+                class_index=class_index,
+                min_confidence=min_confidence,
+                nms_iou_threshold=1.0,
+                max_detections=max_detections,
+            )
+        )
+    return non_max_suppression(detections, nms_iou_threshold)[:max_detections]
+
+
 def non_max_suppression(
     detections: Iterable[Dict[str, Any]],
     iou_threshold: float,
@@ -168,6 +206,23 @@ def non_max_suppression(
         key=lambda item: float(item["confidence"]),
         reverse=True,
     )
+    if not ordered:
+        return []
+    try:
+        from torchvision.ops import nms
+
+        boxes = torch.tensor(
+            [item["bbox"] for item in ordered],
+            dtype=torch.float32,
+        )
+        scores = torch.tensor(
+            [float(item["confidence"]) for item in ordered],
+            dtype=torch.float32,
+        )
+        kept_indices = nms(boxes, scores, float(iou_threshold)).tolist()
+        return [ordered[int(index)] for index in kept_indices]
+    except (ImportError, OSError, RuntimeError):
+        pass
     kept: list[Dict[str, Any]] = []
     while ordered:
         current = ordered.pop(0)

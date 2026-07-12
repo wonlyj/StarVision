@@ -53,6 +53,13 @@ class OverridesCallModule(AcceptedModule):
         return {"status": "success"}
 
 
+class ProductionOnlyModule(AcceptedModule):
+    def _load_model(self):
+        if self.config.get("mock_mode"):
+            raise RuntimeError("real acceptance must disable mock mode")
+        return object()
+
+
 def script_main(argv=None):
     assert argv == ["--dry-run"]
     return 0
@@ -90,6 +97,33 @@ def test_acceptance_runner_passes_static_and_smoke_contracts():
     assert report.passed
     assert report.status == "pass"
     assert all(check.status == "pass" for check in report.checks)
+
+
+def test_acceptance_runner_real_call_disables_mock_mode():
+    runner = ModuleAcceptanceRunner(
+        module_specs={
+            "accepted": ("fake.accepted.module", "AcceptedModule")
+        },
+        importer=build_importer(ProductionOnlyModule),
+    )
+
+    report = runner.run(
+        "accepted",
+        {"device": "cpu", "precision": "fp32", "mock_mode": True},
+        run_script_dry_run=False,
+        real_input={"value": "ok"},
+    )
+
+    assert report.passed
+    assert any(
+        check.name == "real_output_schema" and check.status == "pass"
+        for check in report.checks
+    )
+    performance = next(
+        check for check in report.checks if check.name == "real_performance"
+    )
+    assert performance.status == "pass"
+    assert performance.details["inference_time_ms"] is not None
 
 
 def test_acceptance_runner_rejects_call_override():
@@ -135,7 +169,7 @@ def test_acceptance_runner_reports_invalid_schema_without_crashing():
         for check in report.checks
     )
     assert any(
-        check.name == "smoke_prerequisites"
+        check.name == "call_prerequisites"
         for check in report.checks
     )
 

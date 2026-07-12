@@ -15,10 +15,12 @@ from modules.change_captioning.src.utils import (
     input_token_count,
     load_rgb_images,
     reject_unknown_inputs,
+    render_chat_text,
     resolve_detailed,
     resolve_language,
 )
 from shared.mllm_runtime import get_shared_mllm_handle
+from shared.generation import generate_with_model
 
 
 logger = logging.getLogger(__name__)
@@ -109,8 +111,14 @@ class ChangeCaptioningModule(BaseModule):
         prompt = build_prompt(language, detailed)
         processor = getattr(self.model, "processor", None)
         if callable(processor):
+            chat_text = render_chat_text(
+                processor,
+                prompt=prompt,
+                images=images,
+                add_generation_prompt=True,
+            )
             model_inputs = processor(
-                text=[prompt],
+                text=[chat_text],
                 images=images,
                 return_tensors="pt",
             )
@@ -130,13 +138,24 @@ class ChangeCaptioningModule(BaseModule):
     def infer(self, processed_inputs: Dict[str, Any]) -> Any:
         """Generate caption tokens or text with the active adapter."""
         model_inputs = dict(processed_inputs["model_inputs"])
+        model_inputs.setdefault(
+            "max_new_tokens",
+            int(self.config.get("max_caption_length", 150)),
+        )
         if getattr(self.model, "is_dummy", False):
             model_inputs.update({
                 "language": processed_inputs["language"],
                 "detailed": processed_inputs["detailed"],
             })
+            outputs = self.model.generate(**model_inputs)
+        else:
+            outputs = generate_with_model(
+                self.model,
+                model_inputs,
+                fallback_device=self.device,
+            )
         return {
-            "outputs": self.model.generate(**model_inputs),
+            "outputs": outputs,
             "input_token_count": processed_inputs.get("input_token_count", 0),
         }
 

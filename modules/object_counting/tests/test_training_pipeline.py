@@ -10,7 +10,12 @@ import torch
 from PIL import Image
 
 from modules.object_counting.src.module import ObjectCountingModule
-from modules.object_counting.src.model import TinyObjectDetector
+from modules.object_counting.src.model import (
+    MultiScaleObjectDetector,
+    TinyObjectDetector,
+    build_detector,
+    load_detector_checkpoint,
+)
 from modules.object_counting.src.training import DetectionLoss, train_detector
 
 
@@ -25,20 +30,21 @@ def _make_training_vrsbench(root: Path) -> None:
             Image.new("RGB", (48, 48), color=(40 + index * 20, 90, 130)).save(
                 image_dir / image_name
             )
+            objects = [] if index == 1 else [
+                {
+                    "obj_cls": "vehicle",
+                    "obj_coord": [0.15, 0.2, 0.35, 0.45],
+                    "flag": False,
+                },
+                {
+                    "obj_cls": "ship",
+                    "obj_coord": [0.55, 0.55, 0.8, 0.8],
+                    "flag": False,
+                },
+            ]
             annotation = {
                 "image": image_name,
-                "objects": [
-                    {
-                        "obj_cls": "vehicle",
-                        "obj_coord": [0.15, 0.2, 0.35, 0.45],
-                        "flag": False,
-                    },
-                    {
-                        "obj_cls": "ship",
-                        "obj_coord": [0.55, 0.55, 0.8, 0.8],
-                        "flag": False,
-                    },
-                ],
+                "objects": objects,
                 "qa_pairs": [],
             }
             (annotation_dir / f"{split}_{index:04d}.json").write_text(
@@ -56,12 +62,15 @@ def test_train_detector_saves_loadable_checkpoint(tmp_path: Path) -> None:
         "precision": "fp32",
         "input_size": [32, 32],
         "model_width": 4,
-        "class_names": ["vehicle", "ship"],
+        "class_names": ["vehicle", "ship", "building"],
         "min_confidence": 0.0,
         "nms_iou_threshold": 0.5,
         "max_detections": 4,
         "training": {
             "seed": 7,
+            "split_seed": 0,
+            "dev_fraction": 0.5,
+            "validation_negative_classes_per_image": 1,
             "weight_decay": 0.0,
             "gradient_clip_norm": 1.0,
             "loss": {
@@ -95,6 +104,10 @@ def test_train_detector_saves_loadable_checkpoint(tmp_path: Path) -> None:
     assert checkpoint.is_file()
     assert Path(result["last_checkpoint"]).is_file()
     assert result["best_metrics"]["samples"] > 0
+    assert result["validation_source"] == "train_dev"
+    assert result["data_summary"]["train_images"] == 1
+    assert result["data_summary"]["dev_images"] == 1
+    assert result["best_metrics"]["negative_queries"]["samples"] == 1
 
     module = ObjectCountingModule({
         "device": "cpu",
@@ -130,6 +143,141 @@ def test_detection_loss_accepts_half_positive_weights() -> None:
     losses = criterion(raw_output, [target])
 
     assert torch.isfinite(losses["loss"])
+
+
+def test_multiscale_detector_exposes_stride_8_16_32_outputs() -> None:
+    model = build_detector(
+        architecture="tiny_multiscale",
+        class_names=["vehicle", "ship"],
+        width=8,
+    )
+
+    outputs = model(torch.zeros((2, 3, 64, 64)))
+
+    assert isinstance(model, MultiScaleObjectDetector)
+    assert {name: tuple(value.shape) for name, value in outputs.items()} == {
+        "p3": (2, 7, 8, 8),
+        "p4": (2, 7, 4, 4),
+        "p5": (2, 7, 2, 2),
+    }
+
+
+def test_multiscale_checkpoint_roundtrip_preserves_architecture(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "multiscale.pth"
+    model = build_detector(
+        architecture="tiny_multiscale",
+        class_names=["ship"],
+        width=8,
+    )
+    torch.save({
+        "state_dict": model.state_dict(),
+        "class_names": ["ship"],
+        "model_config": {"width": 8, "architecture": "tiny_multiscale"},
+    }, checkpoint)
+
+    loaded, metadata = load_detector_checkpoint(str(checkpoint))
+
+    assert isinstance(loaded, MultiScaleObjectDetector)
+    assert metadata["model_config"]["architecture"] == "tiny_multiscale"
+
+
+def test_detection_loss_accepts_multiscale_outputs() -> None:
+    model = build_detector(
+        architecture="tiny_multiscale",
+        class_names=["vehicle", "ship"],
+        width=8,
+    )
+    outputs = model(torch.zeros((1, 3, 64, 64)))
+    target = {
+        "boxes": torch.tensor([
+            [0.1, 0.1, 0.16, 0.16],
+            [0.2, 0.2, 0.8, 0.8],
+        ]),
+        "labels": torch.tensor([0, 1]),
+        "scores": torch.ones(2),
+        "is_soft": False,
+    }
+
+    losses = DetectionLoss(num_classes=2)(outputs, [target])
+
+    assert torch.isfinite(losses["loss"])
+    assert losses["positive_cells"] == 2
+
+
+def test_count_loss_penalizes_extra_predicted_instances() -> None:
+    criterion = DetectionLoss(num_classes=1, count_loss_weight=1.0)
+    target = {
+        "boxes": torch.tensor([[0.1, 0.1, 0.3, 0.9]], dtype=torch.float32),
+        "labels": torch.tensor([0], dtype=torch.long),
+        "scores": torch.ones(1),
+        "is_soft": False,
+    }
+    calibrated = torch.full((1, 6, 1, 2), -10.0)
+    calibrated[:, 4:, :, 0] = 10.0
+    overcounting = calibrated.clone()
+    overcounting[:, 4:, :, 1] = 10.0
+
+    calibrated_loss = criterion(calibrated, [target])["count_loss"]
+    overcounting_loss = criterion(overcounting, [target])["count_loss"]
+
+    assert overcounting_loss > calibrated_loss + 0.05
+
+
+def test_teacher_loss_has_no_background_gradient_on_uncovered_image() -> None:
+    criterion = DetectionLoss(num_classes=1, distill_weight=0.5)
+    raw = torch.zeros((2, 6, 2, 2), requires_grad=True)
+    targets = [
+        {
+            "boxes": torch.zeros((0, 4)),
+            "labels": torch.zeros((0,), dtype=torch.long),
+            "scores": torch.zeros((0,)),
+            "teacher_boxes": torch.tensor([[0.1, 0.1, 0.3, 0.3]]),
+            "teacher_labels": torch.tensor([0]),
+            "teacher_scores": torch.tensor([0.9]),
+        },
+        {
+            "boxes": torch.zeros((0, 4)),
+            "labels": torch.zeros((0,), dtype=torch.long),
+            "scores": torch.zeros((0,)),
+        },
+    ]
+    result = criterion._add_teacher_loss({"loss": raw.sum() * 0.0}, raw, targets)
+
+    result["loss"].backward()
+
+    assert raw.grad is not None
+    assert torch.count_nonzero(raw.grad[0]) > 0
+    assert torch.count_nonzero(raw.grad[1]) == 0
+
+
+def test_object_counting_module_loads_multiscale_checkpoint(tmp_path: Path) -> None:
+    checkpoint = tmp_path / "multiscale_module.pth"
+    model = build_detector(
+        architecture="tiny_multiscale",
+        class_names=["ship"],
+        width=8,
+    )
+    torch.save({
+        "state_dict": model.state_dict(),
+        "class_names": ["ship"],
+        "model_config": {"width": 8, "architecture": "tiny_multiscale"},
+    }, checkpoint)
+    image = tmp_path / "scene.png"
+    Image.new("RGB", (64, 64), color=(30, 80, 120)).save(image)
+
+    module = ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": False,
+        "checkpoint": str(checkpoint),
+        "input_size": [64, 64],
+        "min_confidence": 0.99,
+        "max_detections": 4,
+    })
+    result = module({"image": str(image), "object_type": "ship"})
+
+    assert result["status"] == "success"
+    assert result["count"] == 0
 
 
 @pytest.mark.skipif(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 import re
 
 from PIL import Image
@@ -78,6 +78,48 @@ def build_prompt(language: str, detailed: bool) -> str:
         + "\u8bf7\u7b80\u8981\u63cf\u8ff0\u8fd9\u4e24\u5f20\u9065\u611f"
         + "\u56fe\u50cf\u4e4b\u95f4\u53d1\u751f\u4e86\u4ec0\u4e48\u53d8\u5316\u3002"
     )
+
+
+def build_chat_messages(
+    *,
+    prompt: str,
+    images: List[Any],
+    caption: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Build Qwen2-VL chat messages with two explicit image items."""
+    text = _strip_leading_image_tokens(prompt)
+    content = [{"type": "image", "image": image} for image in images]
+    content.append({"type": "text", "text": text})
+    messages: list[dict[str, Any]] = [{"role": "user", "content": content}]
+    if caption is not None:
+        messages.append({"role": "assistant", "content": str(caption)})
+    return messages
+
+
+def render_chat_text(
+    processor: Any,
+    *,
+    prompt: str,
+    images: List[Any],
+    caption: Optional[str] = None,
+    add_generation_prompt: bool = True,
+) -> str:
+    """Render chat-template text, falling back to the legacy prompt string."""
+    apply_chat_template = getattr(processor, "apply_chat_template", None)
+    if callable(apply_chat_template):
+        return str(apply_chat_template(
+            build_chat_messages(prompt=prompt, images=images, caption=caption),
+            tokenize=False,
+            add_generation_prompt=add_generation_prompt,
+        ))
+    if caption is not None:
+        return f"{prompt}\n{caption}"
+    return prompt
+
+
+def _strip_leading_image_tokens(prompt: str) -> str:
+    """Remove literal leading image tokens when chat content carries images."""
+    return re.sub(r"^(?:<image>\s*)+", "", prompt).strip()
 
 
 def count_words(caption: str, language: str) -> int:
