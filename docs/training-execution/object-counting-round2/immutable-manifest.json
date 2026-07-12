@@ -1,0 +1,75 @@
+{
+  "schema_version": "1.0",
+  "module": "object_counting",
+  "purpose": "second-round controlled training on Linux RTX 4090",
+  "source": {
+    "required_branch": "main",
+    "required_ancestor_commit": "474f2ada8d04436f91cee9522b73908e039f59e5",
+    "required_clean_worktree": true,
+    "locked_trees": {
+      "modules/object_counting": "2c516556490f003ac54ccb20f13b3a8d2182ab61"
+    },
+    "locked_blobs": {
+      "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
+      "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
+      "modules/object_counting/configs/default.yaml": "dbaca10de715daa4c420248c3a7f29bcaebe3a75",
+      "modules/object_counting/configs/round2_supervised.yaml": "49f37dc96726bf012453f05a5e19f8344b7720a2",
+      "modules/object_counting/configs/round2_distillation.yaml": "ca4cb1d6a47a4b56cdf925c443209b34290debfa",
+      "modules/object_counting/configs/round2_search_space.yaml": "9e743a6a6a2a71cbcff9f23e3ab982aa489992dc"
+    },
+    "forbidden_git_commands": ["commit", "push", "merge", "rebase", "reset", "checkout", "switch"]
+  },
+  "write_policy": {
+    "allowed_output_root": "modules/object_counting/outputs/round2",
+    "forbidden_paths": ["modules/object_counting", "configs", "shared", "scripts", "orchestrator", "datasets", "models"],
+    "allowed_generated_artifacts": ["manifests", "checkpoints", "logs", "metrics", "resource_samples", "config_snapshots", "teacher_audit"]
+  },
+  "fixed_data_protocol": {
+    "dataset": "VRSBench hard boxes",
+    "split_seed": 42,
+    "augmentation_seed": 42,
+    "dev_fraction": 0.1,
+    "augmentation_mode": "dynamic in-memory; source dataset remains read-only",
+    "official_val_policy": "final evaluation only; never select hyperparameters with official val",
+    "mme_realworld_policy": "post-selection stress test only; never train, calibrate or select checkpoints with it"
+  },
+  "fixed_training_protocol": {
+    "architecture": "tiny_multiscale",
+    "precision": "bf16",
+    "epochs": 120,
+    "num_workers": 8,
+    "model_seeds": [42, 17, 73],
+    "validation_negative_classes_per_image": 3,
+    "selection_authority": "human only"
+  },
+  "supervised_search": {
+    "order": ["learning_rate", "model_width", "count_loss_weight", "batch_size"],
+    "screen_seed": 42,
+    "learning_rates": [0.0003, 0.001, 0.003],
+    "model_widths": [24, 32],
+    "count_loss_weights": [0.1, 0.2, 0.5],
+    "batch_sizes": [16, 32],
+    "initial_values": {"model_width": 24, "count_loss_weight": 0.2, "batch_size": 32},
+    "replication_seeds": [17, 73],
+    "full_val_per_seed": true
+  },
+  "teacher_and_distillation": {
+    "teacher_generation_by_training_agent": "forbidden",
+    "required_teacher_inputs": ["TEACHER_MANIFEST", "TEACHER_METADATA"],
+    "required_gate": "teacher_audit.json gate.passed=true with matching manifest/provenance/resource evidence",
+    "distill_weights": [0.1, 0.25, 0.5],
+    "hard_label_weight": 1.0,
+    "replication_seeds": [17, 73],
+    "full_val_per_seed": true
+  },
+  "selection_files": [
+    "selection_supervised_lr.json",
+    "selection_supervised_width.json",
+    "selection_supervised_count.json",
+    "selection_supervised_batch.json",
+    "selection_distillation.json",
+    "selection_deployment.json"
+  ],
+  "selection_policy": "selection files reside in APPROVAL_ROOT, which must be human-controlled and read-only to the training agent; each selection must cite reviewed evidence",
+  "failure_policy": "stop immediately; do not edit code or parameters; preserve command, traceback, git state, GPU log and output path"
+}
