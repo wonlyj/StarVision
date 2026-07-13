@@ -77,6 +77,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "adapter_output": args.output,
         "prepared_output": args.prepared_output,
         "lora_r": args.lora_r,
+        "lora_alpha": args.lora_alpha,
+        "lora_dropout": 0.05,
         "lora_target_modules": [
             name.strip()
             for name in args.lora_target_modules.split(",")
@@ -84,10 +86,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ],
         "epochs": args.epochs,
         "batch_size": args.batch_size,
+        "gradient_accumulation_steps": args.gradient_accumulation_steps,
+        "learning_rate": args.learning_rate,
+        "early_stopping_patience": args.early_stopping_patience,
         "precision": args.precision,
         "language": args.language,
         "changed_pair_weight": args.changed_pair_weight,
         "max_caption_tokens": args.max_caption_tokens,
+        "quantization": {
+            "load_in_4bit": bool(args.use_4bit),
+            "compute_dtype": args.precision,
+            "quant_type": "nf4" if args.use_4bit else None,
+            "double_quant": bool(args.use_4bit),
+        },
+        "optimizer": "paged_adamw_8bit",
+        "scheduler": "cosine",
+        "warmup_ratio": 0.03,
+        "weight_decay": 0.0,
         "seeds": {
             "split": args.split_seed,
             "augmentation": args.augmentation_seed,

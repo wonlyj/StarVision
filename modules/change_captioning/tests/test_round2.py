@@ -148,6 +148,12 @@ def test_round2_train_dry_run_records_controlled_parameters(capsys):
         "--changed-pair-weight", "1.5",
         "--eval-jsonl", "dev.jsonl",
         "--early-stopping-patience", "1",
+        "--learning-rate", "0.0001",
+        "--lora-alpha", "64",
+        "--gradient-accumulation-steps", "4",
+        "--max-caption-tokens", "150",
+        "--use-4bit",
+        "--precision", "bf16",
         "--lora-target-modules", "q_proj,k_proj,v_proj,o_proj",
     ])
 
@@ -160,6 +166,17 @@ def test_round2_train_dry_run_records_controlled_parameters(capsys):
         "model": 42,
     }
     assert plan["changed_pair_weight"] == 1.5
+    assert plan["learning_rate"] == 0.0001
+    assert plan["lora_alpha"] == 64
+    assert plan["gradient_accumulation_steps"] == 4
+    assert plan["early_stopping_patience"] == 1
+    assert plan["max_caption_tokens"] == 150
+    assert plan["quantization"] == {
+        "load_in_4bit": True,
+        "compute_dtype": "bf16",
+        "quant_type": "nf4",
+        "double_quant": True,
+    }
     assert plan["eval_jsonl"] == "dev.jsonl"
     assert plan["lora_target_modules"] == [
         "q_proj", "k_proj", "v_proj", "o_proj",
