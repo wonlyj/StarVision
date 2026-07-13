@@ -1,0 +1,22 @@
+{
+  "selected_candidate": "<clean_uniform_v1 or clean_weak_rebalance_v1>",
+  "selected_screen_checkpoint": "runs/screen/<candidate>/seed_42/adapter",
+  "reuse_selected_seed_42_screen_adapter": true,
+  "screening_run_directories": [
+    "runs/screen/clean_uniform_v1/seed_42",
+    "runs/screen/clean_weak_rebalance_v1/seed_42"
+  ],
+  "selection_basis": {
+    "strict_dev_accuracy": "<comparison>",
+    "equivalent_dev_accuracy": "<comparison>",
+    "weak_type_metrics": "<direction/reasoning/size/position/object_category comparison>",
+    "common_type_regression_check": "<presence/scene/color comparison>",
+    "eval_loss": "<comparison>",
+    "resource_and_failure_review": "<summary>",
+    "human_rationale": "<why this candidate/checkpoint is approved>"
+  },
+  "approved_by": "<human name>",
+  "approved_at_utc": "<YYYY-MM-DDTHH:MM:SSZ>",
+  "immutable_manifest_sha256": "<sha256sum immutable-manifest.json>",
+  "notes": "This file must be written by a human after both screen candidates finish."
+}

@@ -27,10 +27,10 @@ QUESTION_TYPE_HINTS = (
     ("presence", ("is there", "are there", "whether", "\u662f\u5426", "\u6709\u6ca1\u6709")),
     ("color", ("color", "colour", "\u989c\u8272", "\u4ec0\u4e48\u8272")),
     ("shape", ("shape", "\u5f62\u72b6", "\u4ec0\u4e48\u5f62")),
-    ("size", ("size", "large", "small", "\u5927\u5c0f", "\u591a\u5927")),
-    ("position", ("where", "located", "position", "\u4f4d\u7f6e", "\u54ea\u91cc", "\u4f55\u5904")),
     ("direction", ("direction", "heading", "toward", "\u65b9\u5411", "\u671d\u54ea")),
     ("reasoning", ("why", "reason", "because", "\u4e3a\u4ec0\u4e48", "\u539f\u56e0")),
+    ("position", ("where", "located", "position", "\u4f4d\u7f6e", "\u54ea\u91cc", "\u4f55\u5904")),
+    ("size", ("size", "large", "small", "\u5927\u5c0f", "\u591a\u5927")),
     ("object_category", ("what object", "what type", "what is in", "category", "\u6709\u4ec0\u4e48", "\u4ec0\u4e48\u7c7b\u578b", "\u7c7b\u522b")),
 )
 
@@ -43,6 +43,26 @@ REFUSAL_MARKERS = (
     "\u4e0d\u80fd",
     "\u4e0d\u786e\u5b9a",
 )
+
+EQUIVALENT_ANSWER_ALIASES = {
+    "aircraft": "aircraft",
+    "airplane": "aircraft",
+    "plane": "aircraft",
+}
+
+NUMBER_WORDS = {
+    "zero": "0",
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
 
 
 def reject_unknown_inputs(inputs: Dict[str, Any], schema: Dict[str, Any]) -> None:
@@ -101,14 +121,14 @@ def build_prompt(
     question_type: str,
     language: str,
     refusal_enabled: bool = True,
+    include_question_type: bool = True,
 ) -> str:
     """Build the text-only VQA instruction for chat-template rendering."""
     if language == "en":
-        prompt = (
-            "Answer the remote-sensing visual question with a short phrase.\n"
-            + f"Question type: {question_type}.\n"
-            + f"Question: {question}"
-        )
+        prompt = "Answer the remote-sensing visual question with a short phrase."
+        if include_question_type:
+            prompt += f"\nQuestion type: {question_type}."
+        prompt += f"\nQuestion: {question}"
         if refusal_enabled:
             prompt += (
                 "\nIf the image does not contain enough evidence, answer: "
@@ -118,10 +138,11 @@ def build_prompt(
 
     prompt = (
         "\u8bf7\u6839\u636e\u9065\u611f\u56fe\u50cf\u7528\u7b80\u77ed"
-        + "\u8bcd\u8bed\u56de\u7b54\u95ee\u9898\u3002\n"
-        + f"\u95ee\u9898\u7c7b\u578b\uff1a{question_type}\u3002\n"
-        + f"\u95ee\u9898\uff1a{question}"
+        + "\u8bcd\u8bed\u56de\u7b54\u95ee\u9898\u3002"
     )
+    if include_question_type:
+        prompt += f"\n\u95ee\u9898\u7c7b\u578b\uff1a{question_type}\u3002"
+    prompt += f"\n\u95ee\u9898\uff1a{question}"
     if refusal_enabled:
         prompt += (
             "\n\u5982\u679c\u56fe\u50cf\u8bc1\u636e\u4e0d\u8db3\uff0c"
@@ -256,6 +277,29 @@ def normalize_answer(answer: Any) -> str:
     if text in no_map:
         return no_map[text]
     return text
+
+
+def normalize_equivalent_answer(answer: Any) -> str:
+    """Normalize conservative formatting and known remote-sensing aliases."""
+    text = normalize_answer(answer)
+    if text in NUMBER_WORDS:
+        return NUMBER_WORDS[text]
+    compact = re.sub(r"[\s\-_]+", "", text)
+    return EQUIVALENT_ANSWER_ALIASES.get(compact, compact)
+
+
+def answers_equivalent(
+    prediction: Any,
+    reference: Any,
+    acceptable_answers: Optional[list[Any]] = None,
+) -> bool:
+    """Return whether answers match under the conservative local audit rule."""
+    predicted = normalize_equivalent_answer(prediction)
+    candidates = [reference, *(acceptable_answers or [])]
+    return any(
+        predicted == normalize_equivalent_answer(candidate)
+        for candidate in candidates
+    )
 
 
 def _strip_answer_prefix(text: str) -> str:

@@ -90,7 +90,9 @@ python3 -u -m modules.visual_qa.scripts.train \
 | Size | 0.542038 |
 | Direction | 0.442348 |
 
-结论：第一轮 VRSBench VQA 全量评测可作为有效训练结果；弱项集中在 direction、size、position、object_category。若进入第二轮优化，优先做题型重加权或补充对应题型样本。
+结论（2026-07-13 复核后修订）：该表保留为第一轮历史记录和真实链路证据，但不能作为
+干净监督 baseline。首轮 collator 在 left padding 下发生 prompt-label 泄漏，且
+`object quantity` 被并入 `object_category`；旧的分题型表和拒答指标口径不可直接用于二轮选型。
 
 ## 推理路径验收
 
@@ -129,4 +131,20 @@ docs/training-results/visual_qa_real_acceptance.json
 1. 保留 `modules/visual_qa/weights/lora_adapter/` 作为队长本机默认生产路径。
 2. 补一次不覆盖 `adapter_path` 的默认配置真实验收。
 3. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
-4. 若要二轮优化，优先处理 direction、size、position、object_category 题型。
+4. 二轮从基座重新初始化 LoRA，不续训受污染的第一轮 adapter。
+5. 按 `docs/second-round-improvement/visual_qa.md` 与受控执行包完成两候选筛选；
+   在人工 selection 前不运行其余 seed 或完整官方 eval。
+
+## 第二轮开发阶段状态（2026-07-13）
+
+- 已修复 answer-only 标签遮罩，并用真实 Qwen2-VL processor 覆盖 left-padding 变长 batch。
+- 已接入 VRSBench `Annotations_train` 人工题型；真实 prepare 为 85,813 条。
+- 固定图像级划分 seed 20260713：train 77,286 / dev 8,527，图像 18,234 / 2,026，
+  两侧图像无交集。
+- 已将 split seed、type-rebalance seed 20260714 与 model seed 分开。
+- 已增加从指定 adapter 经生产共享 MLLM 路径生成预测、strict/equivalent 分项指标和
+  refusal 可计算状态。
+- 已核验 MME Remote Sensing 子集 3,738 条，但其只覆盖 position/color/quantity，
+  E/refusal 仅 14 条，因此不进入本轮主筛选矩阵。
+- 本机 dry-run 与真实 8-bit init-only 成功；尚未执行正式训练 step、4090 搜索、
+  三 seed、完整 val、正式资源测量或最终生产权重。

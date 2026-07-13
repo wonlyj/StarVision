@@ -299,3 +299,29 @@ def test_extract_answer_strips_prompt_tokens_and_prefix():
 def test_question_type_and_answer_normalization_helpers():
     assert classify_question_type("How many ships are visible?") == "quantity"
     assert normalize_answer(" Answer: YES ") == "yes"
+
+
+def test_inferred_question_type_is_not_injected_as_a_prompt_hint():
+    module = build_mock_module()
+
+    inferred = module.preprocess({
+        "image": SCENE,
+        "question": "What is visible in this image?",
+        "language": "en",
+    })
+    explicit = module.preprocess({
+        "image": SCENE,
+        "question": "What is visible in this image?",
+        "question_type": "object_category",
+        "language": "en",
+    })
+
+    assert "Question type:" not in inferred["prompt"]
+    assert "Question type: object_category." in explicit["prompt"]
+
+
+def test_direction_hint_takes_precedence_over_size_adjectives():
+    assert (
+        classify_question_type("Which direction is the small ship heading?")
+        == "direction"
+    )

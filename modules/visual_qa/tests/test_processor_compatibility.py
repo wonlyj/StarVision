@@ -75,3 +75,51 @@ def test_training_collator_uses_qwen_chat_template_for_image_tokens():
     assert token_count > 0
     assert "labels" in batch
     assert "pixel_values" in batch
+
+
+def test_training_collator_masks_the_full_prompt_with_left_padding():
+    """Only assistant targets remain trainable for variable-length prompts."""
+    if not MODEL_PATH.is_dir():
+        pytest.skip("local Qwen2-VL processor is not available")
+    transformers = pytest.importorskip("transformers")
+
+    processor = transformers.AutoProcessor.from_pretrained(
+        MODEL_PATH,
+        local_files_only=True,
+        trust_remote_code=True,
+    )
+    processor.tokenizer.padding_side = "left"
+    collator = VQATrainingCollator(processor)
+    features = []
+    for question, question_type, answer in (
+        ("Is there a station?", "presence", "Yes"),
+        (
+            "What is the shape of the chimney opening near the large building?",
+            "shape",
+            "Circular",
+        ),
+    ):
+        features.append({
+            "messages": [{
+                "role": "user",
+                "content": build_prompt(
+                    question=question,
+                    question_type=question_type,
+                    language="en",
+                ),
+            }],
+            "images": [str(SCENE)],
+            "answer": answer,
+        })
+
+    batch = collator(features)
+
+    for row, expected_answer in enumerate(("Yes", "Circular")):
+        active_ids = batch["labels"][row][batch["labels"][row] != -100]
+        decoded = processor.tokenizer.decode(
+            active_ids.tolist(),
+            skip_special_tokens=False,
+        )
+        assert expected_answer in decoded
+        assert "Question type" not in decoded
+        assert "<|im_start|>assistant" not in decoded
