@@ -5,11 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional, Sequence
 import argparse
+import inspect
 import json
+import random
 import sys
 
 from modules.change_captioning.src.dataset import (
     prepare_caption_conversations,
+    prepare_round2_split_files,
     write_jsonl,
 )
 from modules.change_captioning.src.utils import render_chat_text
@@ -23,8 +26,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-root")
     parser.add_argument("--annotation-file")
     parser.add_argument("--train-jsonl")
+    parser.add_argument("--eval-jsonl")
     parser.add_argument("--prepare-only", action="store_true")
+    parser.add_argument("--prepare-round2", action="store_true")
     parser.add_argument("--prepared-output", default="outputs/change_captioning/train.jsonl")
+    parser.add_argument("--fit-output")
+    parser.add_argument("--dev-output")
+    parser.add_argument("--dev-fraction", type=float, default=0.1)
+    parser.add_argument("--language", default="zh", choices=["zh", "en"])
+    parser.add_argument("--split-seed", type=int, default=20260710)
+    parser.add_argument("--augmentation-seed", type=int, default=3407)
+    parser.add_argument("--model-seed", type=int, default=42)
+    parser.add_argument("--changed-pair-weight", type=float, default=1.0)
+    parser.add_argument("--early-stopping-patience", type=int, default=1)
     parser.add_argument("--base-model", default="Qwen/Qwen2-VL-2B-Instruct")
     parser.add_argument("--output", default="modules/change_captioning/weights/lora_adapter")
     parser.add_argument("--lora-r", type=int, default=64)
@@ -62,9 +76,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "adapter_output": args.output,
         "prepared_output": args.prepared_output,
         "lora_r": args.lora_r,
+        "lora_target_modules": [
+            name.strip()
+            for name in args.lora_target_modules.split(",")
+            if name.strip()
+        ],
         "epochs": args.epochs,
         "batch_size": args.batch_size,
         "precision": args.precision,
+        "language": args.language,
+        "changed_pair_weight": args.changed_pair_weight,
+        "seeds": {
+            "split": args.split_seed,
+            "augmentation": args.augmentation_seed,
+            "model": args.model_seed,
+        },
         "requires": [
             "LEVIR-MCI image pairs with five reference captions per pair",
             "Qwen2-VL-2B base model available on the AutoDL instance",
@@ -72,12 +98,44 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
     if args.data_root:
         plan["data_root"] = args.data_root
+    if args.eval_jsonl:
+        plan["eval_jsonl"] = args.eval_jsonl
 
     if args.dry_run:
         print_json(plan)
         return 0
 
     try:
+        if args.prepare_round2:
+            if not args.data_root:
+                raise ValueError("--data-root is required with --prepare-round2")
+            if not args.annotation_file:
+                raise ValueError("--annotation-file is required with --prepare-round2")
+            if not args.fit_output or not args.dev_output:
+                raise ValueError(
+                    "--fit-output and --dev-output are required with --prepare-round2"
+                )
+            summary = prepare_round2_split_files(
+                args.data_root,
+                args.annotation_file,
+                args.fit_output,
+                args.dev_output,
+                split_seed=args.split_seed,
+                dev_fraction=args.dev_fraction,
+                language=args.language,
+            )
+            print_json({
+                "action": "prepare-round2",
+                "module": "change_captioning",
+                **summary,
+                "fit_output": str(Path(args.fit_output).expanduser().resolve()),
+                "dev_output": str(Path(args.dev_output).expanduser().resolve()),
+                "seeds": {
+                    "split": args.split_seed,
+                    "augmentation": args.augmentation_seed,
+                },
+            })
+            return 0
         train_jsonl = prepare_training_file(args)
         if args.prepare_only:
             print_json({
@@ -110,7 +168,7 @@ def prepare_training_file(args: argparse.Namespace) -> Path:
     records = prepare_caption_conversations(
         args.data_root,
         args.annotation_file,
-        language="zh",
+        language=args.language,
         detailed=True,
     )
     write_jsonl(records, output)
@@ -144,6 +202,67 @@ class CaptionJsonlDataset:
 
     def __getitem__(self, index: int) -> dict[str, Any]:
         return self.records[index]
+
+
+def apply_changed_pair_weight(
+    records: list[dict[str, Any]],
+    changed_pair_weight: float,
+    *,
+    model_seed: int,
+) -> list[dict[str, Any]]:
+    """Deterministically oversample complete changed pairs for one epoch."""
+    if not 1.0 <= changed_pair_weight <= 2.0:
+        raise ValueError("changed_pair_weight must be in [1.0, 2.0]")
+    if changed_pair_weight == 1.0:
+        return list(records)
+    changed_by_id: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        if record.get("changeflag") == 1:
+            changed_by_id.setdefault(str(record.get("id", "")), []).append(record)
+    pair_ids = sorted(pair_id for pair_id in changed_by_id if pair_id)
+    if not pair_ids:
+        raise ValueError("changed_pair_weight requires records with changeflag=1")
+    extra_pair_count = round(len(pair_ids) * (changed_pair_weight - 1.0))
+    selected_ids = set(random.Random(model_seed).sample(pair_ids, extra_pair_count))
+    weighted = list(records)
+    for pair_id in pair_ids:
+        if pair_id in selected_ids:
+            weighted.extend(changed_by_id[pair_id])
+    return weighted
+
+
+def build_training_argument_kwargs(
+    args: argparse.Namespace,
+    output_dir: Path,
+    *,
+    has_eval: bool,
+) -> dict[str, Any]:
+    """Build the deterministic TrainingArguments values for round two."""
+    return {
+        "output_dir": str(output_dir),
+        "num_train_epochs": args.epochs,
+        "per_device_train_batch_size": args.batch_size,
+        "gradient_accumulation_steps": args.gradient_accumulation_steps,
+        "learning_rate": args.learning_rate,
+        "max_steps": args.max_steps,
+        "fp16": args.precision == "fp16",
+        "bf16": args.precision == "bf16",
+        "remove_unused_columns": False,
+        "report_to": [],
+        "save_strategy": "epoch",
+        "eval_strategy": "epoch" if has_eval else "no",
+        "load_best_model_at_end": has_eval,
+        "metric_for_best_model": "eval_loss" if has_eval else None,
+        "greater_is_better": False if has_eval else None,
+        "save_total_limit": 2,
+        "logging_steps": 10,
+        "seed": args.model_seed,
+        "data_seed": args.model_seed,
+        "optim": "paged_adamw_8bit",
+        "lr_scheduler_type": "cosine",
+        "warmup_ratio": 0.03,
+        "weight_decay": 0.0,
+    }
 
 
 class CaptionTrainingCollator:
@@ -225,8 +344,10 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         from transformers import (
             AutoProcessor,
             BitsAndBytesConfig,
+            EarlyStoppingCallback,
             Trainer,
             TrainingArguments,
+            set_seed,
         )
     except ImportError as exc:
         raise RuntimeError(
@@ -235,6 +356,18 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         ) from exc
 
     records = load_jsonl(train_jsonl)
+    eval_records = None
+    if args.eval_jsonl:
+        eval_path = Path(args.eval_jsonl).expanduser().resolve()
+        if not eval_path.is_file():
+            raise FileNotFoundError(f"eval jsonl not found: {eval_path}")
+        eval_records = load_jsonl(eval_path)
+    set_seed(args.model_seed)
+    weighted_records = apply_changed_pair_weight(
+        records,
+        args.changed_pair_weight,
+        model_seed=args.model_seed,
+    )
     model_class = resolve_vision_text_model_class()
     processor = AutoProcessor.from_pretrained(
         args.base_model,
@@ -266,25 +399,30 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
     )
     model = get_peft_model(model, lora_config)
     output_dir = Path(args.output).expanduser().resolve()
-    training_args = TrainingArguments(
-        output_dir=str(output_dir),
-        num_train_epochs=args.epochs,
-        per_device_train_batch_size=args.batch_size,
-        gradient_accumulation_steps=args.gradient_accumulation_steps,
-        learning_rate=args.learning_rate,
-        max_steps=args.max_steps,
-        fp16=args.precision == "fp16",
-        bf16=args.precision == "bf16",
-        remove_unused_columns=False,
-        report_to=[],
-        save_strategy="epoch",
-        logging_steps=10,
+    training_kwargs = build_training_argument_kwargs(
+        args,
+        output_dir,
+        has_eval=eval_records is not None,
     )
+    if "eval_strategy" not in inspect.signature(TrainingArguments).parameters:
+        training_kwargs["evaluation_strategy"] = training_kwargs.pop("eval_strategy")
+    training_args = TrainingArguments(**training_kwargs)
+    callbacks = []
+    if eval_records is not None and args.early_stopping_patience > 0:
+        callbacks.append(EarlyStoppingCallback(
+            early_stopping_patience=args.early_stopping_patience
+        ))
     trainer = Trainer(
         model=model,
         args=training_args,
-        train_dataset=CaptionJsonlDataset(records),
+        train_dataset=CaptionJsonlDataset(weighted_records),
+        eval_dataset=(
+            CaptionJsonlDataset(eval_records)
+            if eval_records is not None
+            else None
+        ),
         data_collator=CaptionTrainingCollator(processor),
+        callbacks=callbacks,
     )
     trainer.train()
     model.save_pretrained(output_dir)
@@ -294,8 +432,16 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         "module": "change_captioning",
         "dataset": args.dataset,
         "trained_samples": len(records),
+        "weighted_train_samples": len(weighted_records),
+        "eval_samples": len(eval_records) if eval_records is not None else 0,
         "adapter_output": str(output_dir),
         "train_jsonl": str(train_jsonl),
+        "best_model_checkpoint": trainer.state.best_model_checkpoint,
+        "seeds": {
+            "split": args.split_seed,
+            "augmentation": args.augmentation_seed,
+            "model": args.model_seed,
+        },
     }
 
 
