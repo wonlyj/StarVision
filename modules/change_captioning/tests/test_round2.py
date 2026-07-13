@@ -8,11 +8,15 @@ from modules.change_captioning.src.dataset import (
     prepare_round2_split_files,
 )
 from modules.change_captioning.scripts.train import (
+    CaptionTrainingCollator,
     apply_changed_pair_weight,
     build_parser as build_train_parser,
+    build_quantization_config,
     build_training_argument_kwargs,
     main as train_main,
+    truncate_caption,
 )
+from modules.change_captioning.scripts import train as train_script
 from modules.change_captioning.scripts.evaluate import (
     evaluate_prediction_file,
     generate_prediction_files,
@@ -228,11 +232,120 @@ def test_training_arguments_enable_dev_best_checkpoint_and_model_seed(tmp_path):
     assert kwargs["eval_strategy"] == "epoch"
 
 
+def test_four_bit_quantization_uses_requested_bf16_compute_dtype():
+    import torch
+    from transformers import BitsAndBytesConfig
+
+    args = build_train_parser().parse_args([
+        "--use-4bit",
+        "--precision", "bf16",
+    ])
+
+    config = build_quantization_config(args, BitsAndBytesConfig, torch)
+
+    assert config.load_in_4bit is True
+    assert config.load_in_8bit is False
+    assert config.bnb_4bit_compute_dtype == torch.bfloat16
+    assert config.bnb_4bit_quant_type == "nf4"
+    assert config.bnb_4bit_use_double_quant is True
+
+
+def test_caption_token_limit_is_explicit_and_deterministic():
+    class Tokenizer:
+        @staticmethod
+        def encode(text, add_special_tokens):
+            assert add_special_tokens is False
+            return text.split()
+
+        @staticmethod
+        def decode(tokens, skip_special_tokens):
+            assert skip_special_tokens is True
+            return " ".join(tokens)
+
+    assert truncate_caption(Tokenizer(), "one two three four", 3) == "one two three"
+    assert truncate_caption(Tokenizer(), "one two", 3) == "one two"
+
+
+def test_training_collator_masks_prompt_for_mixed_length_batch(monkeypatch):
+    import torch
+
+    class Tokenizer:
+        padding_side = "left"
+
+        @staticmethod
+        def encode(text, add_special_tokens):
+            return text.split()
+
+        @staticmethod
+        def decode(tokens, skip_special_tokens):
+            return " ".join(tokens)
+
+    class FakeProcessor:
+        tokenizer = Tokenizer()
+
+        def __call__(self, *, text, images, return_tensors, padding):
+            rows = []
+            for value in text:
+                caption_length = int(value.rsplit(":", 1)[-1]) if ":" in value else 0
+                rows.append([101, 102] + list(range(201, 201 + caption_length)))
+            width = max(len(row) for row in rows)
+            input_ids = []
+            attention_mask = []
+            for row in rows:
+                pad = [0] * (width - len(row))
+                if self.tokenizer.padding_side == "left":
+                    input_ids.append(pad + row)
+                    attention_mask.append([0] * len(pad) + [1] * len(row))
+                else:
+                    input_ids.append(row + pad)
+                    attention_mask.append([1] * len(row) + [0] * len(pad))
+            return {
+                "input_ids": torch.tensor(input_ids),
+                "attention_mask": torch.tensor(attention_mask),
+            }
+
+    monkeypatch.setattr(train_script, "load_images", lambda paths: [])
+    monkeypatch.setattr(
+        train_script,
+        "render_chat_text",
+        lambda processor, *, prompt, images, caption=None,
+        add_generation_prompt: (
+            f"prompt:{len(caption.split())}" if caption is not None else "prompt"
+        ),
+    )
+    collator = CaptionTrainingCollator(FakeProcessor())
+
+    batch = collator([
+        {"messages": [{"content": "p"}], "caption": "short", "images": []},
+        {
+            "messages": [{"content": "p"}],
+            "caption": "a longer caption",
+            "images": [],
+        },
+    ])
+
+    assert batch["labels"][0].tolist() == [-100, -100, 201, -100, -100]
+    assert batch["labels"][1].tolist() == [-100, -100, 201, 202, 203]
+
+
 def test_legacy_training_keeps_changed_weight_disabled_by_default():
     args = build_train_parser().parse_args([])
 
     assert args.changed_pair_weight == 1.0
     assert args.language == "zh"
+
+
+def test_execution_package_never_hashes_test_images_and_checks_dev_size():
+    repository_root = Path(__file__).resolve().parents[3]
+    script = (
+        repository_root
+        / "docs/training-execution/change_captioning-round2/run_round2.sh"
+    ).read_text(encoding="utf-8")
+
+    assert '"$DATA_ROOT/images/train"' in script
+    assert '"$DATA_ROOT/images/val"' in script
+    assert 'find "$DATA_ROOT/images" -type f' not in script
+    assert "--expected-samples 682" in script
 
 
 def test_stratified_evaluation_requires_complete_reference_coverage(tmp_path):
@@ -382,3 +495,30 @@ def test_pair_manifest_collapses_five_caption_rows_per_pair(tmp_path):
         "changeflag": 1,
         "source_split": "train",
     }]
+
+
+def test_prediction_generation_rejects_test_manifest(tmp_path):
+    manifest = tmp_path / "test.jsonl"
+    manifest.write_text(json.dumps({
+        "id": "sealed",
+        "caption": "reference",
+        "image_t1": "test/A/sealed.png",
+        "image_t2": "test/B/sealed.png",
+        "changeflag": 1,
+        "source_split": "test",
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must not read test"):
+        generate_prediction_files(
+            data_root=None,
+            annotation_file="LevirCCcaptions.json",
+            split="val",
+            manifest_path=manifest,
+            predictions_path=tmp_path / "predictions.jsonl",
+            references_path=tmp_path / "references.jsonl",
+            adapter_path=tmp_path / "adapter",
+            base_model=tmp_path / "base-model",
+            language="en",
+            device="cuda:0",
+            precision="bf16",
+        )

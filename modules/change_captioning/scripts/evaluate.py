@@ -262,6 +262,8 @@ def generate_prediction_files(
             annotation_file,
             split=split,
         )
+    if any(pair.get("source_split") == "test" for pair in pairs):
+        raise ValueError("round2 prediction generation must not read test")
     if module_factory is None:
         from modules.change_captioning.src.module import ChangeCaptioningModule
 

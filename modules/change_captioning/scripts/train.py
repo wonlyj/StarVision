@@ -39,6 +39,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-seed", type=int, default=42)
     parser.add_argument("--changed-pair-weight", type=float, default=1.0)
     parser.add_argument("--early-stopping-patience", type=int, default=1)
+    parser.add_argument("--max-caption-tokens", type=int, default=150)
     parser.add_argument("--base-model", default="Qwen/Qwen2-VL-2B-Instruct")
     parser.add_argument("--output", default="modules/change_captioning/weights/lora_adapter")
     parser.add_argument("--lora-r", type=int, default=64)
@@ -86,6 +87,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "precision": args.precision,
         "language": args.language,
         "changed_pair_weight": args.changed_pair_weight,
+        "max_caption_tokens": args.max_caption_tokens,
         "seeds": {
             "split": args.split_seed,
             "augmentation": args.augmentation_seed,
@@ -265,17 +267,43 @@ def build_training_argument_kwargs(
     }
 
 
+def truncate_caption(tokenizer: Any, caption: str, max_tokens: int) -> str:
+    """Truncate one target caption without truncating the visual prompt."""
+    if max_tokens <= 0:
+        raise ValueError("max_caption_tokens must be positive")
+    token_ids = tokenizer.encode(caption, add_special_tokens=False)
+    if len(token_ids) <= max_tokens:
+        return caption
+    return tokenizer.decode(
+        token_ids[:max_tokens],
+        skip_special_tokens=True,
+    ).strip()
+
+
 class CaptionTrainingCollator:
     """Build Qwen2-VL batches and mask prompt tokens from labels."""
 
-    def __init__(self, processor: Any):
+    def __init__(self, processor: Any, max_caption_tokens: int = 150):
         self.processor = processor
+        tokenizer = getattr(processor, "tokenizer", None)
+        if tokenizer is None:
+            raise ValueError("processor must expose a tokenizer for controlled padding")
+        tokenizer.padding_side = "right"
+        self.tokenizer = tokenizer
+        self.max_caption_tokens = max_caption_tokens
 
     def __call__(self, features: list[dict[str, Any]]) -> dict[str, Any]:
         import torch
 
         prompts = [feature["messages"][0]["content"] for feature in features]
-        captions = [feature["caption"] for feature in features]
+        captions = [
+            truncate_caption(
+                self.tokenizer,
+                feature["caption"],
+                self.max_caption_tokens,
+            )
+            for feature in features
+        ]
         image_batches = [load_images(feature["images"]) for feature in features]
         texts = [
             render_chat_text(
@@ -337,9 +365,30 @@ def resolve_vision_text_model_class() -> Any:
     return model_class
 
 
+def build_quantization_config(
+    args: argparse.Namespace,
+    config_class: Any,
+    torch_module: Any,
+) -> Any:
+    """Build k-bit loading config with an explicit compute dtype."""
+    compute_dtype = {
+        "bf16": torch_module.bfloat16,
+        "fp16": torch_module.float16,
+    }.get(args.precision, torch_module.float32)
+    return config_class(
+        load_in_4bit=bool(args.use_4bit),
+        load_in_8bit=not bool(args.use_4bit),
+        bnb_4bit_compute_dtype=compute_dtype,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_use_double_quant=True,
+    )
+
+
 def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str, Any]:
     """Run a real PEFT QLoRA training job on prepared conversations."""
     try:
+        import torch
+
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
         from transformers import (
             AutoProcessor,
@@ -373,9 +422,10 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         args.base_model,
         trust_remote_code=True,
     )
-    quantization_config = BitsAndBytesConfig(
-        load_in_4bit=bool(args.use_4bit),
-        load_in_8bit=not bool(args.use_4bit),
+    quantization_config = build_quantization_config(
+        args,
+        BitsAndBytesConfig,
+        torch,
     )
     model = model_class.from_pretrained(
         args.base_model,
@@ -421,7 +471,10 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
             if eval_records is not None
             else None
         ),
-        data_collator=CaptionTrainingCollator(processor),
+        data_collator=CaptionTrainingCollator(
+            processor,
+            max_caption_tokens=args.max_caption_tokens,
+        ),
         callbacks=callbacks,
     )
     trainer.train()
