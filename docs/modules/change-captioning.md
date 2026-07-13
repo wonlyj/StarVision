@@ -22,6 +22,14 @@
 
 ## 2. 实现方案与接口契约
 
+### 第二轮训练状态
+
+第二轮保持双图输入、Schema 和共享 MLLM 运行时不变，已加入 English-first 训练、pair 级
+`changeflag` 分层、独立三类 seed、训练期 dev 和 changed/no-change 分层评测。正式 4090
+训练只能按 `docs/training-execution/change_captioning-round2/README.md` 执行；策略依据见
+`docs/second-round-improvement/change_captioning.md`。截至 2026-07-13，工程与执行包已合并，
+正式基线、筛选、3-seed、完整 val 与最终 adapter 尚未开始。
+
 输入/输出字段的唯一事实源是
 [`docs/schemas/change-captioning.md`](../schemas/change-captioning.md)。本设计文档不复制
 Schema，避免字段漂移。

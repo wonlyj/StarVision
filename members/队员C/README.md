@@ -5,7 +5,7 @@
 | 模块 | 类型 | 训练方式 | 预估时间 |
 |------|------|---------|---------|
 | image_captioning | MLLM LoRA | 8-bit QLoRA | ~4h GPU |
-| visual_qa | MLLM LoRA | 8-bit QLoRA | ~4h GPU |
+| visual_qa | MLLM LoRA | 第二轮受控 8-bit QLoRA | 受控 4090 阶段尚未开始 |
 
 ## 开发前必读
 
@@ -31,6 +31,8 @@ git rebase origin/main
 - 图像描述设计: `docs/modules/image-captioning.md`
 - VQA Schema: `docs/schemas/visual-qa.md`
 - VQA 设计: `docs/modules/visual-qa.md`（含10类问题详解）
+- VQA 第二轮策略: `docs/second-round-improvement/visual_qa.md`
+- VQA 第二轮唯一执行入口: `docs/training-execution/visual_qa-round2/README.md`
 
 ## 工作目录
 
@@ -76,7 +78,17 @@ python scripts/accept_module.py --module image_captioning
 python scripts/accept_module.py --module visual_qa
 ```
 
-### Mock smoke（训练前必须完成）
+## visual_qa 第二轮受控训练
+
+截至 2026-07-13，第二轮 answer-only 标签遮罩和题型口径修正、固定图像级划分及 Linux 4090
+执行包已合并到 `main`。正式筛选、3-seed、完整官方 val、资源测量和最终 adapter 选定均未开始。
+策略文档回答“为什么这样训练”，执行包回答“如何执行”；不得用泛用训练命令替代执行包。
+
+4090 训练机 agent 必须只读挂载仓库、数据和基座模型，只向外部 `OUTPUT_ROOT` 写入；仅通过
+`run_round2.sh` 执行，先运行 preflight。两个 screen 结束后必须停止，等待人工
+`final_selection.json`；不得修改 Git、代码、数据、参数或 seed。
+
+### 开发期兼容性检查
 
 两个 LoRA 模块在 `mock_mode=true` 时使用确定性的 Dummy MLLM handle，模拟 processor 与
 `generate()`，分别返回符合 Schema 的固定描述或答案。不得因 adapter 不存在而静默

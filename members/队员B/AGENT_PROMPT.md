@@ -39,6 +39,8 @@
 - 模型: Qwen2-VL-2B + LoRA adapter (~20M)
 - 训练方式: 8-bit QLoRA（详见 docs/training-guide.md）
 - 评测指标: BLEU-4, METEOR, ROUGE_L, CIDEr-D
+- 第二轮策略: docs/second-round-improvement/change_captioning.md
+- 第二轮执行: docs/training-execution/change_captioning-round2/README.md
 
 【关键约束】
 1. 必须继承 modules/base_module.py 中的 BaseModule
@@ -57,6 +59,8 @@
 14. 每个模块目录必须包含 README.md，说明配置、mock、生产权重、运行和验收方式
 15. Qwen2-VL 双图预处理必须通过 chat template 放入两个 image content/image token；测试断言图像 token 数与图像数一致
 16. 生成结果只解码新增 token；中文 word_count 不得把整句连续中文统计为 1
+17. change_captioning 第二轮工程已合并但正式训练未开始；4090 训练机只能执行执行包的 run_round2.sh，必须从 preflight 开始，不能直接调用 train.py/evaluate.py
+18. 训练机仓库、数据和模型只读，只有外部 OUTPUT_ROOT 可写；每个阶段后回传完整证据，未经人工审批不得跨越门禁、修改 seed/参数或操作 Git
 
 【Mock 联调要求】
 - change_captioning: mock_mode=true 时使用确定性 Dummy MLLM handle，模拟 processor/generate；不得使用裸 MLLM 代替缺失 adapter

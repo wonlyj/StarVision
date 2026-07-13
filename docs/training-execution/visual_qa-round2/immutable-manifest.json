@@ -2,7 +2,7 @@
   "schema_version": "2.0",
   "module": "visual_qa",
   "purpose": "controlled second-round QLoRA screening and three-seed validation on one Linux RTX 4090",
-  "execution_status": "ready_after_locked_content_is_reviewed_committed_and_merged_to_main",
+  "execution_status": "ready_on_main_after_locked_content_preflight",
   "source": {
     "required_branch": "main",
     "required_ancestor_commit": "73c3dadd8e31adcf50623a27fd288a253092470a",

@@ -40,6 +40,8 @@
 - 模型: Qwen2-VL-2B + LoRA adapter (~20M)
 - 训练方式: 8-bit QLoRA（详见 docs/training-guide.md）
 - 评测指标: Accuracy (10类分项 + 整体)
+- 第二轮策略: docs/second-round-improvement/visual_qa.md
+- 第二轮执行: docs/training-execution/visual_qa-round2/README.md
 
 【关键约束】
 1. 必须继承 modules/base_module.py 中的 BaseModule
@@ -55,6 +57,8 @@
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
 12. 两个模块必须通过 shared.mllm_runtime.get_shared_mllm_handle() 获取共享基座和各自 adapter，不得自行 from_pretrained 加载 Qwen2-VL
 13. 两个模块必须支持显式 mock_mode；生产模式缺 adapter 时必须失败，不得静默使用裸 MLLM
+14. visual_qa 第二轮工程已合并但正式训练未开始；4090 训练机只能执行执行包的 run_round2.sh，必须从 preflight 开始，不能直接调用 train.py/evaluate.py
+15. 训练机仓库、数据和模型只读，只有外部 OUTPUT_ROOT 可写；两个 screen 后必须等待人工 final_selection.json，未经批准不得运行复现、完整 eval 或修改 Git/seed/参数
 
 【Mock 联调要求】
 - mock_mode=true 时使用确定性 Dummy MLLM handle，模拟 processor/generate

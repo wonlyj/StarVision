@@ -1,7 +1,7 @@
 # visual_qa 第二轮改进策略
 
 > 日期：2026-07-13
-> 状态：开发分支已实现并完成本机 dry-run、真实数据准备和真实 8-bit init-only；尚未提交、推送、合并，也未开始 4090 正式筛选。
+> 状态：工程与受控执行包已合并到 `main`，并完成本机 dry-run、真实数据准备和真实 8-bit init-only；尚未开始 4090 正式筛选。
 > 范围：modules/visual_qa/** 与 docs/training-execution/visual_qa-round2/**。
 
 ## 第一轮指标与问题

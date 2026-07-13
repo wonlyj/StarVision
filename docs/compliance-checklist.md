@@ -45,6 +45,8 @@
 □ 33. 蒸馏模块必须交付 teacher 使用记录：teacher checkpoint 来源、导出命令、teacher logits/soft masks/pseudo labels 清单、蒸馏训练命令和 baseline 对比指标
 □ 34. teacher 权重、teacher logits、soft masks、pseudo labels、训练输出和中间 checkpoint 未提交普通 Git
 □ 35. 第一轮训练未达标模块已进入“重训/调参/代码修复”闭环，并在训练结果文档中记录下一步动作
+□ 36. 使用受控第二轮执行包的模块，训练机仅通过 docs/training-execution/<module>-round2/run_round2.sh 执行，未绕过 preflight 或人工门禁
+□ 37. 受控训练的阶段日志、配置/数据/产物 SHA、资源采样和失败证据已完整回传，未将 dry-run、init-only 或 smoke 写作正式指标
 ```
 
 ---

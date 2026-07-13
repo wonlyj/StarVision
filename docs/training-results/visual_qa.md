@@ -137,6 +137,8 @@ docs/training-results/visual_qa_real_acceptance.json
 
 ## 第二轮开发阶段状态（2026-07-13）
 
+- 第二轮工程和 `docs/training-execution/visual_qa-round2/` 受控执行包已合并到 `main`；
+  训练机只能从该执行包的 preflight 开始。
 - 已修复 answer-only 标签遮罩，并用真实 Qwen2-VL processor 覆盖 left-padding 变长 batch。
 - 已接入 VRSBench `Annotations_train` 人工题型；真实 prepare 为 85,813 条。
 - 固定图像级划分 seed 20260713：train 77,286 / dev 8,527，图像 18,234 / 2,026，

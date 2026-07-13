@@ -82,6 +82,19 @@ round-two screening matrix.
 
 ## Training
 
+### Round-two status
+
+As of 2026-07-13, the round-two implementation and controlled Linux RTX 4090
+execution package are merged into `main`. Real training, candidate selection,
+three-seed replication, full official evaluation, resource measurement, and a
+final production adapter have not started.
+
+The command below is for local development and compatibility checks only.
+Formal round-two execution must use
+`docs/training-execution/visual_qa-round2/README.md` as the sole entry point;
+the training operator must stop after the two screens until a human provides
+`final_selection.json`.
+
 Run QLoRA training only after dry-run and init-only validation:
 
 ```bash

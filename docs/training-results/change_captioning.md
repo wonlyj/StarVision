@@ -73,3 +73,13 @@ accept_module.py: 17/17 PASS
 `change_captioning` 是双图 LoRA 模块，真实预处理必须通过 Qwen2-VL chat template 放入两个
 image content/token，并只解码新增 token。mock smoke 只能证明接口闭环，不能证明真实双图
 adapter 推理正确。
+
+## 第二轮开发阶段状态（2026-07-13）
+
+- English-first 紧凑 LoRA、官方 MCI pair 解析、固定 pair 级 `changeflag` 分层 fit/dev、
+  独立 split/augmentation/model seed、changed 样本加权、best checkpoint/early stopping，
+  以及 changed/no-change 分层生成式评测能力均已合并到 `main`。
+- `docs/training-execution/change_captioning-round2/` 是 Linux 4090 的唯一执行入口；训练机必须先通过
+  preflight，再按阶段执行并在每个人工选型门禁处停止。
+- 开发机单元测试、执行包完整性验证和真实 MCI 数据准备 smoke 已通过；尚未执行第二轮正式基线、
+  容量/学习率筛选、3-seed、完整官方 val、正式资源测量或最终生产 adapter 选定。

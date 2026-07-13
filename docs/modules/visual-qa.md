@@ -42,6 +42,14 @@ class VisualQAModule(BaseModule):
 教师生成 QA 只能作为辅助数据，必须记录教师名称、版本、Prompt、置信度和过滤规则。
 评测必须分别报告十类问题准确率、整体准确率和拒答表现，不能只给单一总体分数。
 
+### 第二轮训练状态
+
+第二轮保持本节接口和共享 MLLM 边界不变，已修正 answer-only label masking、题型读取和
+canonical 统计口径。正式 4090 训练只能按
+`docs/training-execution/visual_qa-round2/README.md` 执行；策略依据见
+`docs/second-round-improvement/visual_qa.md`。截至 2026-07-13，工程与执行包已合并，
+正式筛选、3-seed、完整 val 与最终 adapter 尚未开始。
+
 ---
 
 ## 3. 问题类型详解

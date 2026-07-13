@@ -1,8 +1,8 @@
 # visual_qa 第二轮受控训练执行包
 
 本目录是 Linux RTX 4090 训练机的唯一执行入口。训练机 agent 只能执行，不能开发、
-改参数、改数据或操作 Git。当前功能分支尚未提交或合并，所以本包现在只能做本地审查；
-只有 locked blobs 以干净 main 内容出现后，preflight 才会通过。
+改参数、改数据或操作 Git。第二轮工程与本执行包已合并到 `main`；只有 locked blobs
+以干净 main 内容出现且 preflight 全部通过后，才可进入 prepare 阶段。
 
 ## 固定随机种子
 

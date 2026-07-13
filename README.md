@@ -12,19 +12,18 @@
 | 模块 | 第一轮结束标志 | 第二轮提醒 |
 |------|----------|--------|
 | `change_detection` | 监督基线和 Change-Agent 蒸馏产物均已交付。 | 优先使用 `change_detector_ca_best_distill.pth`；默认配置需显式指向或重命名，并继续冲刺 MIoU 目标。 |
-| `change_captioning` | LoRA adapter 已放入默认本机路径。 | 补 `accept_module.py --real` 报告，并在第二轮确认描述质量与样例输出。 |
+| `change_captioning` | LoRA adapter 已放入默认本机路径。 | 仍需归档默认路径 `--real` 验收；第二轮 English-first 紧凑 LoRA 工程与受控 4090 执行包已合并，正式基线、筛选、3-seed、完整 val、资源测量和最终 adapter 尚未开始。 |
 | `image_captioning` | LoRA adapter 已放入默认路径并已有真实验收报告。 | 继续整理展示样例、复查指标口径并优化真实推理耗时。 |
-| `visual_qa` | LoRA adapter 已放入默认路径，已有交付包路径真实验收。 | 补默认路径复验，重点关注 direction/size/position/object_category 等弱项。 |
+| `visual_qa` | LoRA adapter 已放入默认路径，已有交付包路径真实验收。 | 仍需归档默认 adapter 路径复验；第二轮 answer-only 修正、题型口径修正与受控 4090 执行包已合并，正式筛选、3-seed、完整 val、资源测量和最终 adapter 尚未开始。 |
 | `visual_grounding` | `grounding_head.pth` 已放入默认路径，训练链路已跑通。 | 第二轮 VG-Head v2 与受控 4090 执行包已合并；正式筛选、3-seed、完整 val 和最终权重尚未开始。 |
 | `object_counting` | 监督基线与 yolov8x-obb 蒸馏对比产物均已交付，监督候选已放入模块 `weights/`。 | 第二轮工程与受控 4090 执行包已合并；默认 `object_detector.pth` 尚未对齐，正式搜索、3-seed、完整 val 尚未开始。 |
 
 训练结果和真实验收记录见 `docs/training-results/`。资源口径见
 `系统资源估算与可行性分析.md`：当前本机训练产物不等同于最终 INT4 部署包，比赛报告前必须重新测量文件大小、真实推理耗时和峰值显存。
 
-`visual_grounding` 与 `object_counting` 的 4090 正式训练必须分别从
-`docs/training-execution/visual-grounding-round2/README.md` 和
-`docs/training-execution/object-counting-round2/README.md` 启动。两个执行包均要求先完成阶段 A
-筛选、回传证据并取得人工 `final_selection.json` 批准；不得把小样本 smoke 当作正式结果。
+`change_captioning`、`visual_qa`、`visual_grounding` 与 `object_counting` 的第二轮正式训练必须从各自的
+`docs/training-execution/<module>-round2/README.md` 启动。执行包均要求按固定阶段回传完整证据并通过人工
+选型门禁；不得把小样本 smoke、开发机 dry-run 或 init-only 当作正式结果。
 
 ## 快速开始
 
@@ -78,7 +77,7 @@ python scripts/run.py \
 python scripts/train_module.py --module change_detection --precision fp16
 python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
 
-# visual_grounding 与 object_counting 的正式 4090 训练不使用上述泛用分发命令；
+# 四个已有受控执行包的模块不使用上述泛用分发命令；
 # 以 docs/training-execution/<module>-round2/README.md 的受控执行包为唯一入口。
 
 # 仅检查分发计划，不实际执行

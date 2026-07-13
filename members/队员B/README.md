@@ -5,7 +5,7 @@
 | 模块 | 类型 | 训练方式 | 预估时间 |
 |------|------|---------|---------|
 | change_detection | 独立CNN | FP16 + 知识蒸馏 | ~10h GPU |
-| change_captioning | MLLM LoRA | 8-bit QLoRA | ~4h GPU |
+| change_captioning | MLLM LoRA | 第二轮 English-first 紧凑 LoRA | 受控 4090 阶段尚未开始 |
 
 ## 开发前必读
 
@@ -31,6 +31,8 @@ git rebase origin/main
 - 变化检测设计: `docs/modules/change-detection.md`（含蒸馏方案）
 - 变化描述 Schema: `docs/schemas/change-captioning.md`
 - 变化描述设计: `docs/modules/change-captioning.md`
+- 变化描述第二轮策略: `docs/second-round-improvement/change_captioning.md`
+- 变化描述第二轮唯一执行入口: `docs/training-execution/change_captioning-round2/README.md`
 
 ## 工作目录
 
@@ -75,21 +77,16 @@ python scripts/run.py --list-tools
 python scripts/accept_module.py --module change_captioning
 ```
 
-## 骨架联调后的训练前整改
+## change_captioning 第二轮受控训练
 
-队长完成骨架联调后，真实训练代码必须继续解决以下事项：
+截至 2026-07-13，第二轮工程和 Linux 4090 执行包已合并到 `main`，但正式基线、容量/学习率筛选、
+3-seed、完整官方 val、资源测量和最终 adapter 选定均未开始。策略说明回答“为什么这样训练”，
+执行包回答“如何执行”；不得用泛用训练命令替代执行包。
 
-- `modules/change_detection/README.md` 和
-  `modules/change_captioning/README.md` 必须补齐模块功能、配置、mock、生产权重和验收示例。
-- 变化描述调用 Qwen2-VL processor 时，文本必须通过 chat template 包含两张图对应的
-  image content/image token；不能只传普通文本和 `images=[t1, t2]`。测试必须断言
-  processor 输出中的图像 token 数与输入图像数匹配。
-- 变化描述真实生成后只解码新增 token，不能把输入 prompt 一并解码为 caption。
-- 中文 `word_count` 必须按文档约定实现并测试，不能把整句连续中文统计为 1。
-- `train.py`、`evaluate.py` 从 dry-run 骨架升级为真实实现后，先完成小样本过拟合和
-  少量 step smoke，再提交训练代码 PR，最后到 AutoDL 正式训练。
+4090 训练机 agent 必须只读挂载仓库、数据和基座模型，只向外部 `OUTPUT_ROOT` 写入；仅通过
+`run_round2.sh` 执行，先运行 preflight。每个阶段结束后回传完整证据，未经人工审批不得进入下一门禁后的阶段，也不得修改 Git、代码、数据、参数或 seed。
 
-### Mock smoke（训练前必须完成）
+### 开发期兼容性检查
 
 - `change_captioning`：`mock_mode=true` 时返回确定性的 Dummy MLLM handle，模拟
   processor 和 `generate()`；不得因 adapter 不存在而使用裸 MLLM。生产模式缺 adapter
