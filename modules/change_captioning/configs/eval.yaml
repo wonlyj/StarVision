@@ -1,6 +1,6 @@
 # Change-captioning evaluation defaults.
-dataset: "Levir-CC"
-data_root: "datasets/Levir-CC-dataset"
+dataset: "LEVIR-MCI"
+data_root: "datasets/LEVIR-MCI-dataset"
 adapter_path: "weights/lora_adapter"
 language: "en"
 metrics:

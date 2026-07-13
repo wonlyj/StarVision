@@ -1,0 +1,31 @@
+{
+  "template_only": true,
+  "selection_type": "capacity-selection",
+  "immutable_manifest_sha256": "REPLACE_WITH_CURRENT_MANIFEST_SHA256",
+  "approved_by": "REPLACE_WITH_HUMAN_REVIEWER",
+  "approved_at_utc": "REPLACE_WITH_ISO_8601_UTC",
+  "decision": "approved",
+  "no_deployment_candidate": false,
+  "selected": {
+    "capacity_id": "attn-r32",
+    "learning_rate": null,
+    "model_seed": null,
+    "checkpoint_path": null,
+    "checkpoint_sha256": null
+  },
+  "evidence_paths": [
+    "REPLACE_WITH_OUTPUT_ROOT_RELATIVE_EVIDENCE_PATH"
+  ],
+  "review_notes": "REPLACE_WITH_HUMAN_REASONING",
+  "instructions": [
+    "Copy this file to the human-controlled read-only approval directory; never edit the package template in place.",
+    "Set template_only to false.",
+    "Use selection_type capacity-selection for H1, hyperparameter-selection for H2, or checkpoint-selection for H3.",
+    "H1 selects only capacity_id; leave later-stage fields null.",
+    "H2 selects capacity_id and learning_rate; leave checkpoint fields null.",
+    "H3 selects model_seed, checkpoint_path, and checkpoint_sha256, or sets no_deployment_candidate to true.",
+    "Every selected value must belong to immutable-manifest.json and every evidence path must have been reviewed by a human.",
+    "Create the approval file only after the corresponding prior stage completes; its approved_at_utc and file mtime must both be later than that completion.",
+    "Use existing evidence paths under the corresponding prior-stage evidence or runs directory."
+  ]
+}

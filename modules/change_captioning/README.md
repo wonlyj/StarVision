@@ -71,6 +71,26 @@ python -m modules.change_captioning.scripts.train \
 Each JSONL row includes absolute image paths, a two-image prompt, and the target
 caption in `messages`.
 
+For controlled round-two training, prepare a deterministic pair-level,
+`changeflag`-stratified fit/dev split directly from the MCI caption metadata:
+
+```bash
+python -m modules.change_captioning.scripts.train \
+  --prepare-round2 \
+  --data-root datasets/LEVIR-MCI-dataset \
+  --annotation-file LevirCCcaptions.json \
+  --fit-output outputs/change_captioning/round2/fit.jsonl \
+  --dev-output outputs/change_captioning/round2/dev.jsonl \
+  --language en \
+  --split-seed 20260710 \
+  --augmentation-seed 3407
+```
+
+All five captions for one image pair stay in the same subset. Round-two seeds
+are independent: the split seed controls fit/dev membership, the augmentation
+seed records the fixed augmentation policy, and the model seed controls model
+initialization and trainer sampling.
+
 ## Training
 
 Run QLoRA training on AutoDL after preparing the JSONL file:
@@ -88,6 +108,12 @@ python -m modules.change_captioning.scripts.train \
 The trainer masks prompt tokens in `labels`, so loss is applied only to target
 caption tokens.
 
+Controlled training also accepts `--eval-jsonl`, `--model-seed`,
+`--changed-pair-weight`, and `--early-stopping-patience`. When dev data is
+provided, the trainer evaluates each epoch, retains the best `eval_loss`
+checkpoint, and limits saved checkpoints to two. Legacy training keeps changed
+oversampling disabled unless `--changed-pair-weight` is explicitly supplied.
+
 ## Evaluation
 
 Evaluate generated predictions against references:
@@ -101,6 +127,30 @@ python -m modules.change_captioning.scripts.evaluate \
 
 Prediction JSONL rows require `id` and `caption`. Reference rows require the
 same `id` plus `references`, `captions`, or `caption`.
+
+Generate real English predictions and require complete, changed/no-change
+stratified coverage on the official MCI val split:
+
+```bash
+python -m modules.change_captioning.scripts.evaluate \
+  --generate-predictions \
+  --data-root datasets/LEVIR-MCI-dataset \
+  --annotation-file LevirCCcaptions.json \
+  --split val \
+  --adapter-path modules/change_captioning/weights/lora_adapter \
+  --base-model models/Qwen2-VL-2B-Instruct \
+  --language en \
+  --predictions outputs/change_captioning/round2/val-predictions.jsonl \
+  --references outputs/change_captioning/round2/val-references.jsonl \
+  --output outputs/change_captioning/round2/val-metrics.json \
+  --stratify-field changeflag \
+  --require-complete \
+  --expected-samples 1333
+```
+
+The metric report includes coverage, overall proxy metrics, changed/no-change
+strata, and normalized change-status accuracy. Round-two generation refuses the
+test split.
 
 ## Acceptance
 

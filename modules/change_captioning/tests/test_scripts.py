@@ -149,6 +149,7 @@ class FakeDualImageProcessor:
     def __init__(self):
         self.rendered_image_counts = []
         self.encoded_texts = []
+        self.tokenizer = FakeTokenizer()
 
     def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=True):
         assert tokenize is False
@@ -175,3 +176,17 @@ class FakeDualImageProcessor:
             "input_ids": input_ids,
             "attention_mask": attention_mask,
         }
+
+
+class FakeTokenizer:
+    padding_side = "left"
+
+    @staticmethod
+    def encode(text, add_special_tokens):
+        assert add_special_tokens is False
+        return text.split()
+
+    @staticmethod
+    def decode(tokens, skip_special_tokens):
+        assert skip_special_tokens is True
+        return " ".join(tokens)
