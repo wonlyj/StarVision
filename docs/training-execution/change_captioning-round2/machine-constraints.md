@@ -59,7 +59,7 @@ modules/change_captioning/outputs/round2/<run-id>/
 ## 7. 数据约束
 
 - 正式数据源固定为 `datasets/LEVIR-MCI-dataset`；其 change-captioning 标注与 LEVIR-CC 口径兼容。
-- 只读取 `LevirCCcaptions.json` 和 `images/{train,val,test}/{A,B}`。
+- 只读取不可分割的 `LevirCCcaptions.json` 元数据文件和 `images/{train,val}/{A,B}`；test 图像不得挂载给 agent，或必须由权限明确拒绝。
 - train 内部 fit/dev 必须按 image pair、按 `changeflag` 分层，五条 caption 不得跨集合。
 - split seed `20260710`、augmentation seed `3407`、model seeds `42/17/73` 分开记录。
 - 本轮 augmentation policy 固定为 `none`。

@@ -24,6 +24,8 @@
     "H1 selects only capacity_id; leave later-stage fields null.",
     "H2 selects capacity_id and learning_rate; leave checkpoint fields null.",
     "H3 selects model_seed, checkpoint_path, and checkpoint_sha256, or sets no_deployment_candidate to true.",
-    "Every selected value must belong to immutable-manifest.json and every evidence path must have been reviewed by a human."
+    "Every selected value must belong to immutable-manifest.json and every evidence path must have been reviewed by a human.",
+    "Create the approval file only after the corresponding prior stage completes; its approved_at_utc and file mtime must both be later than that completion.",
+    "Use existing evidence paths under the corresponding prior-stage evidence or runs directory."
   ]
 }

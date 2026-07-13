@@ -1,7 +1,7 @@
 # change_captioning 第二轮改进策略
 
 > 日期：2026-07-13
-> 状态：策略与训练控制面已批准；模块代码能力尚未实现，禁止启动训练
+> 状态：策略、模块代码能力与训练控制面已实现并通过开发机验证；真实训练尚未启动
 > 适用范围：`modules/change_captioning/**` 及 `docs/training-execution/change_captioning-round2/**`
 
 ## 1. 结论摘要
@@ -10,7 +10,7 @@
 
 本轮不做中文训练、教师数据、蒸馏、基础模型升级、外部数据或无约束几何增强。测试集保持封存，不用于调参、checkpoint 选择或第二轮验收。
 
-当前只交付策略文档与训练执行控制面。现有模块训练/评估 CLI 尚不具备全部受控能力，执行包必须在 preflight 明确停止；后续只有在模块代码单独评审、测试并重新锁定 manifest 后，才可将执行状态改为可运行。
+当前已交付策略文档、模块内受控数据/训练/评估能力与训练执行控制面。开发机已完成单元测试、真实 MCI 数据准备 smoke 和静态检查；未执行模型训练或完整 val 推理。执行包只有在合并到 `main`、4090 训练机只读挂载资源并通过 preflight 后，才可进入基线阶段。
 
 ## 2. 事实基线
 
@@ -41,7 +41,7 @@
 | adapter 配置 | `modules/change_captioning/weights/lora_adapter/adapter_config.json` | SHA256 `921734558057d5bf25114dd0adcca89863a141acd614ffc6627312cfb8eb0509` |
 | 基础模型 | `models/Qwen2-VL-2B-Instruct` | 两个 safetensors shard；完整哈希见 immutable manifest |
 | 数据集 | `datasets/LEVIR-MCI-dataset` | 正式使用该 MCI 目录；其 change-captioning 内容与 LEVIR-CC 口径兼容；标注 SHA256 `8c8c3f494867b796306b98713e16ff72cbae1cf4a0a0c36931da16af9602daed` |
-| 双时相图像树 | `images/{train,val,test}/{A,B}` | 20,154 文件；2,861,384,064 bytes；树摘要 `6c9b07c293e1021bf04e8d4583bef878cfc131da94602fe300a8ed46bfc8a4fc` |
+| 可执行双时相图像树 | `images/{train,val}/{A,B}` | 16,296 文件；2,313,176,193 bytes；树摘要 `6b07e428085621cad03270c7224510e76a9de2549933f95c9aa835014f2abe8b`；test 图像不打开、不哈希 |
 
 资源均为本地、Git 忽略且训练时只读。权重、数据、派生 JSONL、日志、GPU 采样、中间 checkpoint 和训练输出不得提交 Git。
 
@@ -77,9 +77,9 @@
 
 第一轮交付能证明真实训练完成，但缺少固定 split seed、augmentation seed、model seed、训练期 dev、最佳 checkpoint 选择和完整命令快照。仅保存最终 adapter 会掩盖过拟合、seed 方差和 checkpoint 选择偏差。
 
-### P0：现有模块 CLI 不满足受控执行
+### P0：受控执行能力缺口（已实现）
 
-当前代码存在以下门禁缺口：
+第一轮代码存在以下门禁缺口，本次模块能力实现已逐项关闭：
 
 - 数据准备器不能直接解析官方 `LevirCCcaptions.json` 的 `filepath/filename/sentences/changeflag` 结构；
 - 训练入口固定准备中文 prompt，不能显式选择 English-first；
@@ -87,7 +87,7 @@
 - 评估入口只能给已有 predictions/reference 计算总体 proxy 指标，不能生成候选预测、校验完整覆盖或输出 changed/no-change 分层指标；
 - 第一轮统一评估脚本固定读取另一数据目录名并使用 test split，不适合作为第二轮 val 选型入口。
 
-因此文档包不能把当前代码伪装成可训练状态。上述能力未实现前，preflight 必须失败。
+对应实现已由模块测试覆盖，并在 6,815 个官方 train pair 上完成仅数据准备的确定性 smoke：fit 6,133 对（changed/no-change 为 3,066/3,067），dev 682 对（341/341），pair 无交叉且未触碰 val/test。真实训练、完整 val 推理和 4090 资源验收仍只能由执行包分阶段完成。
 
 ### P1：LoRA 容量偏大
 
@@ -145,10 +145,10 @@ H2 后用 model seeds `42 / 17 / 73` 完成正式训练；每个 seed 最多 3 e
 
 ### 6.3 固定训练参数
 
-- 训练方式：4-bit QLoRA；计算精度 BF16。
+- 训练方式：4-bit QLoRA；NF4 + double quant；计算精度显式固定为 BF16。
 - micro batch size：1。
 - gradient accumulation：4；有效 batch 4。
-- max caption length：150。
+- max caption target tokens：150；只截断监督目标，不截断双图 prompt。
 - LoRA dropout：0.05。
 - optimizer、scheduler、warmup ratio、weight decay 必须在 manifest 固定，训练机不得覆盖。
 - 不安装依赖、不联网、不替换基础模型、不修改搜索矩阵。
@@ -188,7 +188,7 @@ H2 后用 model seeds `42 / 17 / 73` 完成正式训练；每个 seed 最多 3 e
 - `nvidia-smi` 启动快照、1 秒采样和结束快照；
 - 每个 checkpoint 的文件 bytes 与 SHA256；
 - overall/changed/no-change 指标、失败样本 ID 和覆盖率；
-- 人工 selection JSON 的原件、审批人、UTC 时间和被审阅证据路径。
+- 人工 selection JSON 的原件、SHA256、审批人、UTC 时间和被审阅证据路径；审批时间与文件 mtime 必须晚于前序阶段完成时间。
 
 ## 9. 暂缓路线
 
@@ -216,13 +216,13 @@ H2 后用 model seeds `42 / 17 / 73` 完成正式训练；每个 seed 最多 3 e
 
 停止时保留现有输出，写入 failure evidence；不得删除、覆盖、重跑或换参数。
 
-## 11. 文档阶段验收
+## 11. 交付阶段验收
 
-本轮文档可通过评审的条件：
+本轮代码与文档可通过评审的条件：
 
 1. 本文明确说明为什么选择 English-first 紧凑 LoRA。
 2. 执行包包含七个规定文件并通过 JSON、Bash 和 SHA256SUMS 静态检查。
-3. immutable manifest 标记当前代码能力门禁未满足。
-4. `run_round2.sh` 是唯一 Linux 入口，preflight 失败即停止。
+3. immutable manifest 标记代码能力就绪，并锁定实现 commit 与关键 Git 对象。
+4. `run_round2.sh` 是唯一 Linux 入口，任何 preflight 失败均立即停止。
 5. 阶段顺序、H1/H2/H3 审批和证据回传要求无歧义。
-6. 本轮不修改模块代码、Schema、配置、统一入口或任何训练资源。
+6. 模块代码只增加受控数据、训练和评估能力；Schema、全局配置、共享运行时、统一入口及训练资源均未修改。

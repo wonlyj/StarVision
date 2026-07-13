@@ -4,15 +4,15 @@
 
 ## 当前状态
 
-**文档就绪，执行被代码能力门禁阻塞。** `immutable-manifest.json` 的 `execution_readiness.ready` 当前为 `false`。这是有意设计：现有模块 CLI 尚不能保证 pair 级分层、独立三类 seed、训练期 dev、候选预测生成和 changed/no-change 完整评估。
+**代码与执行包已就绪，真实训练尚未启动。** `immutable-manifest.json` 的 `execution_readiness.ready` 为 `true`，并锁定已实现的 pair 级分层、独立三类 seed、训练期 dev、候选预测生成和 changed/no-change 完整评估能力。
 
-当前允许执行的唯一命令是：
+代码合并到 `main`、资源只读挂载且输出目录准备完成后，首个且唯一允许执行的命令是：
 
 ```bash
 bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 ```
 
-它必须以非零状态停止并解释缺失能力。禁止绕过该检查、直接调用训练脚本或修改 manifest。后续模块代码经单独批准、测试和合并后，必须重新生成代码身份、将 `ready` 改为 `true`、重算 `SHA256SUMS`，才可执行后续阶段。
+它必须完整通过后才可单独执行下一阶段。任何 Git 对象、资源哈希、CLI 能力、GPU、挂载权限或输出目录检查失败，都必须以非零状态停止。禁止绕过检查、直接调用训练脚本或修改 manifest。
 
 ## 执行前环境
 
@@ -32,7 +32,7 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 
 ## 固定阶段顺序
 
-当且仅当未来重新生成的 manifest 标记 `ready=true` 后，按以下顺序逐条执行。每条命令只运行一个阶段，完成后自动退出；agent 不得连续越过人工门禁。
+当且仅当 manifest 标记 `ready=true` 且 G0 通过后，按以下顺序逐条执行。每条命令只运行一个阶段，完成后自动退出；agent 不得连续越过人工门禁。
 
 ### G0：preflight
 
@@ -40,7 +40,7 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 ```
 
-验证执行包 checksum、Git/代码身份、干净工作区、受控 CLI 能力、MCI 数据/模型/adapter 哈希、4090、离线环境、只读输入、只读审批目录、空且可写输出目录和磁盘空间。任何不一致立即停止。
+验证执行包 checksum、Git/代码身份、干净工作区、受控 CLI 能力、MCI train/val 图像树、完整基础模型目录、adapter 哈希、4090、离线环境、只读输入、只读审批目录、空且可写输出目录和磁盘空间。test 图像不打开、不哈希；任何不一致立即停止。
 
 ### G1：prepare-and-baseline
 
@@ -50,12 +50,12 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh prepare-and-
 
 该阶段必须：
 
-1. 从 `datasets/LEVIR-MCI-dataset/LevirCCcaptions.json` 读取官方 train/val/test 元数据；
+1. 从 `datasets/LEVIR-MCI-dataset/LevirCCcaptions.json` 读取不可分割的官方元数据文件，但只解析 train/val 工作集，绝不打开 test 图像；
 2. 按图像对和 `changeflag` 固定切分 train 内部 fit/dev；
 3. 保存 split manifest、数量、SHA256 和泄漏检查；
 4. 用第一轮 adapter 对完整 val 1,333 对执行一次 English 真实推理；
 5. 保存 overall/changed/no-change 指标、全部预测、失败列表、P50/P95、吞吐、显存和 adapter SHA256；
-6. 确认 test 读取次数为 0。
+6. 确认 test 图像读取次数为 0。
 
 基线失败或覆盖不足时停止，不得进入搜索。
 
@@ -136,7 +136,9 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh evidence-fre
 ## 人工审批规则
 
 - selection JSON 必须由人类在 agent 不可写的目录生成。
-- 文件必须包含 selection type、manifest SHA256、审批人、UTC 时间、证据路径和选中值。
+- 文件必须包含 `decision=approved`、selection type、manifest SHA256、审批人、UTC 时间、证据路径和选中值。
+- selection 的审批时间与文件 mtime 必须晚于对应前序阶段完成时间；预先放置的审批文件一律拒绝。
+- 每个 evidence path 必须真实存在，并位于刚完成阶段的 evidence 或对应 runs 目录；使用时复制原件并记录 SHA256。
 - 脚本只接受 manifest 矩阵内的精确值。
 - 旧 selection、其他 manifest 的 selection、缺证据路径或 `template_only=true` 均拒绝。
 - 审批文件一旦被使用不得覆盖；变更决定必须使用新 `OUTPUT_ROOT` 和新审批链重跑。

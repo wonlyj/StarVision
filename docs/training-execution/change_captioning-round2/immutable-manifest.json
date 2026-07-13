@@ -5,10 +5,10 @@
   "strategy": "english_first_compact_lora_controlled",
   "created_at": "2026-07-13",
   "execution_readiness": {
-    "ready": false,
-    "status": "blocked_pending_module_cli_capabilities",
-    "rule": "run_round2.sh preflight must fail until all required capabilities are implemented, reviewed, and this manifest is regenerated",
-    "missing_capabilities": [
+    "ready": true,
+    "status": "ready_for_4090_execution_after_merge",
+    "rule": "run_round2.sh preflight must pass in the immutable Linux 4090 environment before any later stage is executed",
+    "implemented_capabilities": [
       "official LevirCCcaptions.json pair loader preserving split and changeflag",
       "deterministic pair-level changed/no-change fit-dev split",
       "explicit English training prompt",
@@ -21,20 +21,24 @@
   },
   "code_identity": {
     "required_branch_on_training_machine": "main",
-    "minimum_ancestor_revision": "73c3dadd8e31adcf50623a27fd288a253092470a",
+    "minimum_ancestor_revision": "7d46c4fa018c040a2e4e1f61087d3ec173b657cd",
     "locked_git_objects": {
-      "modules/change_captioning": "b886ae91188711c0b036ae695fee803e63f107d4",
-      "modules/change_captioning/scripts/train.py": "281ba468ad717f8255fa35f80f7ed88324ef9d0b",
-      "modules/change_captioning/scripts/evaluate.py": "16242bca534b6e844d7089acc1f1c914c17d4f2a",
-      "modules/change_captioning/src/dataset.py": "75baa3045403ecade570c39666b5dc5388bb70c5",
+      "modules/change_captioning": "470c5c3d05f7c719787aa4a4b37872d529f9201f",
+      "modules/change_captioning/scripts/train.py": "7731f7763526fba3342c4c8cb93b41126c068db6",
+      "modules/change_captioning/scripts/evaluate.py": "b684c99292738dbc1a3005b8ebf3e6a0a7e05f79",
+      "modules/change_captioning/src/dataset.py": "b9d31712f7c0bd6313a1c33080ed312eeb3d1df4",
       "modules/change_captioning/src/module.py": "b8e04a1814306dcf6553fd0c8290813679f2af73",
       "modules/change_captioning/configs/default.yaml": "d1211f9244a120f0d83512ad6b53c9cf1ae374e4",
+      "modules/change_captioning/configs/eval.yaml": "94bd6125bd577124c81ca1664e5663008fd8cbfc",
+      "modules/change_captioning/README.md": "c453f5d0c3abc655d422f840461f22d3aec0cc88",
+      "modules/change_captioning/tests/test_round2.py": "f942504c57e01613238ddb9a6df913ed1ea0d2e3",
+      "modules/change_captioning/tests/test_scripts.py": "c4b378ffe33b4cb189ccf95c882b3291947d96a1",
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
       "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
       "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328"
     },
-    "regeneration_rule": "Any module-code implementation changes require new locked Git objects and a new SHA256SUMS before execution readiness can become true"
+    "regeneration_rule": "Any change to a locked Git object requires manifest review, new locked object IDs, and a new SHA256SUMS before execution"
   },
   "resources": {
     "base_model": {
@@ -61,7 +65,14 @@
           "bytes": 429441656,
           "sha256": "92540d8353c8d226a589a3b179bdb33851c970ee2cc2ac7ba035f79425e7b833"
         }
-      ]
+      ],
+      "tree": {
+        "included_glob": "all regular files under models/Qwen2-VL-2B-Instruct",
+        "files": 14,
+        "bytes": 4429621458,
+        "digest_algorithm": "sha256 of concatenated lowercase sha256, two spaces, relative POSIX path, LF; paths sorted ordinally",
+        "sha256": "74f6c8f73a47ac887659ec9be15499609f50f3a5e2c4f5a4caff84f59759815b"
+      }
     },
     "baseline_adapter": {
       "path": "modules/change_captioning/weights/lora_adapter",
@@ -79,11 +90,12 @@
       "annotation_bytes": 9232677,
       "annotation_sha256": "8c8c3f494867b796306b98713e16ff72cbae1cf4a0a0c36931da16af9602daed",
       "image_tree": {
-        "included_glob": "images/{train,val,test}/{A,B}/*",
-        "files": 20154,
-        "bytes": 2861384064,
+        "included_glob": "images/{train,val}/{A,B}/*",
+        "files": 16296,
+        "bytes": 2313176193,
         "digest_algorithm": "sha256 of concatenated lowercase sha256, two spaces, relative POSIX path, LF; paths sorted ordinally",
-        "sha256": "6c9b07c293e1021bf04e8d4583bef878cfc131da94602fe300a8ed46bfc8a4fc"
+        "sha256": "6b07e428085621cad03270c7224510e76a9de2549933f95c9aa835014f2abe8b",
+        "test_image_policy": "sealed_not_opened_or_hashed"
       },
       "splits": {
         "train": {
@@ -142,7 +154,9 @@
     "gradient_accumulation_steps": 4,
     "effective_batch_size": 4,
     "lora_dropout": 0.05,
-    "max_caption_length": 150,
+    "max_caption_tokens": 150,
+    "quantization_type": "nf4",
+    "double_quantization": true,
     "screen_epochs": 1,
     "final_max_epochs": 3,
     "early_stopping_patience_epochs": 1,
@@ -209,6 +223,13 @@
       "purpose": "Select a formal seed and checkpoint, or explicitly select no deployment candidate, before full val"
     }
   ],
+  "approval_controls": {
+    "decision_must_equal": "approved",
+    "approval_must_postdate_prior_stage": true,
+    "selection_file_mtime_must_postdate_prior_stage": true,
+    "evidence_paths_must_exist_under_prior_stage": true,
+    "selection_snapshot_and_sha256_required": true
+  },
   "stages": [
     "preflight",
     "prepare-and-baseline",
@@ -229,6 +250,7 @@
     "network": "disabled",
     "dependency_install": "forbidden",
     "input_mounts": "read_only",
+    "test_images": "sealed_not_mounted_or_accessed",
     "approval_mount": "read_only_to_agent",
     "output_root": "modules/change_captioning/outputs/round2/<run-id>"
   },

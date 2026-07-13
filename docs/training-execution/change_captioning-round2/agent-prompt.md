@@ -10,7 +10,7 @@
 4. 不临时调参、不扩大搜索空间、不少跑候选、不追加 epoch。
 5. 不读取官方 test。
 6. 发现任何错误立即停止并回传证据；不得在训练机修复后继续。
-7. 当前 immutable manifest 的 `execution_readiness.ready=false`，因此你现在只能运行 `preflight`，并且应当看到它明确拒绝训练。不要绕过。
+7. immutable manifest 的 `execution_readiness.ready=true` 只表示代码控制能力已通过开发机验证；你仍须先单独运行并通过 `preflight`，不得据此跳过环境门禁。
 
 ## 开始前必须阅读
 
@@ -21,7 +21,7 @@
 - `final-selection.template.json`
 - `SHA256SUMS`
 
-## 唯一允许的当前动作
+## 唯一允许的首个动作
 
 管理员提供环境变量后执行：
 
@@ -30,11 +30,11 @@ cd "$STARVISION_ROOT"
 bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 ```
 
-当前预期结果是非零退出，原因必须是 manifest 标记代码能力未就绪。请回传 preflight 输出，不要继续其他阶段。
+只有 preflight 零退出并完整保存证据时，才可在下一次独立调用中执行 `prepare-and-baseline`。若 preflight 非零退出，立即回传证据，不要继续其他阶段。
 
-## 未来 manifest 重新批准后的阶段纪律
+## 固定阶段纪律
 
-只有收到重新生成且 `ready=true` 的完整执行包后，才可按 README 顺序运行：
+收到完整、校验通过且 `ready=true` 的执行包后，只可按 README 顺序运行：
 
 1. `preflight`
 2. `prepare-and-baseline`
@@ -53,6 +53,8 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 
 - 只从 `$APPROVAL_ROOT` 读取。
 - 必须验证 `template_only=false`、selection type、manifest SHA256、审批人、UTC 时间和证据路径。
+- 必须验证 `decision=approved`，且审批时间和文件 mtime 均晚于对应前序阶段完成时间；预先放置的 selection 无效。
+- evidence path 必须真实存在并属于刚完成阶段；执行入口会保存 selection 原件和 SHA256 快照。
 - selected 值必须精确属于 immutable manifest。
 - H3 若为 `no_deployment_candidate=true`，立即结束并回传“无候选”，不得执行 full val。
 
