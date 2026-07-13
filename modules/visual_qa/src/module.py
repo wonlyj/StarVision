@@ -150,6 +150,7 @@ class VisualQAModule(BaseModule):
             question_type=question_type,
             language=language,
             refusal_enabled=bool(self.config.get("refusal_enabled", True)),
+            include_question_type=bool(inputs.get("question_type")),
         )
         processor = getattr(self.model, "processor", None)
         if callable(processor):

@@ -1,0 +1,129 @@
+{
+  "schema_version": "2.0",
+  "module": "visual_qa",
+  "purpose": "controlled second-round QLoRA screening and three-seed validation on one Linux RTX 4090",
+  "execution_status": "ready_after_locked_content_is_reviewed_committed_and_merged_to_main",
+  "source": {
+    "required_branch": "main",
+    "required_ancestor_commit": "73c3dadd8e31adcf50623a27fd288a253092470a",
+    "required_clean_worktree": true,
+    "locked_blobs": {
+      "modules/visual_qa/scripts/train.py": "015aa507fc79576a56ba5b3830ec0f69fd011dc3",
+      "modules/visual_qa/scripts/evaluate.py": "69935e792e886988320a10e001cec667cb58f306",
+      "modules/visual_qa/src/data.py": "b34b33c188dde96994e3c55ce4df3d3ef7266671",
+      "modules/visual_qa/src/module.py": "ffd3dae5b79adfafe3a09f6dac95e4408fd1ecfb",
+      "modules/visual_qa/src/utils.py": "cee030854dd902e08c9824e5078300c20d4a6bda",
+      "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
+      "shared/generation.py": "4607b476b7172108c4f9da9e52db0867abf5d255"
+    },
+    "forbidden_git_commands": [
+      "commit",
+      "push",
+      "merge",
+      "rebase",
+      "reset",
+      "checkout",
+      "switch"
+    ]
+  },
+  "machine": {
+    "gpu": "one NVIDIA RTX 4090 with 24 GiB VRAM",
+    "network": "disabled",
+    "repository_mount": "read-only",
+    "dataset_mount": "read-only",
+    "base_model_mount": "read-only",
+    "output_root": "external writable path supplied by OUTPUT_ROOT"
+  },
+  "fixed_data_protocol": {
+    "primary_dataset": "VRSBench VQA",
+    "train_annotation": "VRSBench_train.json",
+    "official_eval_annotation": "VRSBench_EVAL_vqa.json",
+    "data_split_seed": 20260713,
+    "augmentation_seed": 20260714,
+    "augmentation_policy": "none; augmentation seed drives deterministic type rebalancing only",
+    "dev_ratio": 0.1,
+    "split_unit": "image path",
+    "screening_data": "fixed train and dev manifests only",
+    "official_eval_policy": "prepare references early but generate predictions only after human selection",
+    "expected_source_samples": 85813,
+    "expected_source_images": 20260,
+    "canonical_type_policy": "persist raw type, canonical type, and per-type counts"
+  },
+  "fixed_training_protocol": {
+    "base_model": "Qwen2-VL-2B-Instruct supplied by BASE_MODEL",
+    "restart_policy": "fresh LoRA from the base model; never resume the first-round adapter",
+    "language": "en",
+    "precision": "8bit",
+    "compute_dtype": "bf16",
+    "lora_rank": 64,
+    "lora_alpha": 128,
+    "lora_targets": "q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj",
+    "epochs": 1,
+    "batch_size": 4,
+    "gradient_accumulation_steps": 2,
+    "learning_rate": 0.0001,
+    "warmup_ratio": 0.03,
+    "scheduler": "cosine",
+    "checkpoint_metric": "eval_loss",
+    "model_seeds": [
+      42,
+      3407,
+      20260710
+    ],
+    "screening_seed": 42,
+    "replication_seeds": [
+      3407,
+      20260710
+    ]
+  },
+  "screening_matrix": {
+    "candidates": {
+      "clean_uniform_v1": {
+        "type_weights": {}
+      },
+      "clean_weak_rebalance_v1": {
+        "type_weights": {
+          "direction": 4.0,
+          "reasoning": 2.0,
+          "size": 2.0,
+          "position": 1.5,
+          "object_category": 1.5
+        }
+      }
+    },
+    "selection_metric": "human review of dev strict and equivalent overall, ten canonical type metrics, eval loss, failures, and resources",
+    "selection_authority": "human only"
+  },
+  "deferred_routes": [
+    "MME-RealWorld RS mixed training",
+    "vision encoder LoRA",
+    "larger LoRA rank",
+    "more epochs",
+    "4-bit comparison",
+    "base-model upgrade",
+    "teacher or pseudo-label data"
+  ],
+  "approval_gate": {
+    "file": "OUTPUT_ROOT/final_selection.json",
+    "requires_manifest_sha256": true,
+    "requires_human_approver": true,
+    "allows_reuse_of_selected_seed_42_screen_adapter": true,
+    "required_before": [
+      "replication seeds",
+      "official full evaluation",
+      "formal resource comparison"
+    ]
+  },
+  "required_evidence": [
+    "git revision and clean status",
+    "execution-package and immutable-manifest SHA256",
+    "data and split manifest SHA256",
+    "configuration snapshot and complete command",
+    "complete stdout and stderr log",
+    "one-second GPU CSV",
+    "strict and equivalent metrics with per-type counts",
+    "checkpoint and adapter SHA256",
+    "failure evidence when any stage fails"
+  ],
+  "failure_policy": "stop immediately; never edit code, config, data, Git, or retry a changed variant on the training machine"
+}
