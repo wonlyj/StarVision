@@ -442,9 +442,68 @@ def test_execution_package_has_identity_bound_append_only_recovery():
     for value in (
         manifest["resources"]["dataset"]["annotation_sha256"],
         manifest["resources"]["baseline_adapter"]["adapter_model_sha256"],
-        manifest["resources"]["base_model"]["tree"]["sha256"],
     ):
         assert value not in script
+
+
+def test_base_model_identity_locks_every_runtime_critical_file():
+    repository_root = Path(__file__).resolve().parents[3]
+    package = (
+        repository_root
+        / "docs/training-execution/change_captioning-round2"
+    )
+    script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    manifest = json.loads(
+        (package / "immutable-manifest.json").read_text(encoding="utf-8")
+    )
+
+    base_model = manifest["resources"]["base_model"]
+    locked_paths = {entry["path"] for entry in base_model["files"]}
+    assert locked_paths == {
+        "config.json",
+        "model.safetensors.index.json",
+        "model-00001-of-00002.safetensors",
+        "model-00002-of-00002.safetensors",
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "vocab.json",
+        "merges.txt",
+        "preprocessor_config.json",
+        "generation_config.json",
+        "chat_template.json",
+    }
+    assert all(entry["bytes"] > 0 for entry in base_model["files"])
+    assert all(len(entry["sha256"]) == 64 for entry in base_model["files"])
+    assert "base_model_manifest_rows" in script
+    assert "base-model file count mismatch" not in script
+    assert "base-model byte total mismatch" not in script
+    assert "base-model tree digest mismatch" not in script
+
+
+def test_base_model_distribution_metadata_is_evidence_only():
+    repository_root = Path(__file__).resolve().parents[3]
+    package = (
+        repository_root
+        / "docs/training-execution/change_captioning-round2"
+    )
+    script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    manifest = json.loads(
+        (package / "immutable-manifest.json").read_text(encoding="utf-8")
+    )
+
+    base_model = manifest["resources"]["base_model"]
+    assert "tree" not in base_model
+    assert set(base_model["distribution_metadata_policy"]["non_blocking_files"]) == {
+        ".gitattributes",
+        "README.md",
+        "LICENSE",
+        "configuration.json",
+    }
+    assert base_model["distribution_metadata_policy"]["record_inventory"] is True
+    assert "verify_base_model_inventory_policy" in script
+    assert "unexpected base-model file not covered by identity policy" in script
+    assert "base_model_inventory.tsv" in script
+    assert "full base-model tree" not in script
 
 
 def test_stratified_evaluation_requires_complete_reference_coverage(tmp_path):

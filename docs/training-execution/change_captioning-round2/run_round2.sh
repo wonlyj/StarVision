@@ -151,6 +151,67 @@ verify_resource_file() {
   [[ "$(sha256_of "$path")" == "$expected_sha" ]] || die "resource SHA256 mismatch: $path"
 }
 
+base_model_manifest_rows() {
+  "$PYTHON_BIN" - "$MANIFEST" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+files = manifest["resources"]["base_model"]["files"]
+if not isinstance(files, list) or not files:
+    raise SystemExit("base-model runtime file manifest must not be empty")
+seen = set()
+for entry in files:
+    relative = pathlib.PurePosixPath(entry["path"])
+    if relative.is_absolute() or ".." in relative.parts or len(relative.parts) != 1:
+        raise SystemExit(f"unsafe base-model runtime path: {relative}")
+    if str(relative) in seen:
+        raise SystemExit(f"duplicate base-model runtime path: {relative}")
+    seen.add(str(relative))
+    byte_count = entry["bytes"]
+    sha256 = entry["sha256"]
+    if not isinstance(byte_count, int) or byte_count <= 0:
+        raise SystemExit(f"invalid base-model runtime byte count: {relative}")
+    if not isinstance(sha256, str) or len(sha256) != 64:
+        raise SystemExit(f"invalid base-model runtime SHA256: {relative}")
+    print(f"{relative}\t{byte_count}\t{sha256}")
+PY
+}
+
+verify_base_model_inventory_policy() {
+  "$PYTHON_BIN" - "$MANIFEST" "$BASE_MODEL" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+base_model = manifest["resources"]["base_model"]
+root = pathlib.Path(sys.argv[2])
+locked = {entry["path"] for entry in base_model["files"]}
+metadata = set(
+    base_model["distribution_metadata_policy"]["non_blocking_files"]
+)
+overlap = locked & metadata
+if overlap:
+    raise SystemExit(
+        "base-model runtime and metadata policies overlap: "
+        + ", ".join(sorted(overlap))
+    )
+actual = {
+    path.relative_to(root).as_posix()
+    for path in root.rglob("*")
+    if path.is_file()
+}
+unexpected = sorted(actual - locked - metadata)
+if unexpected:
+    raise SystemExit(
+        "unexpected base-model file not covered by identity policy: "
+        + ", ".join(unexpected)
+    )
+PY
+}
+
 verify_resources() {
   [[ -d "$DATA_ROOT" && ! -w "$DATA_ROOT" ]] || die "dataset must be mounted read-only at $DATA_ROOT"
   [[ -d "$BASE_MODEL" && ! -w "$BASE_MODEL" ]] || die "base model must be mounted read-only at $BASE_MODEL"
@@ -164,18 +225,13 @@ verify_resources() {
   verify_resource_file "$BASELINE_ADAPTER/adapter_config.json" \
     "$(manifest_value resources.baseline_adapter.adapter_config_bytes)" \
     "$(manifest_value resources.baseline_adapter.adapter_config_sha256)"
-  verify_resource_file "$BASE_MODEL/config.json" \
-    "$(manifest_value resources.base_model.files.0.bytes)" \
-    "$(manifest_value resources.base_model.files.0.sha256)"
-  verify_resource_file "$BASE_MODEL/model.safetensors.index.json" \
-    "$(manifest_value resources.base_model.files.1.bytes)" \
-    "$(manifest_value resources.base_model.files.1.sha256)"
-  verify_resource_file "$BASE_MODEL/model-00001-of-00002.safetensors" \
-    "$(manifest_value resources.base_model.files.2.bytes)" \
-    "$(manifest_value resources.base_model.files.2.sha256)"
-  verify_resource_file "$BASE_MODEL/model-00002-of-00002.safetensors" \
-    "$(manifest_value resources.base_model.files.3.bytes)" \
-    "$(manifest_value resources.base_model.files.3.sha256)"
+  local model_rows relative expected_bytes expected_sha
+  model_rows="$(base_model_manifest_rows)" || die "cannot read base-model runtime file manifest"
+  [[ -n "$model_rows" ]] || die "base-model runtime file manifest is empty"
+  while IFS=$'\t' read -r relative expected_bytes expected_sha; do
+    verify_resource_file "$BASE_MODEL/$relative" "$expected_bytes" "$expected_sha"
+  done <<<"$model_rows"
+  verify_base_model_inventory_policy || die "base-model inventory policy mismatch"
 
   local image_count image_bytes image_digest
   local image_roots=("$DATA_ROOT/images/train" "$DATA_ROOT/images/val")
@@ -194,21 +250,6 @@ verify_resources() {
   )"
   [[ "$image_digest" == "$(manifest_value resources.dataset.image_tree.sha256)" ]] || die "train/val image tree digest mismatch"
 
-  local model_count model_bytes model_digest
-  model_count="$(find "$BASE_MODEL" -type f | wc -l | tr -d ' ')"
-  model_bytes="$(find "$BASE_MODEL" -type f -printf '%s\n' | awk '{s+=$1} END {printf "%.0f",s}')"
-  [[ "$model_count" == "$(manifest_value resources.base_model.tree.files)" ]] || die "base-model file count mismatch: $model_count"
-  [[ "$model_bytes" == "$(manifest_value resources.base_model.tree.bytes)" ]] || die "base-model byte total mismatch: $model_bytes"
-  model_digest="$(
-    find "$BASE_MODEL" -type f -print0 |
-      LC_ALL=C sort -z |
-      while IFS= read -r -d '' file; do
-        rel="${file#"$BASE_MODEL/"}"
-        printf '%s  %s\n' "$(sha256_of "$file")" "$rel"
-      done |
-      sha256sum | awk '{print $1}'
-  )"
-  [[ "$model_digest" == "$(manifest_value resources.base_model.tree.sha256)" ]] || die "base-model tree digest mismatch"
 }
 
 verify_gpu() {
@@ -295,10 +336,20 @@ versions["torch_cuda"] = torch.version.cuda
 versions["cudnn"] = torch.backends.cudnn.version()
 print(json.dumps(versions, indent=2, sort_keys=True))
 PY
-  cat >"$dir/resource_sha256_check.txt" <<'EOF'
-verified: annotation, baseline adapter, full base-model tree, and train/val A/B image tree
-test image files were not opened or hashed
-EOF
+  {
+    printf '%s\n' 'verified: annotation, baseline adapter, runtime-critical base-model files, and train/val A/B image tree'
+    printf '%s\n' 'base-model distribution metadata is inventory-only and cannot bypass a runtime-file mismatch'
+    printf '%s\n' 'test image files were not opened or hashed'
+    printf '%s\n' 'base-model runtime files (actual SHA256, bytes, relative path):'
+    while IFS=$'\t' read -r relative expected_bytes expected_sha; do
+      printf '%s\t%s\t%s\n' \
+        "$(sha256_of "$BASE_MODEL/$relative")" \
+        "$(stat -c '%s' "$BASE_MODEL/$relative")" \
+        "$relative"
+    done <<<"$(base_model_manifest_rows)"
+  } >"$dir/resource_sha256_check.txt"
+  find "$BASE_MODEL" -type f -printf '%P\t%s\n' |
+    LC_ALL=C sort >"$dir/base_model_inventory.tsv"
   nvidia-smi >"$dir/nvidia_smi_start.txt"
   date -u +'%Y-%m-%dT%H:%M:%SZ' >"$dir/completed_at_utc.txt"
   "$PYTHON_BIN" - >"$dir/stage_result.json" <<'PY'
