@@ -447,6 +447,105 @@ def test_tiny_training_and_checkpoint_round_trip(tmp_path: Path) -> None:
     assert "target_size" in metrics["stratified"]
 
 
+def test_convert_discovers_nested_annotations(tmp_path: Path) -> None:
+    dataset_root = _build_tiny_vrsbench(tmp_path / "VRSBench")
+    source = dataset_root / "Annotations_train" / "train_scene.json"
+    nested = dataset_root / "Annotations_train" / "nested"
+    nested.mkdir()
+    source.replace(nested / source.name)
+
+    manifest = tmp_path / "nested.jsonl"
+    stats = convert_vrsbench_split(dataset_root, "train", manifest)
+
+    assert stats["annotation_files"] == 1
+    assert stats["images"] == 1
+    assert len(load_manifest(manifest)) == 1
+
+
+@pytest.mark.parametrize("sample_id", ["", "duplicate"])
+def test_load_manifest_rejects_empty_or_duplicate_sample_ids(
+    tmp_path: Path,
+    sample_id: str,
+) -> None:
+    record = {
+        "sample_id": sample_id,
+        "image": "Images_train/example.png",
+        "referring_expression": "the ship",
+        "bbox": [0.1, 0.1, 0.2, 0.2],
+        "is_unique_target": True,
+    }
+    records = [record]
+    if sample_id == "duplicate":
+        records.append(dict(record))
+    manifest = tmp_path / "invalid.jsonl"
+    manifest.write_text(
+        "".join(json.dumps(item) + "\n" for item in records),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="sample_id"):
+        load_manifest(manifest)
+
+
+def test_resume_rejects_mismatched_controlled_run_identity(
+    tmp_path: Path,
+) -> None:
+    sample = {
+        "sample_ids": ["constant"],
+        "visual_features": torch.ones(1, 4, 8),
+        "visual_mask": torch.ones(1, 4, dtype=torch.bool),
+        "grid_sizes": [(2, 2)],
+        "text_token_ids": torch.tensor([[1, 2, 0, 0]]),
+        "bbox": torch.tensor([[0.1, 0.1, 0.4, 0.4]]),
+        "is_unique_target": torch.tensor([1.0]),
+        "metadata": [{
+            "sample_id": "constant",
+            "object_class": "ship",
+            "referring_expression": "ship on the left",
+        }],
+    }
+    output = tmp_path / "resume"
+    first = train_grounding_head(
+        GroundingHead(
+            visual_feature_dim=8,
+            hidden_dim=16,
+            text_vocabulary_size=32,
+            max_text_tokens=4,
+        ),
+        [sample],
+        [sample],
+        device="cpu",
+        precision="fp32",
+        epochs=1,
+        learning_rate=0.0,
+        weight_decay=0.0,
+        output_dir=output,
+        checkpoint_top_k=1,
+        run_identity={"phase": "screen", "seed": 42, "lr": "1e-4"},
+    )
+
+    with pytest.raises(ValueError, match="run identity"):
+        train_grounding_head(
+            GroundingHead(
+                visual_feature_dim=8,
+                hidden_dim=16,
+                text_vocabulary_size=32,
+                max_text_tokens=4,
+            ),
+            [sample],
+            [sample],
+            device="cpu",
+            precision="fp32",
+            epochs=2,
+            learning_rate=0.0,
+            weight_decay=0.0,
+            output_dir=output,
+            checkpoint_top_k=1,
+            resume_path=first["last_checkpoint"],
+            run_identity={"phase": "screen", "seed": 73, "lr": "1e-4"},
+        )
+
+
 def test_early_stopping_stops_constant_training(tmp_path: Path) -> None:
     sample = {
         "sample_ids": ["constant"],

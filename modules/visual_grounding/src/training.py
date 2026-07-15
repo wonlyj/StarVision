@@ -303,6 +303,7 @@ def train_grounding_head(
     warmup_ratio: float = 0.05,
     early_stopping_patience: int = 15,
     checkpoint_top_k: int = 3,
+    run_identity: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Train, validate, and save best/last Grounding Head checkpoints."""
     if epochs <= 0:
@@ -360,6 +361,15 @@ def train_grounding_head(
             map_location="cpu",
             weights_only=True,
         )
+        if not isinstance(payload, Mapping) or "state_dict" not in payload:
+            raise ValueError("resume checkpoint is not a training checkpoint")
+        expected_identity = dict(run_identity or {})
+        saved_identity = payload.get("run_identity")
+        if expected_identity and saved_identity != expected_identity:
+            raise ValueError(
+                "resume checkpoint run identity does not match the "
+                "controlled run"
+            )
         model.load_state_dict(payload["state_dict"])
         if "optimizer_state_dict" in payload:
             optimizer.load_state_dict(payload["optimizer_state_dict"])
@@ -379,6 +389,15 @@ def train_grounding_head(
         epochs_without_improvement = int(
             payload.get("epochs_without_improvement", 0)
         )
+        if "python_random_state" in payload:
+            random.setstate(payload["python_random_state"])
+        if "torch_random_state" in payload:
+            torch.set_rng_state(payload["torch_random_state"])
+        if (
+            runtime_device.type == "cuda"
+            and "cuda_random_state_all" in payload
+        ):
+            torch.cuda.set_rng_state_all(payload["cuda_random_state_all"])
 
     output = Path(output_dir).expanduser().resolve()
     output.mkdir(parents=True, exist_ok=True)
@@ -499,6 +518,7 @@ def train_grounding_head(
             best_scores,
             validation,
             epochs_without_improvement,
+            run_identity=run_identity,
         )
         torch.save(checkpoint, last_path)
         epochs_completed += 1
@@ -534,6 +554,7 @@ def train_grounding_head(
         "selection_metric": "composite",
         "epochs_completed": epochs_completed,
         "stopped_early": stopped_early,
+        "run_identity": dict(run_identity or {}),
     }
 
 
@@ -682,6 +703,8 @@ def _checkpoint_payload(
     best_scores: Mapping[str, float],
     validation: Mapping[str, Any],
     epochs_without_improvement: int,
+    *,
+    run_identity: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     payload = {
         "state_dict": {
@@ -697,7 +720,12 @@ def _checkpoint_payload(
         "best_scores": dict(best_scores),
         "epochs_without_improvement": epochs_without_improvement,
         "validation_metrics": dict(validation),
+        "run_identity": dict(run_identity or {}),
+        "python_random_state": random.getstate(),
+        "torch_random_state": torch.get_rng_state(),
     }
+    if torch.cuda.is_available():
+        payload["cuda_random_state_all"] = torch.cuda.get_rng_state_all()
     if hasattr(model, "text_vocabulary"):
         payload["text_vocabulary"] = dict(model.text_vocabulary)
     return payload

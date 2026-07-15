@@ -45,7 +45,13 @@ def convert_vrsbench_split(
             f"VRSBench image directory not found: {image_dir}"
         )
 
-    annotation_paths = sorted(annotation_dir.glob("*.json"))
+    annotation_paths = sorted(
+        path for path in annotation_dir.rglob("*.json") if path.is_file()
+    )
+    if not annotation_paths:
+        raise ValueError(
+            f"No VRSBench annotation JSON files found under: {annotation_dir}"
+        )
     if max_images is not None:
         if max_images <= 0:
             raise ValueError("max_images must be positive")
@@ -55,6 +61,7 @@ def convert_vrsbench_split(
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
     stats = Counter(
+        annotation_files=len(annotation_paths),
         images=0,
         samples=0,
         skipped_flag=0,
@@ -92,9 +99,15 @@ def convert_vrsbench_split(
                     stats["skipped_invalid"] += 1
                     continue
 
+                annotation_key = (
+                    annotation_path.relative_to(annotation_dir)
+                    .with_suffix("")
+                    .as_posix()
+                    .replace("/", ":")
+                )
                 record = {
                     "sample_id": (
-                        f"{split}:{annotation_path.stem}:"
+                        f"{split}:{annotation_key}:"
                         f"{object_annotation.get('obj_id', stats['samples'])}"
                     ),
                     "image": image_path.relative_to(root).as_posix(),
@@ -126,6 +139,7 @@ def load_manifest(
     if not path.is_file():
         raise FileNotFoundError(f"Grounding manifest not found: {path}")
     records = []
+    seen_sample_ids: set[str] = set()
     with path.open("r", encoding="utf-8") as handle:
         for line_number, line in enumerate(handle, start=1):
             if not line.strip():
@@ -146,6 +160,25 @@ def load_manifest(
                     raise ValueError(
                         f"Manifest line {line_number} misses '{required}'"
                     )
+            sample_id = str(value["sample_id"]).strip()
+            if not sample_id:
+                raise ValueError(
+                    f"Manifest line {line_number} has empty sample_id"
+                )
+            if sample_id in seen_sample_ids:
+                raise ValueError(
+                    f"Manifest line {line_number} has duplicate sample_id "
+                    f"'{sample_id}'"
+                )
+            seen_sample_ids.add(sample_id)
+            value["sample_id"] = sample_id
+            for field in ("image", "referring_expression"):
+                rendered = str(value[field]).strip()
+                if not rendered:
+                    raise ValueError(
+                        f"Manifest line {line_number} has empty {field}"
+                    )
+                value[field] = rendered
             value["bbox"] = normalize_bbox(value["bbox"])
             records.append(value)
             if max_samples is not None and len(records) >= max_samples:
@@ -153,6 +186,19 @@ def load_manifest(
     if not records:
         raise ValueError(f"Grounding manifest is empty: {path}")
     return records
+
+
+def summarize_manifest(
+    records: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Return explicit manifest cardinality evidence for controlled runs."""
+    sample_ids = [str(record["sample_id"]) for record in records]
+    images = [str(record["image"]) for record in records]
+    return {
+        "manifest_rows": len(records),
+        "unique_sample_ids": len(set(sample_ids)),
+        "unique_images": len(set(images)),
+    }
 
 
 def feature_cache_path(

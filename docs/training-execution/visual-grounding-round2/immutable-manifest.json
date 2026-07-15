@@ -6,13 +6,21 @@
     "required_branch": "main",
     "required_ancestor_commit": "d9c3a1e668c22fd6157db42332046e8525ed20a2",
     "required_clean_worktree": true,
-    "locked_trees": {
-      "modules/visual_grounding": "db8995378b7b27d3cce13495e029fa15c796c928"
-    },
     "locked_blobs": {
       "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
+      "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328",
       "shared/vision_encoder.py": "61feb904fe0cbd4345b11473f49d83489225879b",
-      "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f"
+      "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
+      "modules/visual_grounding/configs/default.yaml": "8843ca6ae176b3efa0e1b8e4b140785714ea47d1",
+      "modules/visual_grounding/configs/eval.yaml": "5ae23a30befe300b949b4cd9a822bdaa6cacbad5",
+      "modules/visual_grounding/scripts/train.py": "7122b81e8dd39490cf85101c713fde5a49c0d550",
+      "modules/visual_grounding/scripts/evaluate.py": "bf1d4bf52d01ed76946f21e45b9832ac8d5e343c",
+      "modules/visual_grounding/src/augmentation.py": "5e9a7fdddcfb264c487789a797b3ca58060a992a",
+      "modules/visual_grounding/src/data.py": "92304280fdf6b68a4efae232f129e08e656ebc45",
+      "modules/visual_grounding/src/metrics.py": "ef1f302f30ad2855034e5b4a2b2b0f2945e4d4cb",
+      "modules/visual_grounding/src/model.py": "078ef1a2f3836ddd771703ad108a32fac51492c1",
+      "modules/visual_grounding/src/training.py": "f9d64a1a8665987f8f1c2b5059a541a851c2e540",
+      "modules/visual_grounding/src/utils.py": "f18ad5544f02204f2cb8e17c7931a8f3b5478e8b"
     },
     "forbidden_git_commands": ["commit", "push", "merge", "rebase", "reset", "checkout", "switch"]
   },
@@ -53,6 +61,19 @@
     "reuse_seed_42_if_identical": true,
     "full_val_per_seed": true,
     "resource_measurement_per_seed": true
+  },
+  "approval_protocol": {
+    "approval_root_required": true,
+    "approval_root_read_only": true,
+    "selection_file": "final_selection.json",
+    "required_fields": ["selected_learning_rate", "approved_by", "approved_at_utc", "immutable_manifest_sha256", "evidence_paths"]
+  },
+  "recovery_protocol": {
+    "checkpoint_cadence": "every completed epoch",
+    "resume_flag": "--resume",
+    "same_run_identity_required": true,
+    "separate_attempt_evidence": true,
+    "failed_attempt_evidence_must_not_be_overwritten": true
   },
   "failure_policy": "stop immediately; do not edit code; preserve command, traceback, git state, and resource log"
 }
