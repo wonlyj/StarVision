@@ -23,9 +23,9 @@
   },
   "code_identity": {
     "required_branch_on_training_machine": "main",
-    "minimum_ancestor_revision": "7459958c97090698cf6ab56a8c859e1e535f9be9",
+    "minimum_ancestor_revision": "d4d898ec943bc2f715cb77be313a5b3ae1a90a8c",
     "locked_git_objects": {
-      "modules/change_captioning": "ccb502466981c372dcbedd7195b51f86b5f95c2c",
+      "modules/change_captioning": "63a1f27388d7a408e34df9ae3c3533211a0af8a0",
       "modules/change_captioning/scripts/train.py": "92e29de2aa5a33d1bec848ffe4e9bdb5ccb8cd75",
       "modules/change_captioning/scripts/evaluate.py": "f3d5fe0c2f1a33624a28abc6bc9da0fecc723e1d",
       "modules/change_captioning/src/dataset.py": "b9d31712f7c0bd6313a1c33080ed312eeb3d1df4",
@@ -33,7 +33,7 @@
       "modules/change_captioning/configs/default.yaml": "d1211f9244a120f0d83512ad6b53c9cf1ae374e4",
       "modules/change_captioning/configs/eval.yaml": "94bd6125bd577124c81ca1664e5663008fd8cbfc",
       "modules/change_captioning/README.md": "3622888065243d7f8a524fdb3a005a2d1f286f01",
-      "modules/change_captioning/tests/test_round2.py": "347053539c5ea6ae378825e08d5b962547eed8b4",
+      "modules/change_captioning/tests/test_round2.py": "ec04dc0821de9ea21187204e2f010813d4efbdf2",
       "modules/change_captioning/tests/test_scripts.py": "c4b378ffe33b4cb189ccf95c882b3291947d96a1",
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
@@ -66,14 +66,52 @@
           "path": "model-00002-of-00002.safetensors",
           "bytes": 429441656,
           "sha256": "92540d8353c8d226a589a3b179bdb33851c970ee2cc2ac7ba035f79425e7b833"
+        },
+        {
+          "path": "tokenizer.json",
+          "bytes": 7029741,
+          "sha256": "cb63a0a23eef3d5b01063a9880a1925a65aaf4d1591d519910ee3527852950a0"
+        },
+        {
+          "path": "tokenizer_config.json",
+          "bytes": 4190,
+          "sha256": "ff5c4fd898fe8c39591eb70e5d39d2782802d4204d6ae9ba1223252f354842a0"
+        },
+        {
+          "path": "vocab.json",
+          "bytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        },
+        {
+          "path": "merges.txt",
+          "bytes": 1671839,
+          "sha256": "599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3"
+        },
+        {
+          "path": "preprocessor_config.json",
+          "bytes": 347,
+          "sha256": "b5eaad0c2815f07631535dcc58f3c462b0d73693638ad21d19f3c50820eae1cc"
+        },
+        {
+          "path": "generation_config.json",
+          "bytes": 272,
+          "sha256": "d2864bf1edea5863d331edfff48106b586a366f5a2c41aa77731fadc53aa25d2"
+        },
+        {
+          "path": "chat_template.json",
+          "bytes": 1050,
+          "sha256": "ad60d90252ed0b0705ba14e2d0ad0fec0beac1ea955642b54059b36052d8bc96"
         }
       ],
-      "tree": {
-        "included_glob": "all regular files under models/Qwen2-VL-2B-Instruct",
-        "files": 14,
-        "bytes": 4429621458,
-        "digest_algorithm": "sha256 of concatenated lowercase sha256, two spaces, relative POSIX path, LF; paths sorted ordinally",
-        "sha256": "74f6c8f73a47ac887659ec9be15499609f50f3a5e2c4f5a4caff84f59759815b"
+      "distribution_metadata_policy": {
+        "non_blocking_files": [
+          ".gitattributes",
+          "README.md",
+          "LICENSE",
+          "configuration.json"
+        ],
+        "record_inventory": true,
+        "rule": "Distribution metadata does not affect Transformers model, tokenizer, processor, chat-template, or generation behavior; inventory it as evidence but never use it to bypass a mismatch in files[]"
       }
     },
     "baseline_adapter": {

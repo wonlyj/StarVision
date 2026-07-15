@@ -12,6 +12,7 @@
 6. 发现任何错误立即停止并回传证据；不得在训练机修复后继续。
 7. immutable manifest 的 `execution_readiness.ready=true` 只表示代码控制能力已通过开发机验证；你仍须先单独运行并通过 `preflight`，不得据此跳过环境门禁。
 8. 不得自行重试或猜测 checkpoint。只有负责人审查失败证据后提供包含显式 `--resume-from-checkpoint` 的完整 wrapper 命令时，才可执行同 run 恢复。
+9. 基础模型分发元数据差异只能由 wrapper 按 manifest 规则处理；你不得自行判断 tokenizer、processor、chat template、generation config 或权重“等价”。任一运行时关键文件校验失败都必须停止。
 
 ## 开始前必须阅读
 

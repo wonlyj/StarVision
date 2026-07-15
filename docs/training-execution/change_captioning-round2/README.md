@@ -6,7 +6,7 @@
 
 **代码与执行包已就绪，真实训练尚未启动。** `immutable-manifest.json` 的 `execution_readiness.ready` 为 `true`，并锁定已实现的 pair 级分层、独立三类 seed、训练期 dev、候选预测生成和 changed/no-change 完整评估能力。
 
-本次恢复与数据完整性加固会更新 immutable manifest。凡是在旧 manifest SHA256 下生成的外部 baseline、screen、checkpoint、selection 或指标均不得并入新证据链，必须换用新的 `OUTPUT_ROOT` 从 `preflight` 开始。仓库内当前 `modules/change_captioning/outputs/round2/` 没有正式训练产物，因此没有可继承结果。
+本次恢复、数据完整性和基础模型运行时身份加固会更新 immutable manifest。凡是在旧 manifest SHA256 下生成的外部 baseline、screen、checkpoint、selection 或指标均不得并入新证据链，必须换用新的 `OUTPUT_ROOT` 从 `preflight` 开始。仓库内当前 `modules/change_captioning/outputs/round2/` 没有正式训练产物，因此没有可继承结果。
 
 代码合并到 `main`、资源只读挂载且输出目录准备完成后，首个且唯一允许执行的命令是：
 
@@ -42,7 +42,7 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 ```
 
-验证执行包 checksum、Git/代码身份、干净工作区、受控 CLI 能力、MCI train/val 图像树、完整基础模型目录、adapter 哈希、4090、离线环境、只读输入、只读审批目录、空且可写输出目录和磁盘空间。test 图像不打开、不哈希；任何不一致立即停止。
+验证执行包 checksum、Git/代码身份、干净工作区、受控 CLI 能力、MCI train/val 图像树、基础模型运行时关键文件、adapter 哈希、4090、离线环境、只读输入、只读审批目录、空且可写输出目录和磁盘空间。权重、config/index、tokenizer、processor、chat template 或 generation config 任一 bytes/SHA256 不一致都立即停止；`README.md`、`LICENSE`、`.gitattributes`、`configuration.json` 等分发元数据只写入 `base_model_inventory.tsv`，不参与阻塞。test 图像不打开、不哈希。
 
 ### G1：prepare-and-baseline
 
