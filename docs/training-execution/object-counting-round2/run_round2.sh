@@ -9,6 +9,8 @@ OUTPUT_ROOT="${OUTPUT_ROOT:-$ROOT/modules/object_counting/outputs/round2/run_001
 APPROVAL_ROOT="${APPROVAL_ROOT:-}"
 PACKAGE_DIR="$ROOT/docs/training-execution/object-counting-round2"
 MANIFEST="$PACKAGE_DIR/immutable-manifest.json"
+PREPARED_TRAIN_MANIFEST="$OUTPUT_ROOT/prepared/manifests/vrsbench_train_detection.jsonl"
+PREPARED_VAL_MANIFEST="$OUTPUT_ROOT/prepared/manifests/vrsbench_val_detection.jsonl"
 
 REQUIRED_ANCESTOR="474f2ada8d04436f91cee9522b73908e039f59e5"
 SPLIT_SEED=42
@@ -86,11 +88,11 @@ assert_source_identity() {
   assert_blob "modules/object_counting/scripts/evaluate.py" "6c8e8407c85cc168e4acf153a01e06999393f183"
   assert_blob "modules/object_counting/scripts/evaluate_mme.py" "d30070bdd73e97f34cd559b8b5dc2ac74aaa7024"
   assert_blob "modules/object_counting/scripts/prepare_data.py" "2affd444fe65bd2dd31f9ec9c2b7588e9a185530"
-  assert_blob "modules/object_counting/scripts/train.py" "fc1e7da56fc423739d7a7ff84be832f20bf928ec"
+  assert_blob "modules/object_counting/scripts/train.py" "1227b7565ece26f204952f3711863a85f5f39e40"
   assert_blob "modules/object_counting/src/data.py" "bb7d892af6a51b781de89102752653a15ef2dcbd"
   assert_blob "modules/object_counting/src/metrics.py" "cce6bdab29a81152aa86bfd98447571f325e09d1"
   assert_blob "modules/object_counting/src/model.py" "6a30ff80d05080eb993c506adde8c75a4e8b7e72"
-  assert_blob "modules/object_counting/src/training.py" "244f222a8f0b1de926f477ab6bfcf345b25114eb"
+  assert_blob "modules/object_counting/src/training.py" "234e74aab7e957afc36d0c6dad72653577c9d6df"
   assert_blob "modules/object_counting/src/utils.py" "c660b2d8bd43676f4f28c1ded2ca17910db53a78"
   git -C "$ROOT" diff --exit-code >/dev/null || die "tracked source has unstaged changes"
   [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] || die "worktree is not clean"
@@ -209,6 +211,12 @@ PY
 require_prepared() {
   local evidence="$OUTPUT_ROOT/evidence/prepare"
   [[ -f "$evidence/prepare_data.log" && -f "$evidence/train_dry_run.log" && -f "$evidence/evaluate_dry_run.log" ]] || die "prepare must complete before screening"
+  [[ -f "$PREPARED_TRAIN_MANIFEST" && -f "$PREPARED_VAL_MANIFEST" ]] ||
+    die "prepared manifests are missing"
+  [[ -f "$evidence/prepared_manifest_sha256.txt" ]] ||
+    die "prepared manifest hash evidence is missing"
+  (cd "$OUTPUT_ROOT/prepared" && sha256sum -c "$evidence/prepared_manifest_sha256.txt") >/dev/null ||
+    die "prepared manifests changed after prepare"
 }
 
 selection_value() {
@@ -295,6 +303,7 @@ run_train() {
   local resume_checkpoint="${9:-}"
   local run_dir="$OUTPUT_ROOT/runs/${recipe}_${phase}/candidate_${candidate}/seed_${seed}"
   assert_source_identity
+  require_prepared
   local config="$ROOT/modules/object_counting/configs/round2_supervised.yaml"
   local extra=()
   if [[ "$recipe" == "distill" ]]; then
@@ -327,6 +336,8 @@ run_train() {
     --config "$config"
     --mode "$([[ "$recipe" == distill ]] && echo distillation || echo supervised)"
     --data-root "$DATA_ROOT" --output-dir "$run_dir" --epochs "$EPOCHS"
+    --train-manifest "$PREPARED_TRAIN_MANIFEST"
+    --val-manifest "$PREPARED_VAL_MANIFEST"
     --batch-size "$batch" --num-workers "$NUM_WORKERS" --learning-rate "$lr"
     --model-width "$width" --count-loss-weight "$count_weight"
     --seed "$seed" --split-seed "$SPLIT_SEED"
@@ -359,6 +370,12 @@ prepare() {
   "$PYTHON_BIN" -m modules.object_counting.scripts.prepare_data \
     --data-root "$DATA_ROOT" --output-dir "$OUTPUT_ROOT/prepared" --split all --rebuild \
     2>&1 | tee "$run_dir/prepare_data.log"
+  [[ -f "$PREPARED_TRAIN_MANIFEST" && -f "$PREPARED_VAL_MANIFEST" ]] ||
+    die "prepared manifests are missing"
+  (cd "$OUTPUT_ROOT/prepared" && sha256sum \
+    "manifests/$(basename "$PREPARED_TRAIN_MANIFEST")" \
+    "manifests/$(basename "$PREPARED_VAL_MANIFEST")") \
+    >"$run_dir/prepared_manifest_sha256.txt"
   "$PYTHON_BIN" -m modules.object_counting.scripts.train \
     --config "$ROOT/modules/object_counting/configs/round2_supervised.yaml" \
     --mode supervised --dry-run 2>&1 | tee "$run_dir/train_dry_run.log"

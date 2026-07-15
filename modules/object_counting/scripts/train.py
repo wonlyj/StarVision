@@ -50,6 +50,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-identity-file")
     parser.add_argument("--max-train-samples", type=int)
     parser.add_argument("--max-val-samples", type=int)
+    parser.add_argument("--train-manifest")
+    parser.add_argument("--val-manifest")
     parser.add_argument("--rebuild-manifests", action="store_true")
     parser.add_argument("--teacher-pseudo-manifest")
     parser.add_argument("--teacher-audit-json")
@@ -142,6 +144,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 training_config[key] = int(argument)
         data_config = config.get("data", {})
         teacher_config = config.get("teacher", {})
+        if bool(args.train_manifest) != bool(args.val_manifest):
+            raise ValueError(
+                "--train-manifest and --val-manifest must be provided together"
+            )
+        if args.train_manifest and args.rebuild_manifests:
+            raise ValueError(
+                "explicit train/val manifests cannot be combined with "
+                "--rebuild-manifests"
+            )
         mode = args.mode or (
             "distillation" if bool(teacher_config.get("enabled", False))
             else "supervised"
@@ -231,6 +242,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "run_identity_file": args.run_identity_file,
             "max_train_samples": args.max_train_samples,
             "max_val_samples": args.max_val_samples,
+            "train_manifest": args.train_manifest,
+            "val_manifest": args.val_manifest,
             "teacher_pseudo_manifest": teacher_manifest,
             "teacher_audit_json": teacher_audit_json,
             "rebuild_manifests": bool(args.rebuild_manifests),
@@ -259,6 +272,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             device=str(plan["device"]),
             max_train_samples=args.max_train_samples,
             max_val_samples=args.max_val_samples,
+            train_manifest=args.train_manifest,
+            val_manifest=args.val_manifest,
             teacher_pseudo_manifest=teacher_manifest,
             resume=args.resume,
             rebuild_manifests=bool(args.rebuild_manifests),

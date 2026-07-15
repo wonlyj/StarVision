@@ -28,6 +28,11 @@ export PYTHONDONTWRITEBYTECODE=1
 run=docs/training-execution/object-counting-round2/run_round2.sh
 ```
 
+`prepare` 生成的 train/val manifest 是后续所有 screen、final 和 replicate
+训练的唯一源 manifest。prepare 阶段将其 SHA256 写入证据目录；每次训练前
+wrapper 必须硬校验该哈希，然后通过显式 `--train-manifest` / `--val-manifest`
+传给训练入口。丢失、篡改或重新生成不一致时必须立即失败。
+
 每轮必须使用全新、空的 `OUTPUT_ROOT`。`APPROVAL_ROOT` 由容器外人工维护，并对训练
 agent 只读。wrapper 实际使用六个独立 selection JSON，不使用 `final_selection.json`。
 

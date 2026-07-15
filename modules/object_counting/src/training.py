@@ -489,6 +489,8 @@ def train_detector(
     device: str,
     max_train_samples: Optional[int] = None,
     max_val_samples: Optional[int] = None,
+    train_manifest: Optional[str | Path] = None,
+    val_manifest: Optional[str | Path] = None,
     teacher_pseudo_manifest: Optional[str | Path] = None,
     resume: Optional[str | Path] = None,
     rebuild_manifests: bool = False,
@@ -505,14 +507,29 @@ def train_detector(
         json.dumps(config, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    manifests = ensure_vrsbench_manifests(
-        dataset_root=data_root,
-        output_dir=output_root,
-        class_names=class_names,
-        rebuild=rebuild_manifests,
-        max_train_images=max_train_samples,
-        max_val_images=max_val_samples,
-    )
+    if (train_manifest is None) != (val_manifest is None):
+        raise ValueError("train_manifest and val_manifest must be provided together")
+    if train_manifest is not None and rebuild_manifests:
+        raise ValueError(
+            "explicit train/val manifests cannot be combined with rebuild_manifests"
+        )
+    if train_manifest is not None and val_manifest is not None:
+        manifests = {
+            "train": resolve_path(train_manifest),
+            "val": resolve_path(val_manifest),
+        }
+        # Validate both prepared artifacts before any model initialization.
+        load_manifest(manifests["train"])
+        load_manifest(manifests["val"])
+    else:
+        manifests = ensure_vrsbench_manifests(
+            dataset_root=data_root,
+            output_dir=output_root,
+            class_names=class_names,
+            rebuild=rebuild_manifests,
+            max_train_images=max_train_samples,
+            max_val_images=max_val_samples,
+        )
 
     teacher_manifest = (
         resolve_path(teacher_pseudo_manifest)
@@ -835,6 +852,8 @@ def train_detector(
         ),
         "peak_cuda_memory_mb": round(float(peak_memory_mb), 3),
         "validation_source": validation_source,
+        "source_train_manifest": str(manifests["train"]),
+        "source_val_manifest": str(manifests["val"]),
         "train_manifest": str(fixed_train_manifest),
         "dev_manifest": str(fixed_dev_manifest),
         "data_summary": {

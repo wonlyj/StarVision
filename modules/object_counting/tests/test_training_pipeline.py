@@ -19,6 +19,7 @@ from modules.object_counting.src.model import (
 from modules.object_counting.src.training import (
     DetectionLoss,
     _set_dataloader_epoch,
+    ensure_vrsbench_manifests,
     train_detector,
 )
 
@@ -157,6 +158,69 @@ def test_train_detector_saves_loadable_checkpoint(tmp_path: Path) -> None:
     assert inference["status"] == "success"
     assert inference["object_type"] == "vehicle"
     assert isinstance(inference["count"], int)
+
+
+def test_train_detector_reuses_explicit_prepared_manifests(tmp_path: Path) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    prepared_root = tmp_path / "prepared"
+    output_dir = tmp_path / "outputs"
+    _make_training_vrsbench(dataset_root)
+    prepared = ensure_vrsbench_manifests(
+        dataset_root=dataset_root,
+        output_dir=prepared_root,
+        class_names=["vehicle", "ship", "building"],
+        rebuild=True,
+    )
+    # If training tries to regenerate manifests from raw annotations, it must fail.
+    (dataset_root / "Annotations_train" / "train_0000.json").write_text(
+        "not-json",
+        encoding="utf-8",
+    )
+    config = {
+        "device": "cpu",
+        "precision": "fp32",
+        "input_size": [32, 32],
+        "model_width": 4,
+        "class_names": ["vehicle", "ship", "building"],
+        "min_confidence": 0.0,
+        "nms_iou_threshold": 0.5,
+        "max_detections": 4,
+        "training": {
+            "seed": 7,
+            "split_seed": 0,
+            "dev_fraction": 0.5,
+            "weight_decay": 0.0,
+            "gradient_clip_norm": 1.0,
+            "loss": {
+                "box_weight": 1.0,
+                "objectness_weight": 1.0,
+                "class_weight": 1.0,
+                "no_object_weight": 0.2,
+                "hard_label_weight": 1.0,
+                "distill_weight": 0.5,
+                "count_loss_weight": 0.1,
+            },
+        },
+    }
+
+    result = train_detector(
+        config=config,
+        data_root=dataset_root,
+        output_dir=output_dir,
+        epochs=1,
+        batch_size=2,
+        num_workers=0,
+        learning_rate=1e-3,
+        precision="fp32",
+        device="cpu",
+        max_train_samples=2,
+        max_val_samples=2,
+        train_manifest=prepared["train"],
+        val_manifest=prepared["val"],
+    )
+
+    assert Path(result["source_train_manifest"]) == prepared["train"]
+    assert Path(result["source_val_manifest"]) == prepared["val"]
 
 
 def test_detection_loss_accepts_half_positive_weights() -> None:

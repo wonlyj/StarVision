@@ -44,6 +44,21 @@ def test_wrapper_exposes_identity_bound_resume_attempts() -> None:
     assert '[[ ! -w "$APPROVAL_ROOT" ]]' in wrapper
 
 
+def test_wrapper_reuses_prepare_manifests_for_every_training_run() -> None:
+    wrapper = (PACKAGE / "run_round2.sh").read_text(encoding="utf-8")
+
+    assert 'PREPARED_TRAIN_MANIFEST="$OUTPUT_ROOT/prepared/manifests/' in wrapper
+    assert 'PREPARED_VAL_MANIFEST="$OUTPUT_ROOT/prepared/manifests/' in wrapper
+    assert '--train-manifest "$PREPARED_TRAIN_MANIFEST"' in wrapper
+    assert '--val-manifest "$PREPARED_VAL_MANIFEST"' in wrapper
+    assert "prepared manifests are missing" in wrapper
+    run_train_body = wrapper.split("run_train() {", maxsplit=1)[1].split(
+        "prepare() {", maxsplit=1
+    )[0]
+    assert "require_prepared" in run_train_body
+    assert "prepared manifests changed after prepare" in wrapper
+
+
 def test_sha256s_match_git_lf_package_bytes() -> None:
     for raw_line in (PACKAGE / "SHA256SUMS").read_text(
         encoding="utf-8"
