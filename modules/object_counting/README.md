@@ -29,7 +29,7 @@
 
 4090 正式训练的唯一入口是
 `docs/training-execution/object-counting-round2/README.md`。先完成阶段 A 的受控筛选，
-人工写入 `final_selection.json` 后才允许复现和完整 val。
+人工依次提供执行包规定的六个只读 selection JSON 后，才允许后续复现、完整 val 和部署选择。
 
 教师模型只在训练阶段使用。教师权重、伪标签、训练输出和最终 `.pth` 权重都不提交
 Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或

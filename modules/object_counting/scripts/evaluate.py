@@ -17,7 +17,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from modules.object_counting.src.data import load_manifest
+from modules.object_counting.src.data import load_manifest, summarize_manifest
 from modules.object_counting.src.metrics import calibrate_count_thresholds
 from modules.object_counting.src.training import (
     build_dataloader,
@@ -159,6 +159,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         if not class_names:
             raise ValueError("class_names must be configured for evaluation")
         if args.manifest:
+            evaluation_manifest = Path(args.manifest).expanduser()
             records = load_manifest(args.manifest)
             if args.calibrate_thresholds and any(
                 str(record.get("split", "")).lower() == "val" for record in records
@@ -174,6 +175,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 rebuild=bool(args.rebuild_manifests),
             )
             records = load_manifest(manifests[args.split])
+            evaluation_manifest = Path(manifests[args.split])
         data_loader = build_dataloader(
             records,
             dataset_root=plan["data_root"],
@@ -219,14 +221,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             ),
             negative_classes_per_image=args.negative_classes_per_image,
         )
+        expected_images = len(data_loader.dataset)
+        evaluated_images = int(metrics.get("evaluated_images", -1))
+        if evaluated_images != expected_images:
+            raise RuntimeError(
+                "evaluation image coverage mismatch: "
+                f"expected {expected_images}, evaluated {evaluated_images}"
+            )
+        selected_records = records[:expected_images]
+        manifest_audit = summarize_manifest(selected_records)
         result = {
             "module": "object_counting",
             "dataset": args.dataset,
             "split": args.split,
             "checkpoint": str(resolved_checkpoint),
             "metrics": metrics,
-            "evaluation_manifest": str(Path(args.manifest).expanduser()) if args.manifest else None,
-            "manifest_sha256": _sha256(Path(args.manifest).expanduser()) if args.manifest else None,
+            "data_audit": {
+                **manifest_audit,
+                "evaluated_images": evaluated_images,
+                "image_coverage": evaluated_images / manifest_audit["manifest_rows"],
+                "query_samples": int(metrics.get("samples", 0)),
+            },
+            "evaluation_manifest": str(evaluation_manifest),
+            "manifest_sha256": _sha256(evaluation_manifest),
         }
         if calibration_samples is not None:
             result["threshold_calibration"] = calibrate_count_thresholds(

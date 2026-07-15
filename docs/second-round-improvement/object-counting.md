@@ -317,4 +317,4 @@ VRSBench 基于 DOTA-v2 与 DIOR。若未来加入这两个来源的额外训练
 
 真实 VRSBench 16-train/8-val、1 epoch BF16 smoke 已在本地 RTX 5060 跑通。修复计数损失初始尺度并统一训练/部署计数口径后，训练总 loss 从 424.85 降至 5.84，count loss 从 2101.56 降至 7.13；模型参数量 1,350,264，checkpoint 16,283,639 字节，峰值 CUDA 显存 245.17 MiB。该 smoke 只证明链路和数值尺度，不是第二轮指标。
 
-当前默认生产路径 `modules/object_counting/weights/object_detector.pth` 仍未落位；本机仅有第一轮 `object_detector_best.pth`。因此仍不得宣称默认生产推理可用。4090 上的受控搜索、监督 top-2 三种子、教师正式审计、蒸馏 top-1 三种子、完整官方 val 和最终 checkpoint 交付均尚未执行，必须按 `modules/object_counting/ROUND2_EXECUTION.md` 完成。
+当前默认生产路径 `modules/object_counting/weights/object_detector.pth` 仍未落位；本机仅有第一轮 `object_detector_best.pth`。因此仍不得宣称默认生产推理可用。4090 上的受控搜索、监督三种子、教师正式审计、蒸馏三种子、完整官方 val 和最终 checkpoint 交付均尚未执行，必须按 `docs/training-execution/object-counting-round2/README.md` 完成。

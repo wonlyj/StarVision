@@ -173,6 +173,45 @@ def test_merge_teacher_manifest_marks_soft_labels(tmp_path: Path) -> None:
     assert merged[1]["is_soft"] is True
 
 
+def test_attach_teacher_targets_rejects_duplicate_image_keys() -> None:
+    hard = [{"image": "Images_train/a.png", "boxes": [], "labels": []}]
+    teacher = [
+        {"image": "Images_train/a.png", "boxes": [], "labels": [], "scores": []},
+        {"image": "Images_train\\a.png", "boxes": [], "labels": [], "scores": []},
+    ]
+
+    with pytest.raises(ValueError, match="duplicate image"):
+        attach_teacher_targets(hard, teacher, confidence_threshold=0.25)
+
+
+def test_conversion_discovers_mixed_top_level_and_nested_annotations(
+    tmp_path: Path,
+) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    _make_fake_vrsbench(dataset_root)
+    nested = dataset_root / "Annotations_train" / "nested"
+    nested.mkdir()
+    image_name = "train_nested.png"
+    Image.new("RGB", (64, 64), color=(40, 90, 130)).save(
+        dataset_root / "Images_train" / image_name
+    )
+    (nested / "train_nested.json").write_text(
+        json.dumps({"image": image_name, "objects": []}),
+        encoding="utf-8",
+    )
+
+    manifest = tmp_path / "mixed.jsonl"
+    result = convert_vrsbench_split(
+        dataset_root,
+        "train",
+        manifest,
+        class_names=["vehicle"],
+    )
+
+    assert result["stats"]["annotation_files"] == 2
+    assert len(load_manifest(manifest)) == 2
+
+
 def test_split_records_by_image_is_deterministic_and_grouped() -> None:
     records = [
         {"image": f"Images_train/{index}.png", "is_soft": False}

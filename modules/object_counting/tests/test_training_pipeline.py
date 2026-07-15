@@ -16,7 +16,11 @@ from modules.object_counting.src.model import (
     build_detector,
     load_detector_checkpoint,
 )
-from modules.object_counting.src.training import DetectionLoss, train_detector
+from modules.object_counting.src.training import (
+    DetectionLoss,
+    _set_dataloader_epoch,
+    train_detector,
+)
 
 
 def _make_training_vrsbench(root: Path) -> None:
@@ -98,6 +102,7 @@ def test_train_detector_saves_loadable_checkpoint(tmp_path: Path) -> None:
         max_train_samples=2,
         max_val_samples=2,
         rebuild_manifests=True,
+        run_identity={"recipe": "supervised", "seed": 7},
     )
 
     checkpoint = Path(result["best_checkpoint"])
@@ -108,6 +113,31 @@ def test_train_detector_saves_loadable_checkpoint(tmp_path: Path) -> None:
     assert result["data_summary"]["train_images"] == 1
     assert result["data_summary"]["dev_images"] == 1
     assert result["best_metrics"]["negative_queries"]["samples"] == 1
+    last_payload = torch.load(
+        result["last_checkpoint"], map_location="cpu", weights_only=True
+    )
+    assert last_payload["run_identity"]["recipe"] == "supervised"
+    assert "scaler_state_dict" in last_payload
+    assert "epochs_without_improvement" in last_payload
+    assert "python_random_state" in last_payload
+    assert "torch_random_state" in last_payload
+
+    with pytest.raises(ValueError, match="run identity"):
+        train_detector(
+            config=config,
+            data_root=dataset_root,
+            output_dir=output_dir,
+            epochs=2,
+            batch_size=2,
+            num_workers=0,
+            learning_rate=1e-3,
+            precision="fp32",
+            device="cpu",
+            max_train_samples=2,
+            max_val_samples=2,
+            resume=result["last_checkpoint"],
+            run_identity={"recipe": "distill", "seed": 7},
+        )
 
     module = ObjectCountingModule({
         "device": "cpu",
@@ -143,6 +173,34 @@ def test_detection_loss_accepts_half_positive_weights() -> None:
     losses = criterion(raw_output, [target])
 
     assert torch.isfinite(losses["loss"])
+
+
+def test_sampler_randomness_is_rebuilt_from_epoch_identity() -> None:
+    class Dataset:
+        epoch = -1
+
+        def set_epoch(self, epoch: int) -> None:
+            self.epoch = epoch
+
+    class Sampler:
+        def __init__(self) -> None:
+            self.generator = torch.Generator()
+
+    class Loader:
+        def __init__(self) -> None:
+            self.dataset = Dataset()
+            self.sampler = Sampler()
+
+    first = Loader()
+    second = Loader()
+    _set_dataloader_epoch(first, epoch=7, seed=42)  # type: ignore[arg-type]
+    _set_dataloader_epoch(second, epoch=7, seed=42)  # type: ignore[arg-type]
+
+    assert first.dataset.epoch == 7
+    assert torch.equal(
+        torch.rand(8, generator=first.sampler.generator),
+        torch.rand(8, generator=second.sampler.generator),
+    )
 
 
 def test_multiscale_detector_exposes_stride_8_16_32_outputs() -> None:
