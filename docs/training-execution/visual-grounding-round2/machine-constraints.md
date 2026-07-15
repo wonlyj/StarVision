@@ -1,32 +1,28 @@
-# Linux 4090 机器约束
+# visual_grounding Linux 4090 机器约束
 
-提示词只能降低偏离概率；真正的防控应尽量让训练机 agent 无法写入源码。
+提示词只能降低误操作概率，真正的边界必须由文件系统和容器权限实现。
 
-## 推荐：容器只读挂载
-
-将仓库、数据集和模型挂载为只读，只将 output 根目录挂载为可写。示意：
+## 推荐挂载
 
 ```bash
 docker run --rm --gpus all \
   -v <STARVISION_ROOT>:/workspace:ro \
   -v <OUTPUT_ROOT>:/workspace/modules/visual_grounding/outputs:rw \
+  -v <APPROVAL_ROOT>:/approvals:ro \
   -w /workspace \
+  -e APPROVAL_ROOT=/approvals \
   <approved-training-image> \
-  bash docs/training-execution/visual-grounding-round2/run_round2.sh prepare
+  bash docs/training-execution/visual-grounding-round2/run_round2.sh <stage...>
 ```
 
-容器镜像必须预装批准的 Python、PyTorch、Transformers、bitsandbytes 和项目依赖；训练 agent
-不得在容器内 `pip install` 或联网下载。
+- 仓库、数据集、模型和审批目录只读；只有 output 根目录可写。
+- 阶段 A 可以不挂载审批目录；replicate/evaluate 必须挂载。
+- 镜像预装固定 Python、PyTorch、Transformers 和项目依赖；agent 不得 `pip install`。
+- 不提供 Git 凭据、sudo 或代码编辑任务。
+- 设置 `PYTHONDONTWRITEBYTECODE=1`、`HF_HUB_OFFLINE=1`。
+- 人工确认输出卷容量足够；不得删除旧证据腾空间。
 
-## 无容器时的最低约束
+## 中断恢复权限
 
-1. 使用独立、干净的 main 工作树；训练前和训练后执行 `git status --porcelain`。
-2. 设置 `PYTHONDONTWRITEBYTECODE=1`，避免源码目录生成无关字节码。
-3. 将数据集和模型目录设为只读；仅 output 根目录对训练用户可写。
-4. 不向训练 agent 提供 Git 凭据，不提供 sudo，不提供可修改项目代码的编辑任务。
-5. 每个阶段都通过 `run_round2.sh` 启动；脚本会在前后检查 Git 身份与工作区状态。
-
-## 输出目录容量
-
-完整冻结视觉特征缓存、离线增强图像、三个 seed 的 checkpoint、日志和完整 val JSON 可能需要数十 GB。
-训练前由人工确认 `<OUTPUT_ROOT>` 所在卷有充足余量；容量不足时停止，不得删除已有证据或数据集以腾空间。
+agent 不得自行决定恢复。负责人确认 checkpoint 和失败证据后，给出包含显式 `--resume`
+的完整 wrapper 命令。禁止从 output 根之外、其他候选、其他 seed 或旧协议 checkpoint 恢复。

@@ -23,6 +23,7 @@ from modules.visual_grounding.src.data import (
     convert_vrsbench_split,
     grounding_collate_fn,
     load_manifest,
+    summarize_manifest,
 )
 from modules.visual_grounding.src.model import (
     grounding_model_config,
@@ -180,7 +181,25 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             precision=str(module_config.get("precision", "fp32")),
             failure_limit=args.failure_limit,
         )
-        payload = {**plan, "metrics": metrics}
+        expected_samples = len(dataset)
+        evaluated_samples = int(metrics.get("samples", -1))
+        if evaluated_samples != expected_samples:
+            raise RuntimeError(
+                "evaluation coverage mismatch: "
+                f"expected {expected_samples}, evaluated {evaluated_samples}"
+            )
+        manifest_audit = summarize_manifest(records)
+        payload = {
+            **plan,
+            "data_audit": {
+                **manifest_audit,
+                "evaluated_samples": evaluated_samples,
+                "evaluation_coverage": (
+                    evaluated_samples / manifest_audit["manifest_rows"]
+                ),
+            },
+            "metrics": metrics,
+        }
         rendered = json.dumps(payload, ensure_ascii=False, indent=2)
         if args.output_json:
             output_json = _resolve_path(args.output_json)

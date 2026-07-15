@@ -25,6 +25,7 @@ from modules.visual_grounding.src.data import (
     convert_vrsbench_split,
     grounding_collate_fn,
     load_manifest,
+    summarize_manifest,
     split_records_by_image,
     write_manifest,
 )
@@ -60,6 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--data-root")
     parser.add_argument("--output-dir")
+    parser.add_argument("--training-output-dir")
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--batch-size", type=int)
     parser.add_argument("--num-workers", type=int)
@@ -76,6 +78,7 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["none", "offline"],
     )
     parser.add_argument("--resume")
+    parser.add_argument("--run-identity-file")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--rebuild-manifests", action="store_true")
     parser.add_argument("--overwrite-cache", action="store_true")
@@ -111,12 +114,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "modules/visual_grounding/outputs/vrsbench_baseline",
             )
         )
+        training_output_dir = _resolve_path(
+            args.training_output_dir or output_dir
+        )
         plan = {
             "module": "visual_grounding",
             "action": "train",
             "dataset": "VRSBench human annotations",
             "data_root": str(data_root),
             "output_dir": str(output_dir),
+            "training_output_dir": str(training_output_dir),
             "precision": args.precision
             or module_config.get("precision", "fp32"),
             "epochs": args.epochs or training.get("epochs", 50),
@@ -170,6 +177,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "skip_cache_build": args.skip_cache_build,
             "max_train_samples": args.max_train_samples,
             "max_val_samples": args.max_val_samples,
+            "run_identity_file": args.run_identity_file,
         }
         if args.dry_run:
             print(json.dumps(plan, ensure_ascii=False, indent=2))
@@ -180,6 +188,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             format="%(asctime)s %(levelname)s %(name)s: %(message)s",
         )
         output_dir.mkdir(parents=True, exist_ok=True)
+        training_output_dir.mkdir(parents=True, exist_ok=True)
+        run_identity = {}
+        if args.run_identity_file:
+            identity_path = _resolve_path(args.run_identity_file)
+            run_identity = json.loads(identity_path.read_text(encoding="utf-8"))
+            if not isinstance(run_identity, dict) or not run_identity:
+                raise ValueError("run identity file must contain a non-empty object")
         manifest_dir = output_dir / "manifests"
         cache_dir = output_dir / "feature_cache"
         manifests = {
@@ -255,6 +270,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 len(augmented_records),
                 len(combined_records),
             )
+        data_audit = {
+            "train": summarize_manifest(records["train"]),
+            "dev": summarize_manifest(dev_records),
+            "official_val": summarize_manifest(records["val"]),
+            "split_seed": int(plan["split_seed"]),
+            "augmentation_seed": int(plan["augmentation_seed"]),
+        }
+        (output_dir / "data_audit.json").write_text(
+            json.dumps(data_audit, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
         if not args.skip_cache_build:
             encoder = SharedVisionEncoder(
                 module_config["vision_encoder"]
@@ -321,6 +347,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             drop_last=False,
             **loader_kwargs,
         )
+        torch.manual_seed(int(plan["seed"]))
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(int(plan["seed"]))
         model = GroundingHead(**model_config)
         model.text_vocabulary = text_vocabulary
         result = train_grounding_head(
@@ -332,7 +361,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             epochs=int(plan["epochs"]),
             learning_rate=float(plan["learning_rate"]),
             weight_decay=float(training.get("weight_decay", 0.01)),
-            output_dir=output_dir,
+            output_dir=training_output_dir,
             loss_config=training.get("loss", {}),
             resume_path=args.resume,
             seed=int(plan["seed"]),
@@ -344,6 +373,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 plan["early_stopping_patience"]
             ),
             checkpoint_top_k=int(plan["checkpoint_top_k"]),
+            run_identity=run_identity,
         )
         print(json.dumps({
             **plan,
