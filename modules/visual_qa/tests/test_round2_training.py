@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import re
 
 from modules.visual_qa.scripts.train import main as train_main
 from modules.visual_qa.src.data import rebalance_records_by_type
@@ -95,6 +96,28 @@ def test_round2_entrypoint_uses_step_checkpoints_and_explicit_resume():
     assert "--save-steps 500" in script
     assert "--resume-from-checkpoint" in script
     assert "resume checkpoint is outside controlled run directory" in script
+
+
+def test_round2_wrapper_locked_blobs_match_immutable_manifest():
+    root = Path(__file__).resolve().parents[3]
+    package = root / "docs/training-execution/visual_qa-round2"
+    manifest = json.loads(
+        (package / "immutable-manifest.json").read_text(encoding="utf-8")
+    )
+    script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    wrapper_blobs = dict(re.findall(
+        r'^\s*assert_blob\s+(\S+)\s+"([0-9a-f]{40})"$',
+        script,
+        flags=re.MULTILINE,
+    ))
+    manifest_blobs = manifest["source"]["locked_blobs"]
+
+    for path in (
+        "modules/visual_qa/scripts/train.py",
+        "modules/visual_qa/scripts/evaluate.py",
+        "modules/visual_qa/src/data.py",
+    ):
+        assert wrapper_blobs[path] == manifest_blobs[path]
 
 
 def test_type_rebalancing_is_deterministic_and_preserves_canonical_types():

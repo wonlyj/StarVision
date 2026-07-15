@@ -56,9 +56,9 @@ assert_source_identity() {
     die "required baseline is not an ancestor of HEAD"
   [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] ||
     die "worktree is not clean"
-  assert_blob modules/visual_qa/scripts/train.py "015aa507fc79576a56ba5b3830ec0f69fd011dc3"
-  assert_blob modules/visual_qa/scripts/evaluate.py "69935e792e886988320a10e001cec667cb58f306"
-  assert_blob modules/visual_qa/src/data.py "b34b33c188dde96994e3c55ce4df3d3ef7266671"
+  assert_blob modules/visual_qa/scripts/train.py "4105a4ff0294035f1d6e7e8fc199f2a64ced75e0"
+  assert_blob modules/visual_qa/scripts/evaluate.py "da04582f1eabc183fe14bd6fbed11a58027b0b94"
+  assert_blob modules/visual_qa/src/data.py "10bfe46980dcd7fb4452d27f49c493c68b9ac681"
   assert_blob modules/visual_qa/src/module.py "ffd3dae5b79adfafe3a09f6dac95e4408fd1ecfb"
   assert_blob modules/visual_qa/src/utils.py "cee030854dd902e08c9824e5078300c20d4a6bda"
   assert_blob shared/mllm_runtime.py "87c09b0bf11f199111dd04fb90c1460748faae4f"
