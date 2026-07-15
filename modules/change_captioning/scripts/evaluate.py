@@ -122,9 +122,9 @@ def evaluate_prediction_file(
     stratify_field: str = "changeflag",
 ) -> dict[str, Any]:
     """Evaluate caption predictions against reference JSONL records."""
-    predictions = load_predictions(predictions_path)
-    timings = load_prediction_timings(predictions_path)
-    references = load_references(references_path)
+    predictions, prediction_audit = _load_predictions_with_audit(predictions_path)
+    timings, timing_audit = _load_prediction_timings_with_audit(predictions_path)
+    references, reference_audit = _load_references_with_audit(references_path)
     if stratify_field != "changeflag":
         raise ValueError("only changeflag stratification is supported")
     matched: list[tuple[str, str, list[str], int | None]] = []
@@ -189,6 +189,9 @@ def evaluate_prediction_file(
             "matched": len(matched),
             "missing_prediction_ids": missing_ids,
             "unexpected_prediction_ids": unexpected_ids,
+            "prediction_rows": prediction_audit,
+            "reference_rows": reference_audit,
+            "timing_rows": timing_audit,
         },
         "metrics": metrics,
         "strata": strata,
@@ -322,7 +325,7 @@ def load_pair_manifest(path: Path) -> list[dict[str, Any]]:
     """Collapse caption-level prepared rows into deterministic pair records."""
     grouped: dict[str, dict[str, Any]] = {}
     for row in load_jsonl(path):
-        sample_id = str(row.get("id", ""))
+        sample_id = str(row.get("id", "")).strip()
         if not sample_id:
             raise ValueError("pair manifest row lacks id")
         current = grouped.setdefault(sample_id, {
@@ -348,8 +351,9 @@ def load_pair_manifest(path: Path) -> list[dict[str, Any]]:
         if identity != expected:
             raise ValueError(f"inconsistent pair metadata for id: {sample_id}")
         caption = str(row.get("caption", "")).strip()
-        if caption:
-            current["references"].append(caption)
+        if not caption:
+            raise ValueError(f"pair manifest row has blank caption: {sample_id}")
+        current["references"].append(caption)
     pairs = list(grouped.values())
     if not pairs or any(not pair["references"] for pair in pairs):
         raise ValueError(f"pair manifest has no usable references: {path}")
@@ -358,55 +362,107 @@ def load_pair_manifest(path: Path) -> list[dict[str, Any]]:
 
 def load_predictions(path: Path) -> dict[str, str]:
     """Load prediction captions keyed by sample id."""
+    predictions, _ = _load_predictions_with_audit(path)
+    return predictions
+
+
+def _load_predictions_with_audit(
+    path: Path,
+) -> tuple[dict[str, str], dict[str, int]]:
+    """Load predictions and return strict row-integrity evidence."""
     rows = load_jsonl(path)
     predictions: dict[str, str] = {}
     for row in rows:
-        sample_id = str(row.get("id", ""))
-        caption = str(row.get("caption") or row.get("prediction") or "")
-        if sample_id and caption:
-            if sample_id in predictions:
-                raise ValueError(f"duplicate prediction id: {sample_id}")
-            predictions[sample_id] = caption
+        sample_id = str(row.get("id", "")).strip()
+        if not sample_id:
+            raise ValueError("blank prediction id")
+        caption = str(row.get("caption") or row.get("prediction") or "").strip()
+        if not caption:
+            raise ValueError(f"blank prediction caption: {sample_id}")
+        if sample_id in predictions:
+            raise ValueError(f"duplicate prediction id: {sample_id}")
+        predictions[sample_id] = caption
     if not predictions:
         raise ValueError(f"no predictions found in {path}")
-    return predictions
+    return predictions, {
+        "raw_rows": len(rows),
+        "valid_rows": len(rows),
+        "unique_ids": len(predictions),
+        "duplicate_ids": 0,
+        "invalid_rows": 0,
+    }
 
 
 def load_prediction_timings(path: Path) -> list[float]:
     """Load positive per-sample inference timings when generation recorded them."""
+    timings, _ = _load_prediction_timings_with_audit(path)
+    return timings
+
+
+def _load_prediction_timings_with_audit(
+    path: Path,
+) -> tuple[list[float], dict[str, int]]:
+    """Load timings and report explicit timing-field coverage."""
     timings = []
-    for row in load_jsonl(path):
+    rows = load_jsonl(path)
+    for row in rows:
         raw = row.get("inference_time_ms")
         if isinstance(raw, (int, float)) and raw > 0:
             timings.append(float(raw))
-    return timings
+    return timings, {
+        "raw_rows": len(rows),
+        "valid_rows": len(timings),
+        "invalid_or_missing_rows": len(rows) - len(timings),
+    }
 
 
 def load_references(path: Path) -> dict[str, dict[str, Any]]:
     """Load reference captions keyed by sample id."""
+    references, _ = _load_references_with_audit(path)
+    return references
+
+
+def _load_references_with_audit(
+    path: Path,
+) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
+    """Load references and return strict row-integrity evidence."""
     rows = load_jsonl(path)
     references: dict[str, dict[str, Any]] = {}
     for row in rows:
-        sample_id = str(row.get("id", ""))
+        sample_id = str(row.get("id", "")).strip()
+        if not sample_id:
+            raise ValueError("blank reference id")
         raw_refs = row.get("references") or row.get("captions") or row.get("caption")
         if isinstance(raw_refs, str):
-            refs = [raw_refs]
+            refs = [raw_refs.strip()]
         elif isinstance(raw_refs, list):
-            refs = [str(ref) for ref in raw_refs if str(ref).strip()]
+            if not raw_refs or any(
+                not isinstance(ref, str) or not ref.strip()
+                for ref in raw_refs
+            ):
+                raise ValueError(f"blank reference caption: {sample_id}")
+            refs = [ref.strip() for ref in raw_refs]
         else:
             refs = []
-        if sample_id and refs:
-            if sample_id in references:
-                raise ValueError(f"duplicate reference id: {sample_id}")
-            raw_flag = row.get("changeflag")
-            changeflag = int(raw_flag) if raw_flag in (0, 1, False, True) else None
-            references[sample_id] = {
-                "captions": refs,
-                "changeflag": changeflag,
-            }
+        if not refs or any(not ref for ref in refs):
+            raise ValueError(f"blank reference caption: {sample_id}")
+        if sample_id in references:
+            raise ValueError(f"duplicate reference id: {sample_id}")
+        raw_flag = row.get("changeflag")
+        changeflag = int(raw_flag) if raw_flag in (0, 1, False, True) else None
+        references[sample_id] = {
+            "captions": refs,
+            "changeflag": changeflag,
+        }
     if not references:
         raise ValueError(f"no references found in {path}")
-    return references
+    return references, {
+        "raw_rows": len(rows),
+        "valid_rows": len(rows),
+        "unique_ids": len(references),
+        "duplicate_ids": 0,
+        "invalid_rows": 0,
+    }
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
@@ -415,9 +471,17 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
     if not path.is_file():
         raise FileNotFoundError(f"file not found: {path}")
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line_number, line in enumerate(
+        path.read_text(encoding="utf-8").splitlines(),
+        start=1,
+    ):
         if line.strip():
-            rows.append(json.loads(line))
+            row = json.loads(line)
+            if not isinstance(row, dict):
+                raise ValueError(
+                    f"JSONL row must be a JSON object: {path}:{line_number}"
+                )
+            rows.append(row)
     return rows
 
 

@@ -11,6 +11,7 @@
 5. 不读取官方 test。
 6. 发现任何错误立即停止并回传证据；不得在训练机修复后继续。
 7. immutable manifest 的 `execution_readiness.ready=true` 只表示代码控制能力已通过开发机验证；你仍须先单独运行并通过 `preflight`，不得据此跳过环境门禁。
+8. 不得自行重试或猜测 checkpoint。只有负责人审查失败证据后提供包含显式 `--resume-from-checkpoint` 的完整 wrapper 命令时，才可执行同 run 恢复。
 
 ## 开始前必须阅读
 
@@ -48,6 +49,15 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh preflight
 10. `evidence-freeze`
 
 每个阶段必须单独调用。没有对应只读 selection JSON 时，不得尝试下一个阶段。
+
+## 受控恢复纪律
+
+- 你不能自行选择“最新”checkpoint，也不能直接调用 `train.py --resume-from-checkpoint`。
+- 只复制执行负责人给出的完整 `run_round2.sh <stage> --resume-from-checkpoint <path>` 命令；不得修改 stage、path、candidate 或 seed。
+- wrapper 必须验证 checkpoint 位于同一 candidate 输出内、状态文件完整、原配置一致，并校验后跳过已经完成的候选。
+- 恢复证据必须出现在原阶段下新的 `resume_###/`；不得删除、重命名或覆盖首次失败 evidence。
+- checkpoint 不完整、路径越界、配置不一致、代码/shape/Schema/参数错误或 wrapper 拒绝恢复时，立即停止并原样回传。
+- 恢复成功后仍按原 H1/H2/H3 门禁停止；恢复不是新增候选、追加 epoch 或绕过审批的许可。
 
 ## selection 处理
 

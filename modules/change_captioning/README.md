@@ -122,10 +122,16 @@ The trainer masks prompt tokens in `labels`, so loss is applied only to target
 caption tokens.
 
 Controlled training also accepts `--eval-jsonl`, `--model-seed`,
-`--changed-pair-weight`, and `--early-stopping-patience`. When dev data is
-provided, the trainer evaluates each epoch, retains the best `eval_loss`
-checkpoint, and limits saved checkpoints to two. Legacy training keeps changed
-oversampling disabled unless `--changed-pair-weight` is explicitly supplied.
+`--changed-pair-weight`, `--early-stopping-patience`,
+`--checkpoint-save-steps`, `--checkpoint-save-total-limit`, and
+`--resume-from-checkpoint`. When dev data is provided, the trainer evaluates
+each epoch and retains the best `eval_loss` checkpoint. Controlled round two
+also writes a complete Trainer checkpoint every 500 optimizer steps, retains
+at most three checkpoints, and can resume only from a complete checkpoint
+inside the same adapter output. Formal recovery must still go through the
+round-two wrapper so candidate, seed, data, config, and evidence identity are
+validated. Legacy training keeps changed oversampling disabled unless
+`--changed-pair-weight` is explicitly supplied.
 
 ## Evaluation
 
@@ -161,9 +167,11 @@ python -m modules.change_captioning.scripts.evaluate \
   --expected-samples 1333
 ```
 
-The metric report includes coverage, overall proxy metrics, changed/no-change
-strata, and normalized change-status accuracy. Round-two generation refuses the
-test split.
+The metric report includes coverage, raw/valid/unique JSONL row audits, timing
+coverage, overall proxy metrics, changed/no-change strata, and normalized
+change-status accuracy. Blank ids, blank captions/references, non-object JSONL
+rows, and duplicate ids fail explicitly. Round-two generation refuses the test
+split.
 
 ## Acceptance
 

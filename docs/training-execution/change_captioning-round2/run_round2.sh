@@ -18,6 +18,8 @@ WORKLOAD_PID=""
 MONITOR_LIMIT_FILE=""
 CURRENT_STAGE="bootstrap"
 CURRENT_EVIDENCE=""
+LOCK_ACQUIRED="false"
+RESUME_CHECKPOINT=""
 
 export HF_HUB_OFFLINE=1
 export TRANSFORMERS_OFFLINE=1
@@ -106,6 +108,7 @@ require_env() {
   command -v find >/dev/null || die "find is required"
   command -v sort >/dev/null || die "sort is required"
   command -v setsid >/dev/null || die "setsid is required"
+  command -v flock >/dev/null || die "flock is required"
 }
 
 verify_package() {
@@ -152,20 +155,34 @@ verify_resources() {
   [[ -d "$DATA_ROOT" && ! -w "$DATA_ROOT" ]] || die "dataset must be mounted read-only at $DATA_ROOT"
   [[ -d "$BASE_MODEL" && ! -w "$BASE_MODEL" ]] || die "base model must be mounted read-only at $BASE_MODEL"
   [[ -d "$BASELINE_ADAPTER" && ! -w "$BASELINE_ADAPTER" ]] || die "baseline adapter must be mounted read-only"
-  verify_resource_file "$DATA_ROOT/LevirCCcaptions.json" 9232677 8c8c3f494867b796306b98713e16ff72cbae1cf4a0a0c36931da16af9602daed
-  verify_resource_file "$BASELINE_ADAPTER/adapter_model.safetensors" 295494816 94edbb3700fe024dae8da8a8863ccf63421abd46d971815e285bf0fb46228315
-  verify_resource_file "$BASELINE_ADAPTER/adapter_config.json" 1107 921734558057d5bf25114dd0adcca89863a141acd614ffc6627312cfb8eb0509
-  verify_resource_file "$BASE_MODEL/config.json" 1196 422adefa19e62dd175961cec85bc0400344fe5bf9b22bd1182e05aaae78556e0
-  verify_resource_file "$BASE_MODEL/model.safetensors.index.json" 56411 260ab9fa1418d6d6ab79daa1d9da2c47264f3b72edb4630fc799077ac67d27c6
-  verify_resource_file "$BASE_MODEL/model-00001-of-00002.safetensors" 3988609112 994ac2b03f97de8bc647d0fe5eba2e4b632b3e28dc03574c29bdfc36cf47e1b9
-  verify_resource_file "$BASE_MODEL/model-00002-of-00002.safetensors" 429441656 92540d8353c8d226a589a3b179bdb33851c970ee2cc2ac7ba035f79425e7b833
+  verify_resource_file "$DATA_ROOT/LevirCCcaptions.json" \
+    "$(manifest_value resources.dataset.annotation_bytes)" \
+    "$(manifest_value resources.dataset.annotation_sha256)"
+  verify_resource_file "$BASELINE_ADAPTER/adapter_model.safetensors" \
+    "$(manifest_value resources.baseline_adapter.adapter_model_bytes)" \
+    "$(manifest_value resources.baseline_adapter.adapter_model_sha256)"
+  verify_resource_file "$BASELINE_ADAPTER/adapter_config.json" \
+    "$(manifest_value resources.baseline_adapter.adapter_config_bytes)" \
+    "$(manifest_value resources.baseline_adapter.adapter_config_sha256)"
+  verify_resource_file "$BASE_MODEL/config.json" \
+    "$(manifest_value resources.base_model.files.0.bytes)" \
+    "$(manifest_value resources.base_model.files.0.sha256)"
+  verify_resource_file "$BASE_MODEL/model.safetensors.index.json" \
+    "$(manifest_value resources.base_model.files.1.bytes)" \
+    "$(manifest_value resources.base_model.files.1.sha256)"
+  verify_resource_file "$BASE_MODEL/model-00001-of-00002.safetensors" \
+    "$(manifest_value resources.base_model.files.2.bytes)" \
+    "$(manifest_value resources.base_model.files.2.sha256)"
+  verify_resource_file "$BASE_MODEL/model-00002-of-00002.safetensors" \
+    "$(manifest_value resources.base_model.files.3.bytes)" \
+    "$(manifest_value resources.base_model.files.3.sha256)"
 
   local image_count image_bytes image_digest
   local image_roots=("$DATA_ROOT/images/train" "$DATA_ROOT/images/val")
   image_count="$(find "${image_roots[@]}" -type f \( -path '*/A/*' -o -path '*/B/*' \) | wc -l | tr -d ' ')"
   image_bytes="$(find "${image_roots[@]}" -type f \( -path '*/A/*' -o -path '*/B/*' \) -printf '%s\n' | awk '{s+=$1} END {printf "%.0f",s}')"
-  [[ "$image_count" == "16296" ]] || die "train/val image file count mismatch: $image_count"
-  [[ "$image_bytes" == "2313176193" ]] || die "train/val image byte total mismatch: $image_bytes"
+  [[ "$image_count" == "$(manifest_value resources.dataset.image_tree.files)" ]] || die "train/val image file count mismatch: $image_count"
+  [[ "$image_bytes" == "$(manifest_value resources.dataset.image_tree.bytes)" ]] || die "train/val image byte total mismatch: $image_bytes"
   image_digest="$(
     find "${image_roots[@]}" -type f \( -path '*/A/*' -o -path '*/B/*' \) -print0 |
       LC_ALL=C sort -z |
@@ -175,13 +192,13 @@ verify_resources() {
       done |
       sha256sum | awk '{print $1}'
   )"
-  [[ "$image_digest" == "6b07e428085621cad03270c7224510e76a9de2549933f95c9aa835014f2abe8b" ]] || die "train/val image tree digest mismatch"
+  [[ "$image_digest" == "$(manifest_value resources.dataset.image_tree.sha256)" ]] || die "train/val image tree digest mismatch"
 
   local model_count model_bytes model_digest
   model_count="$(find "$BASE_MODEL" -type f | wc -l | tr -d ' ')"
   model_bytes="$(find "$BASE_MODEL" -type f -printf '%s\n' | awk '{s+=$1} END {printf "%.0f",s}')"
-  [[ "$model_count" == "14" ]] || die "base-model file count mismatch: $model_count"
-  [[ "$model_bytes" == "4429621458" ]] || die "base-model byte total mismatch: $model_bytes"
+  [[ "$model_count" == "$(manifest_value resources.base_model.tree.files)" ]] || die "base-model file count mismatch: $model_count"
+  [[ "$model_bytes" == "$(manifest_value resources.base_model.tree.bytes)" ]] || die "base-model byte total mismatch: $model_bytes"
   model_digest="$(
     find "$BASE_MODEL" -type f -print0 |
       LC_ALL=C sort -z |
@@ -191,7 +208,7 @@ verify_resources() {
       done |
       sha256sum | awk '{print $1}'
   )"
-  [[ "$model_digest" == "74f6c8f73a47ac887659ec9be15499609f50f3a5e2c4f5a4caff84f59759815b" ]] || die "base-model tree digest mismatch"
+  [[ "$model_digest" == "$(manifest_value resources.base_model.tree.sha256)" ]] || die "base-model tree digest mismatch"
 }
 
 verify_gpu() {
@@ -208,12 +225,19 @@ verify_cli_contract() {
   local train_help eval_help
   train_help="$("$PYTHON_BIN" -m modules.change_captioning.scripts.train --help)"
   eval_help="$("$PYTHON_BIN" -m modules.change_captioning.scripts.evaluate --help)"
-  for flag in --prepare-round2 --fit-output --dev-output --language --split-seed --augmentation-seed --model-seed --changed-pair-weight --eval-jsonl --early-stopping-patience --max-caption-tokens; do
+  for flag in --prepare-round2 --fit-output --dev-output --language --split-seed --augmentation-seed --model-seed --changed-pair-weight --eval-jsonl --early-stopping-patience --max-caption-tokens --checkpoint-save-steps --checkpoint-save-total-limit --resume-from-checkpoint; do
     grep -Fq -- "$flag" <<<"$train_help" || die "training CLI missing required capability: $flag"
   done
   for flag in --generate-predictions --split --manifest --base-model --require-complete --expected-samples --stratify-field; do
     grep -Fq -- "$flag" <<<"$eval_help" || die "evaluation CLI missing required capability: $flag"
   done
+}
+
+acquire_lock() {
+  [[ "$LOCK_ACQUIRED" == "false" ]] || return 0
+  exec 9>"$OUTPUT_ROOT/.round2.lock"
+  flock -n 9 || die "another round2 process already owns OUTPUT_ROOT"
+  LOCK_ACQUIRED="true"
 }
 
 initialize_output() {
@@ -293,6 +317,7 @@ preflight() {
   verify_resources
   verify_gpu
   initialize_output
+  acquire_lock
   capture_preflight_evidence
   printf 'preflight passed\n'
 }
@@ -302,17 +327,41 @@ require_preflight_marker() {
   [[ -f "$OUTPUT_ROOT/evidence/preflight/git_revision.txt" ]] || die "preflight evidence missing"
 }
 
+next_resume_evidence_dir() {
+  local evidence_root="$1" attempt=1 candidate
+  while true; do
+    candidate="$evidence_root/resume_$(printf '%03d' "$attempt")"
+    if [[ ! -e "$candidate" ]]; then
+      printf '%s' "$candidate"
+      return 0
+    fi
+    attempt=$((attempt + 1))
+  done
+}
+
 begin_stage() {
+  local mode="${2:-fresh}" stage_root
   CURRENT_STAGE="$1"
-  CURRENT_EVIDENCE="$OUTPUT_ROOT/evidence/$1"
-  [[ ! -e "$CURRENT_EVIDENCE" ]] || die "stage evidence already exists: $CURRENT_EVIDENCE"
+  stage_root="$OUTPUT_ROOT/evidence/$1"
+  if [[ "$mode" == "resume" ]]; then
+    [[ -d "$stage_root" ]] || die "resume stage evidence is missing: $stage_root"
+    [[ ! -f "$stage_root/completed_at_utc.txt" ]] || die "completed stage cannot be resumed: $1"
+    CURRENT_EVIDENCE="$(next_resume_evidence_dir "$stage_root")"
+  else
+    CURRENT_EVIDENCE="$stage_root"
+    [[ ! -e "$CURRENT_EVIDENCE" ]] || die "stage evidence already exists: $CURRENT_EVIDENCE"
+  fi
   mkdir -p "$CURRENT_EVIDENCE"
   git -C "$ROOT" rev-parse HEAD >"$CURRENT_EVIDENCE/git_revision.txt"
   git -C "$ROOT" status --porcelain >"$CURRENT_EVIDENCE/git_status.txt"
   cp "$MANIFEST" "$CURRENT_EVIDENCE/immutable-manifest.json"
   sha256sum "$MANIFEST" >"$CURRENT_EVIDENCE/immutable-manifest.sha256"
   cp "$OUTPUT_ROOT/evidence/preflight/runtime-versions.json" "$CURRENT_EVIDENCE/runtime-versions.json"
-  printf '%q %q\n' "$PACKAGE_DIR/run_round2.sh" "$CURRENT_STAGE" >"$CURRENT_EVIDENCE/command.txt"
+  printf '%q %q' "$PACKAGE_DIR/run_round2.sh" "$CURRENT_STAGE" >"$CURRENT_EVIDENCE/command.txt"
+  if [[ "$mode" == "resume" ]]; then
+    printf ' %q %q' --resume-from-checkpoint "$RESUME_CHECKPOINT" >>"$CURRENT_EVIDENCE/command.txt"
+  fi
+  printf '\n' >>"$CURRENT_EVIDENCE/command.txt"
   "$PYTHON_BIN" - "$MANIFEST" "$CURRENT_STAGE" >"$CURRENT_EVIDENCE/config_snapshot.json" <<'PY'
 import json
 import pathlib
@@ -393,6 +442,12 @@ print(json.dumps({
     ],
 }, indent=2))
 PY
+  local stage_root="$OUTPUT_ROOT/evidence/$CURRENT_STAGE"
+  if [[ "$CURRENT_EVIDENCE" != "$stage_root" ]]; then
+    [[ ! -e "$stage_root/completed_at_utc.txt" ]] || die "stage completion marker already exists"
+    cp "$CURRENT_EVIDENCE/completed_at_utc.txt" "$stage_root/completed_at_utc.txt"
+    sha256sum "$CURRENT_EVIDENCE/completed_at_utc.txt" >"$stage_root/resume-completion.sha256"
+  fi
   snapshot="$CURRENT_EVIDENCE/output_sha256_snapshot.txt"
   temp_snapshot="$(mktemp "$OUTPUT_ROOT/.output-sha256.XXXXXX")"
   find "$OUTPUT_ROOT" -type f ! -path "$snapshot" ! -path "$temp_snapshot" -print0 |
@@ -593,31 +648,96 @@ prepare_and_baseline() {
   finish_stage
 }
 
+verify_candidate_complete() {
+  local run_dir="$1"
+  [[ -f "$run_dir/RUN_COMPLETED" && -f "$run_dir/RUN_SHA256SUMS" ]] || return 1
+  sha256sum -c "$run_dir/RUN_SHA256SUMS" >/dev/null || die "completed candidate artifact hash mismatch: $run_dir"
+}
+
+validate_resume_checkpoint() {
+  local run_dir="$1" requested="$2" adapter_root checkpoint_real filename
+  [[ -d "$run_dir" ]] || die "resume candidate output is missing: $run_dir"
+  adapter_root="$(realpath -m "$run_dir/adapter")"
+  checkpoint_real="$(realpath -e "$requested")" || die "resume checkpoint does not exist: $requested"
+  [[ "$checkpoint_real" == "$adapter_root"/checkpoint-* ]] ||
+    die "resume checkpoint is outside controlled candidate output"
+  for filename in trainer_state.json optimizer.pt scheduler.pt rng_state.pth; do
+    [[ -f "$checkpoint_real/$filename" ]] ||
+      die "resume checkpoint lacks required state: $filename"
+  done
+  [[ -f "$checkpoint_real/adapter_model.safetensors" ||
+     -f "$checkpoint_real/adapter_model.bin" ||
+     -f "$checkpoint_real/model.safetensors" ||
+     -f "$checkpoint_real/pytorch_model.bin" ]] ||
+    die "resume checkpoint lacks required state: adapter/model weights"
+  [[ ! -f "$run_dir/adapter/adapter_model.safetensors" &&
+     ! -f "$run_dir/adapter/adapter_model.bin" ]] ||
+    die "final adapter already exists; training recovery is not permitted"
+  printf '%s' "$checkpoint_real"
+}
+
 run_candidate() {
   local phase="$1" candidate="$2" rank="$3" alpha="$4" targets="$5" lr="$6" seed="$7" epochs="$8"
   local run_dir="$OUTPUT_ROOT/runs/$phase/$candidate/seed-$seed"
-  [[ ! -e "$run_dir" ]] || die "candidate output already exists: $run_dir"
-  mkdir -p "$run_dir"
-  printf '%q ' "$PYTHON_BIN" -m modules.change_captioning.scripts.train --train-jsonl "$OUTPUT_ROOT/prepared/fit.jsonl" --eval-jsonl "$OUTPUT_ROOT/prepared/dev.jsonl" --base-model "$BASE_MODEL" --output "$run_dir/adapter" --language en --lora-r "$rank" --lora-alpha "$alpha" --lora-target-modules "$targets" --learning-rate "$lr" --epochs "$epochs" --batch-size 1 --gradient-accumulation-steps 4 --use-4bit --precision bf16 --split-seed 20260710 --augmentation-seed 3407 --model-seed "$seed" --changed-pair-weight 1.5 --early-stopping-patience 1 --max-caption-tokens 150 >"$run_dir/command.txt"
-  printf '\n' >>"$run_dir/command.txt"
-  cat "$run_dir/command.txt" >>"$CURRENT_EVIDENCE/command.txt"
-  "$PYTHON_BIN" -m modules.change_captioning.scripts.train --dry-run \
-    --train-jsonl "$OUTPUT_ROOT/prepared/fit.jsonl" --eval-jsonl "$OUTPUT_ROOT/prepared/dev.jsonl" \
-    --base-model "$BASE_MODEL" --output "$run_dir/adapter" --language en \
-    --lora-r "$rank" --lora-alpha "$alpha" --lora-target-modules "$targets" \
-    --learning-rate "$lr" --epochs "$epochs" --batch-size 1 --gradient-accumulation-steps 4 \
-    --use-4bit --precision bf16 --split-seed 20260710 --augmentation-seed 3407 \
-    --model-seed "$seed" --changed-pair-weight 1.5 --early-stopping-patience 1 \
-    --max-caption-tokens 150 >"$run_dir/config_snapshot.json"
-  run_monitored "$run_dir/gpu_train_samples.csv" "$run_dir/train.log" \
-    "$PYTHON_BIN" -m modules.change_captioning.scripts.train \
-    --train-jsonl "$OUTPUT_ROOT/prepared/fit.jsonl" --eval-jsonl "$OUTPUT_ROOT/prepared/dev.jsonl" \
-    --base-model "$BASE_MODEL" --output "$run_dir/adapter" --language en \
-    --lora-r "$rank" --lora-alpha "$alpha" --lora-target-modules "$targets" \
-    --learning-rate "$lr" --epochs "$epochs" --batch-size 1 --gradient-accumulation-steps 4 \
-    --use-4bit --precision bf16 --split-seed 20260710 --augmentation-seed 3407 \
-    --model-seed "$seed" --changed-pair-weight 1.5 --early-stopping-patience 1 \
+  local resume_checkpoint="" command_file config_file train_samples train_log temp_config
+  local checkpoint_steps checkpoint_limit
+  checkpoint_steps="$(manifest_value fixed_training.checkpoint_save_steps)"
+  checkpoint_limit="$(manifest_value fixed_training.checkpoint_save_total_limit)"
+
+  if [[ -n "$RESUME_CHECKPOINT" ]]; then
+    if verify_candidate_complete "$run_dir"; then
+      printf 'verified and skipped completed candidate: %s\n' "$run_dir" | tee -a "$CURRENT_EVIDENCE/command.txt"
+      return 0
+    fi
+    resume_checkpoint="$(validate_resume_checkpoint "$run_dir" "$RESUME_CHECKPOINT")"
+    command_file="$CURRENT_EVIDENCE/${phase}-${candidate}-resume-command.txt"
+    train_samples="$CURRENT_EVIDENCE/${phase}-${candidate}-gpu-train-samples.csv"
+    train_log="$CURRENT_EVIDENCE/${phase}-${candidate}-train.log"
+  else
+    [[ ! -e "$run_dir" ]] || die "candidate output already exists: $run_dir"
+    mkdir -p "$run_dir"
+    command_file="$run_dir/command.txt"
+    train_samples="$run_dir/gpu_train_samples.csv"
+    train_log="$run_dir/train.log"
+  fi
+
+  local command=(
+    "$PYTHON_BIN" -m modules.change_captioning.scripts.train
+    --train-jsonl "$OUTPUT_ROOT/prepared/fit.jsonl"
+    --eval-jsonl "$OUTPUT_ROOT/prepared/dev.jsonl"
+    --base-model "$BASE_MODEL" --output "$run_dir/adapter" --language en
+    --lora-r "$rank" --lora-alpha "$alpha" --lora-target-modules "$targets"
+    --learning-rate "$lr" --epochs "$epochs" --batch-size 1
+    --gradient-accumulation-steps 4 --use-4bit --precision bf16
+    --split-seed 20260710 --augmentation-seed 3407 --model-seed "$seed"
+    --changed-pair-weight 1.5 --early-stopping-patience 1
     --max-caption-tokens 150
+    --checkpoint-save-steps "$checkpoint_steps"
+    --checkpoint-save-total-limit "$checkpoint_limit"
+  )
+
+  config_file="$run_dir/config_snapshot.json"
+  if [[ -n "$resume_checkpoint" ]]; then
+    [[ -f "$config_file" ]] || die "resume candidate lacks original config snapshot"
+    temp_config="$(mktemp "$OUTPUT_ROOT/.resume-config.XXXXXX")"
+    "${command[@]}" --dry-run >"$temp_config"
+    if ! cmp -s "$temp_config" "$config_file"; then
+      rm -f "$temp_config"
+      die "resume candidate run identity mismatch"
+    fi
+    rm -f "$temp_config"
+    command+=(--resume-from-checkpoint "$resume_checkpoint")
+  else
+    "${command[@]}" --dry-run >"$config_file"
+  fi
+
+  printf '%q ' "${command[@]}" >"$command_file"
+  printf '\n' >>"$command_file"
+  cat "$command_file" >>"$CURRENT_EVIDENCE/command.txt"
+  run_monitored "$train_samples" "$train_log" "${command[@]}"
+  if [[ -n "$resume_checkpoint" ]]; then
+    RESUME_CHECKPOINT=""
+  fi
   find "$run_dir/adapter" -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >"$run_dir/checkpoint_sha256.txt"
   printf '%q ' "$PYTHON_BIN" -m modules.change_captioning.scripts.evaluate --generate-predictions --data-root "$DATA_ROOT" --manifest "$OUTPUT_ROOT/prepared/dev.jsonl" --adapter-path "$run_dir/adapter" --base-model "$BASE_MODEL" --language en --predictions "$run_dir/dev-predictions.jsonl" --references "$run_dir/dev-references.jsonl" --output "$run_dir/dev-metrics.json" --stratify-field changeflag --require-complete --expected-samples 682 >"$run_dir/evaluate-command.txt"
   printf '\n' >>"$run_dir/evaluate-command.txt"
@@ -629,16 +749,24 @@ run_candidate() {
     --predictions "$run_dir/dev-predictions.jsonl" --references "$run_dir/dev-references.jsonl" \
     --output "$run_dir/dev-metrics.json" --stratify-field changeflag --require-complete \
     --expected-samples 682
+  date -u +'%Y-%m-%dT%H:%M:%SZ' >"$run_dir/RUN_COMPLETED"
+  find "$run_dir" -type f ! -name RUN_SHA256SUMS -print0 | LC_ALL=C sort -z |
+    xargs -0 sha256sum >"$run_dir/RUN_SHA256SUMS"
 }
 
 capacity_screen() {
   require_preflight_marker
   require_stage_complete "prepare-and-baseline"
-  begin_stage "capacity-screen"
+  if [[ -n "$RESUME_CHECKPOINT" ]]; then
+    begin_stage "capacity-screen" resume
+  else
+    begin_stage "capacity-screen"
+  fi
   run_candidate capacity attn-r16 16 32 q_proj,k_proj,v_proj,o_proj 0.0001 42 1
   run_candidate capacity attn-r32 32 64 q_proj,k_proj,v_proj,o_proj 0.0001 42 1
   run_candidate capacity attn-r64 64 128 q_proj,k_proj,v_proj,o_proj 0.0001 42 1
   run_candidate capacity legacy-r64-all 64 128 q_proj,k_proj,v_proj,o_proj,gate_proj,up_proj,down_proj 0.0001 42 1
+  [[ -z "$RESUME_CHECKPOINT" ]] || die "resume checkpoint did not match any capacity candidate"
   finish_stage
 }
 
@@ -657,7 +785,11 @@ learning_rate_screen() {
   require_preflight_marker
   require_stage_complete "capacity-screen"
   validate_selection capacity-selection.json capacity-selection capacity-screen
-  begin_stage "learning-rate-screen"
+  if [[ -n "$RESUME_CHECKPOINT" ]]; then
+    begin_stage "learning-rate-screen" resume
+  else
+    begin_stage "learning-rate-screen"
+  fi
   snapshot_selection capacity-selection.json
   local capacity rank alpha targets
   capacity="$(selection_field "$CURRENT_EVIDENCE/selection_snapshot.json" capacity-selection capacity_id)"
@@ -665,6 +797,7 @@ learning_rate_screen() {
   run_candidate learning-rate "$capacity-lr-5e-5" "$rank" "$alpha" "$targets" 0.00005 42 1
   run_candidate learning-rate "$capacity-lr-1e-4" "$rank" "$alpha" "$targets" 0.0001 42 1
   run_candidate learning-rate "$capacity-lr-2e-4" "$rank" "$alpha" "$targets" 0.0002 42 1
+  [[ -z "$RESUME_CHECKPOINT" ]] || die "resume checkpoint did not match any learning-rate candidate"
   finish_stage
 }
 
@@ -672,7 +805,11 @@ three_seed_final_training() {
   require_preflight_marker
   require_stage_complete "learning-rate-screen"
   validate_selection hyperparameter-selection.json hyperparameter-selection learning-rate-screen
-  begin_stage "three-seed-final-training"
+  if [[ -n "$RESUME_CHECKPOINT" ]]; then
+    begin_stage "three-seed-final-training" resume
+  else
+    begin_stage "three-seed-final-training"
+  fi
   snapshot_selection hyperparameter-selection.json
   local capacity h1_capacity lr rank alpha targets
   capacity="$(selection_field "$CURRENT_EVIDENCE/selection_snapshot.json" hyperparameter-selection capacity_id)"
@@ -684,6 +821,7 @@ three_seed_final_training() {
   for seed in 42 17 73; do
     run_candidate final "$capacity-lr-$lr" "$rank" "$alpha" "$targets" "$lr" "$seed" 3
   done
+  [[ -z "$RESUME_CHECKPOINT" ]] || die "resume checkpoint did not match any final seed"
   finish_stage
 }
 
@@ -731,22 +869,51 @@ usage() {
 Usage:
   run_round2.sh preflight
   run_round2.sh prepare-and-baseline
-  run_round2.sh capacity-screen
-  run_round2.sh learning-rate-screen
-  run_round2.sh three-seed-final-training
+  run_round2.sh capacity-screen [--resume-from-checkpoint <same-run-checkpoint-dir>]
+  run_round2.sh learning-rate-screen [--resume-from-checkpoint <same-run-checkpoint-dir>]
+  run_round2.sh three-seed-final-training [--resume-from-checkpoint <same-run-checkpoint-dir>]
   run_round2.sh selected-checkpoint-full-val
   run_round2.sh evidence-freeze
 EOF
 }
 
-[[ $# -eq 1 ]] || { usage; exit 2; }
+parse_resume_option() {
+  RESUME_CHECKPOINT=""
+  [[ "$#" -eq 0 ]] && return 0
+  [[ "$#" -eq 2 && "$1" == "--resume-from-checkpoint" ]] ||
+    die "recovery only accepts --resume-from-checkpoint <checkpoint-dir>"
+  RESUME_CHECKPOINT="$2"
+}
+
+[[ $# -ge 1 ]] || { usage; exit 2; }
 case "$1" in
-  preflight) preflight ;;
-  prepare-and-baseline) prepare_and_baseline ;;
-  capacity-screen) capacity_screen ;;
-  learning-rate-screen) learning_rate_screen ;;
-  three-seed-final-training) three_seed_final_training ;;
-  selected-checkpoint-full-val) selected_checkpoint_full_val ;;
-  evidence-freeze) evidence_freeze ;;
+  preflight)
+    [[ $# -eq 1 ]] || die "preflight does not accept recovery arguments"
+    preflight
+    ;;
+  prepare-and-baseline)
+    [[ $# -eq 1 ]] || die "prepare-and-baseline does not accept recovery arguments"
+    prepare_and_baseline
+    ;;
+  capacity-screen)
+    parse_resume_option "${@:2}"
+    capacity_screen
+    ;;
+  learning-rate-screen)
+    parse_resume_option "${@:2}"
+    learning_rate_screen
+    ;;
+  three-seed-final-training)
+    parse_resume_option "${@:2}"
+    three_seed_final_training
+    ;;
+  selected-checkpoint-full-val)
+    [[ $# -eq 1 ]] || die "selected-checkpoint-full-val does not accept recovery arguments"
+    selected_checkpoint_full_val
+    ;;
+  evidence-freeze)
+    [[ $# -eq 1 ]] || die "evidence-freeze does not accept recovery arguments"
+    evidence_freeze
+    ;;
   *) usage; exit 2 ;;
 esac

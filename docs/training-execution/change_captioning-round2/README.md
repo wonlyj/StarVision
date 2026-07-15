@@ -6,6 +6,8 @@
 
 **代码与执行包已就绪，真实训练尚未启动。** `immutable-manifest.json` 的 `execution_readiness.ready` 为 `true`，并锁定已实现的 pair 级分层、独立三类 seed、训练期 dev、候选预测生成和 changed/no-change 完整评估能力。
 
+本次恢复与数据完整性加固会更新 immutable manifest。凡是在旧 manifest SHA256 下生成的外部 baseline、screen、checkpoint、selection 或指标均不得并入新证据链，必须换用新的 `OUTPUT_ROOT` 从 `preflight` 开始。仓库内当前 `modules/change_captioning/outputs/round2/` 没有正式训练产物，因此没有可继承结果。
+
 代码合并到 `main`、资源只读挂载且输出目录准备完成后，首个且唯一允许执行的命令是：
 
 ```bash
@@ -133,6 +135,28 @@ bash docs/training-execution/change_captioning-round2/run_round2.sh evidence-fre
 
 验证阶段证据、计算全目录 SHA256 清单、写入只读交付摘要。该阶段不训练、不推理、不复制 checkpoint 到 Git 路径。
 
+## 人工审查后的受控恢复
+
+训练默认失败即停止，不自动重试。只有 `capacity-screen`、`learning-rate-screen` 或 `three-seed-final-training` 在训练过程中因可恢复的机器/GPU/进程中断而失败，并且负责人审查完整失败证据后，才可给 agent 一条带显式 checkpoint 的完整命令：
+
+```bash
+bash docs/training-execution/change_captioning-round2/run_round2.sh \
+  <capacity-screen|learning-rate-screen|three-seed-final-training> \
+  --resume-from-checkpoint \
+  "$OUTPUT_ROOT/runs/<phase>/<candidate>/seed-<seed>/adapter/checkpoint-<step>"
+```
+
+恢复命令必须满足全部条件：
+
+1. checkpoint 位于当前 `OUTPUT_ROOT`、当前阶段、同一 candidate/seed 的 `adapter/checkpoint-*` 下；
+2. 同时包含 `trainer_state.json`、`optimizer.pt`、`scheduler.pt`、`rng_state.pth` 和 adapter/model weights；
+3. 原始 `config_snapshot.json` 与当前 manifest 生成的候选配置逐字节一致；
+4. 已完成的前序候选只有在 `RUN_SHA256SUMS` 校验通过后才会跳过；
+5. 恢复日志写入原阶段 evidence 下新的 `resume_###/`，不覆盖首次失败的命令、日志或 `stage_result.json`；
+6. 恢复不改变 candidate、rank、LR、三个 seed、数据 manifest、代码身份、epoch 或审批门禁。
+
+代码逻辑、shape、Schema、参数或数据身份错误不可恢复；没有完整 checkpoint、checkpoint 在受控目录外、配置不一致、正式 adapter 已写完或阶段已完成时，wrapper 必须拒绝恢复。评估中断也不得借恢复参数重新训练，需回传证据由负责人重新决定执行包或新 `OUTPUT_ROOT`。
+
 ## 人工审批规则
 
 - selection JSON 必须由人类在 agent 不可写的目录生成。
@@ -179,7 +203,7 @@ stage_result.json
 2. 保存退出码、失败命令、Git 状态、日志尾部和 GPU 状态；
 3. 不删除或覆盖已有输出；
 4. 不在训练机修改代码、配置、文档、数据或模型；
-5. 将完整证据回传开发机修复，重新评审并使用新输出目录执行。
+5. 将完整证据回传负责人审查；代码/数据/配置错误必须修复 manifest 后使用新输出目录，只有上节定义的同 run 完整 checkpoint 才允许显式恢复。
 
 ## 明确禁止
 

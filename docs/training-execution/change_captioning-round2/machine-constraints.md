@@ -37,7 +37,7 @@ modules/change_captioning/outputs/round2/<run-id>/
 - 不得写入 `weights/`、`models/`、`datasets/`、`docs/`、`configs/`、`shared/`、`scripts/` 或 `.git/`；
 - 临时文件、cache、prepared JSONL、预测、日志和 checkpoint 必须全部重定向到该目录；
 - `HF_HOME`、`TRANSFORMERS_CACHE`、`TORCH_HOME`、`TMPDIR` 和 `XDG_CACHE_HOME` 必须指向该目录下的 cache/tmp 子目录；
-- 失败后保留目录，不复用、不覆盖。
+- 失败后保留目录且不覆盖。默认使用新 `OUTPUT_ROOT`；只有人工审查批准、wrapper 校验通过的同 run 完整 Trainer checkpoint 可以在原目录追加 `resume_###` 证据。
 
 ## 5. 网络与依赖
 
@@ -71,7 +71,10 @@ modules/change_captioning/outputs/round2/<run-id>/
 - 不允许后台遗留训练进程；阶段退出时必须终止 GPU monitor。
 - shell 必须启用 `set -Eeuo pipefail`。
 - 非零退出、信号、NaN、OOM、磁盘不足或 GPU 越界均写 failure evidence 后停止。
-- 不允许自动重试；人工排查后使用新输出目录重跑。
+- 不允许自动重试。代码、数据、shape、Schema、参数或身份错误必须修复执行包并使用新输出目录。
+- 机器/GPU/进程中断只有在负责人提供显式 `run_round2.sh <stage> --resume-from-checkpoint <same-run-checkpoint>` 命令后才可恢复；agent 不得自行发现、选择或替换 checkpoint。
+- 恢复 checkpoint 必须位于同一候选输出目录并含 Trainer、optimizer、scheduler、RNG 与 adapter/model 状态；配置快照必须一致，原失败证据只追加不覆盖。
+- `run_round2.sh` 必须用 `flock` 拒绝同一 `$OUTPUT_ROOT` 的第二个并发进程。
 
 ## 9. 审批目录
 
