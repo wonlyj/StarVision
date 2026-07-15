@@ -247,6 +247,58 @@ def test_training_arguments_enable_dev_best_checkpoint_and_model_seed(tmp_path):
     assert kwargs["greater_is_better"] is False
     assert kwargs["save_strategy"] == "epoch"
     assert kwargs["eval_strategy"] == "epoch"
+    assert kwargs["save_total_limit"] == 3
+
+
+def test_periodic_checkpoint_callback_requests_save_every_500_steps():
+    parser = build_train_parser()
+    args = parser.parse_args([])
+
+    assert args.checkpoint_save_steps == 500
+    assert args.checkpoint_save_total_limit == 3
+    assert args.resume_from_checkpoint is None
+
+    callback = train_script.PeriodicCheckpointCallback(
+        args.checkpoint_save_steps
+    )
+    control = type("Control", (), {"should_save": False})()
+    state = type("State", (), {"global_step": 499})()
+    callback.on_step_end(None, state, control)
+    assert control.should_save is False
+
+    state.global_step = 500
+    callback.on_step_end(None, state, control)
+    assert control.should_save is True
+
+
+def test_resume_checkpoint_must_be_complete_and_inside_adapter_output(tmp_path):
+    adapter_output = tmp_path / "adapter"
+    checkpoint = adapter_output / "checkpoint-500"
+    checkpoint.mkdir(parents=True)
+    for filename in (
+        "trainer_state.json",
+        "optimizer.pt",
+        "scheduler.pt",
+        "rng_state.pth",
+        "adapter_model.safetensors",
+    ):
+        (checkpoint / filename).write_bytes(b"state")
+
+    resolved = train_script.validate_resume_checkpoint(
+        checkpoint,
+        adapter_output,
+    )
+
+    assert resolved == checkpoint.resolve()
+
+    (checkpoint / "scheduler.pt").unlink()
+    with pytest.raises(ValueError, match="lacks required state"):
+        train_script.validate_resume_checkpoint(checkpoint, adapter_output)
+
+    outside = tmp_path / "checkpoint-1000"
+    outside.mkdir()
+    with pytest.raises(ValueError, match="outside adapter output"):
+        train_script.validate_resume_checkpoint(outside, adapter_output)
 
 
 def test_four_bit_quantization_uses_requested_bf16_compute_dtype():
@@ -365,6 +417,36 @@ def test_execution_package_never_hashes_test_images_and_checks_dev_size():
     assert "--expected-samples 682" in script
 
 
+def test_execution_package_has_identity_bound_append_only_recovery():
+    repository_root = Path(__file__).resolve().parents[3]
+    package = (
+        repository_root
+        / "docs/training-execution/change_captioning-round2"
+    )
+    script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    manifest = json.loads(
+        (package / "immutable-manifest.json").read_text(encoding="utf-8")
+    )
+
+    assert "flock" in script
+    assert "--resume-from-checkpoint" in script
+    assert "resume checkpoint is outside controlled candidate output" in script
+    assert "resume checkpoint lacks required state" in script
+    assert "resume_$(printf '%03d'" in script
+    assert "RUN_SHA256SUMS" in script
+    assert "checkpoint_save_steps" in script
+    assert manifest["fixed_training"]["checkpoint_save_steps"] == 500
+    assert manifest["fixed_training"]["checkpoint_save_total_limit"] == 3
+    assert manifest["recovery_controls"]["same_run_identity_required"] is True
+
+    for value in (
+        manifest["resources"]["dataset"]["annotation_sha256"],
+        manifest["resources"]["baseline_adapter"]["adapter_model_sha256"],
+        manifest["resources"]["base_model"]["tree"]["sha256"],
+    ):
+        assert value not in script
+
+
 def test_stratified_evaluation_requires_complete_reference_coverage(tmp_path):
     predictions = tmp_path / "predictions.jsonl"
     references = tmp_path / "references.jsonl"
@@ -404,6 +486,25 @@ def test_stratified_evaluation_requires_complete_reference_coverage(tmp_path):
         "matched": 2,
         "missing_prediction_ids": [],
         "unexpected_prediction_ids": [],
+        "prediction_rows": {
+            "raw_rows": 2,
+            "valid_rows": 2,
+            "unique_ids": 2,
+            "duplicate_ids": 0,
+            "invalid_rows": 0,
+        },
+        "reference_rows": {
+            "raw_rows": 2,
+            "valid_rows": 2,
+            "unique_ids": 2,
+            "duplicate_ids": 0,
+            "invalid_rows": 0,
+        },
+        "timing_rows": {
+            "raw_rows": 2,
+            "valid_rows": 0,
+            "invalid_or_missing_rows": 2,
+        },
     }
     assert result["strata"]["changed"]["evaluated_samples"] == 1
     assert result["strata"]["no_change"]["evaluated_samples"] == 1
@@ -425,6 +526,52 @@ def test_stratified_evaluation_requires_complete_reference_coverage(tmp_path):
             require_complete=True,
             expected_samples=2,
         )
+
+
+@pytest.mark.parametrize(
+    ("prediction_row", "message"),
+    [
+        ({"id": "", "caption": "a building appeared"}, "blank prediction id"),
+        ({"id": "changed", "caption": ""}, "blank prediction caption"),
+    ],
+)
+def test_evaluation_rejects_invalid_prediction_rows(
+    tmp_path,
+    prediction_row,
+    message,
+):
+    predictions = tmp_path / "predictions.jsonl"
+    references = tmp_path / "references.jsonl"
+    predictions.write_text(json.dumps(prediction_row) + "\n", encoding="utf-8")
+    references.write_text(json.dumps({
+        "id": "changed",
+        "references": ["a building appeared"],
+        "changeflag": 1,
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        evaluate_prediction_file(predictions, references)
+
+
+def test_evaluation_rejects_blank_reference_and_non_object_jsonl(tmp_path):
+    predictions = tmp_path / "predictions.jsonl"
+    references = tmp_path / "references.jsonl"
+    predictions.write_text(json.dumps({
+        "id": "changed",
+        "caption": "a building appeared",
+    }) + "\n", encoding="utf-8")
+    references.write_text(json.dumps({
+        "id": "changed",
+        "references": [""],
+        "changeflag": 1,
+    }) + "\n", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="blank reference caption"):
+        evaluate_prediction_file(predictions, references)
+
+    predictions.write_text("[]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        evaluate_prediction_file(predictions, references)
 
 
 def test_generate_prediction_files_preserves_pair_metadata(tmp_path):

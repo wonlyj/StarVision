@@ -55,6 +55,19 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--gradient-accumulation-steps", type=int, default=1)
     parser.add_argument("--precision", default="8bit")
     parser.add_argument("--use-4bit", action="store_true")
+    parser.add_argument(
+        "--checkpoint-save-steps",
+        type=int,
+        default=500,
+        help="Save a complete Trainer checkpoint at this optimizer-step interval.",
+    )
+    parser.add_argument(
+        "--checkpoint-save-total-limit",
+        type=int,
+        default=3,
+        help="Maximum number of periodic/best Trainer checkpoints to retain.",
+    )
+    parser.add_argument("--resume-from-checkpoint")
     return parser
 
 
@@ -67,6 +80,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run or describe the QLoRA training job."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.checkpoint_save_steps <= 0:
+        parser.error("--checkpoint-save-steps must be positive")
+    if args.checkpoint_save_total_limit <= 0:
+        parser.error("--checkpoint-save-total-limit must be positive")
     training_method = "4-bit QLoRA" if args.use_4bit else "8-bit QLoRA"
     plan = {
         "action": "train",
@@ -93,6 +110,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "language": args.language,
         "changed_pair_weight": args.changed_pair_weight,
         "max_caption_tokens": args.max_caption_tokens,
+        "checkpoint_save_steps": args.checkpoint_save_steps,
+        "checkpoint_save_total_limit": args.checkpoint_save_total_limit,
+        "resume_from_checkpoint": args.resume_from_checkpoint,
         "quantization": {
             "load_in_4bit": bool(args.use_4bit),
             "compute_dtype": args.precision,
@@ -271,7 +291,7 @@ def build_training_argument_kwargs(
         "load_best_model_at_end": has_eval,
         "metric_for_best_model": "eval_loss" if has_eval else None,
         "greater_is_better": False if has_eval else None,
-        "save_total_limit": 2,
+        "save_total_limit": args.checkpoint_save_total_limit,
         "logging_steps": 10,
         "seed": args.model_seed,
         "data_seed": args.model_seed,
@@ -280,6 +300,86 @@ def build_training_argument_kwargs(
         "warmup_ratio": 0.03,
         "weight_decay": 0.0,
     }
+
+
+class PeriodicCheckpointCallback:
+    """Request complete Trainer checkpoints without changing epoch evaluation."""
+
+    def __init__(self, save_steps: int) -> None:
+        if save_steps <= 0:
+            raise ValueError("save_steps must be positive")
+        self.save_steps = save_steps
+
+    def on_step_end(
+        self,
+        args: Any,
+        state: Any,
+        control: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Ask Trainer to save at the configured optimizer-step boundary."""
+        del args, kwargs
+        if state.global_step > 0 and state.global_step % self.save_steps == 0:
+            control.should_save = True
+        return control
+
+    def __getattr__(self, name: str) -> Any:
+        """Provide no-op handlers for other Trainer callback events."""
+        if not name.startswith("on_"):
+            raise AttributeError(name)
+
+        def passthrough(
+            args: Any,
+            state: Any,
+            control: Any,
+            **kwargs: Any,
+        ) -> Any:
+            del args, state, kwargs
+            return control
+
+        return passthrough
+
+
+def validate_resume_checkpoint(
+    checkpoint: str | Path,
+    adapter_output: str | Path,
+) -> Path:
+    """Validate a complete Trainer checkpoint within the same adapter output."""
+    output_dir = Path(adapter_output).expanduser().resolve()
+    checkpoint_dir = Path(checkpoint).expanduser().resolve()
+    try:
+        checkpoint_dir.relative_to(output_dir)
+    except ValueError as exc:
+        raise ValueError(
+            f"resume checkpoint is outside adapter output: {checkpoint_dir}"
+        ) from exc
+    if not checkpoint_dir.is_dir():
+        raise ValueError(f"resume checkpoint directory is missing: {checkpoint_dir}")
+    suffix = checkpoint_dir.name.removeprefix("checkpoint-")
+    if not suffix.isdigit() or checkpoint_dir.name == suffix:
+        raise ValueError(
+            f"resume checkpoint is not a Trainer checkpoint: {checkpoint_dir}"
+        )
+    required = (
+        "trainer_state.json",
+        "optimizer.pt",
+        "scheduler.pt",
+        "rng_state.pth",
+    )
+    missing = [name for name in required if not (checkpoint_dir / name).is_file()]
+    model_files = (
+        "adapter_model.safetensors",
+        "adapter_model.bin",
+        "model.safetensors",
+        "pytorch_model.bin",
+    )
+    if not any((checkpoint_dir / name).is_file() for name in model_files):
+        missing.append("adapter/model weights")
+    if missing:
+        raise ValueError(
+            "resume checkpoint lacks required state: " + ", ".join(missing)
+        )
+    return checkpoint_dir
 
 
 def truncate_caption(tokenizer: Any, caption: str, max_tokens: int) -> str:
@@ -472,7 +572,7 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
     if "eval_strategy" not in inspect.signature(TrainingArguments).parameters:
         training_kwargs["evaluation_strategy"] = training_kwargs.pop("eval_strategy")
     training_args = TrainingArguments(**training_kwargs)
-    callbacks = []
+    callbacks = [PeriodicCheckpointCallback(args.checkpoint_save_steps)]
     if eval_records is not None and args.early_stopping_patience > 0:
         callbacks.append(EarlyStoppingCallback(
             early_stopping_patience=args.early_stopping_patience
@@ -492,7 +592,16 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         ),
         callbacks=callbacks,
     )
-    trainer.train()
+    resume_checkpoint = (
+        validate_resume_checkpoint(args.resume_from_checkpoint, output_dir)
+        if args.resume_from_checkpoint
+        else None
+    )
+    trainer.train(
+        resume_from_checkpoint=(
+            str(resume_checkpoint) if resume_checkpoint is not None else None
+        )
+    )
     model.save_pretrained(output_dir)
     processor.save_pretrained(output_dir)
     return {
@@ -505,6 +614,9 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         "adapter_output": str(output_dir),
         "train_jsonl": str(train_jsonl),
         "best_model_checkpoint": trainer.state.best_model_checkpoint,
+        "resumed_from_checkpoint": (
+            str(resume_checkpoint) if resume_checkpoint is not None else None
+        ),
         "seeds": {
             "split": args.split_seed,
             "augmentation": args.augmentation_seed,
