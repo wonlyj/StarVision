@@ -77,6 +77,8 @@
 
 第一轮交付能证明真实训练完成，但缺少固定 split seed、augmentation seed、model seed、训练期 dev、最佳 checkpoint 选择和完整命令快照。仅保存最终 adapter 会掩盖过拟合、seed 方差和 checkpoint 选择偏差。
 
+第二轮执行包初版还存在训练中断后的恢复缺口：只按 epoch 保存、没有显式 resume CLI，且阶段 evidence/run 目录一旦存在就只能整体换目录重跑。参照队员 C 在 visual_qa 实际训练中反馈的中断风险，本模块采用每 500 optimizer steps 保存完整 Trainer 状态，同时保留 epoch 级 dev、best checkpoint 和 early stopping。恢复只面向人工确认的机器/GPU/进程中断，并严格绑定同一 manifest、candidate、seed、数据与配置；代码、shape、Schema 或参数错误仍必须停止并回开发机修复。
+
 ### P0：受控执行能力缺口（已实现）
 
 第一轮代码存在以下门禁缺口，本次模块能力实现已逐项关闭：
@@ -151,6 +153,8 @@ H2 后用 model seeds `42 / 17 / 73` 完成正式训练；每个 seed 最多 3 e
 - max caption target tokens：150；只截断监督目标，不截断双图 prompt。
 - LoRA dropout：0.05。
 - optimizer、scheduler、warmup ratio、weight decay 必须在 manifest 固定，训练机不得覆盖。
+- 每 500 optimizer steps 保存完整 Trainer checkpoint，最多保留 3 个；周期保存不触发额外全量 dev，epoch 级 dev、best checkpoint 与 early stopping 语义保持不变。
+- 恢复必须通过唯一 wrapper 的显式 `--resume-from-checkpoint`，并验证同候选目录、完整 optimizer/scheduler/RNG/Trainer 状态和原配置快照；恢复 evidence 追加到 `resume_###`，不得覆盖首次失败证据。
 - 不安装依赖、不联网、不替换基础模型、不修改搜索矩阵。
 
 ## 7. 验收口径
@@ -188,6 +192,7 @@ H2 后用 model seeds `42 / 17 / 73` 完成正式训练；每个 seed 最多 3 e
 - `nvidia-smi` 启动快照、1 秒采样和结束快照；
 - 每个 checkpoint 的文件 bytes 与 SHA256；
 - overall/changed/no-change 指标、失败样本 ID 和覆盖率；
+- prediction/reference JSONL 的 `raw_rows`、`valid_rows`、`unique_ids`、`duplicate_ids`、`invalid_rows`，以及 inference timing 的有效/缺失行数；空 ID、空 caption/reference、非对象 JSONL 或重复 ID 必须硬失败；
 - 人工 selection JSON 的原件、SHA256、审批人、UTC 时间和被审阅证据路径；审批时间与文件 mtime 必须晚于前序阶段完成时间。
 
 ## 9. 暂缓路线

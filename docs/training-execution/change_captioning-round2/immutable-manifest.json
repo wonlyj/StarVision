@@ -15,23 +15,25 @@
       "separate split, augmentation, and model seeds",
       "changed/no-change training weights",
       "training-time dev evaluation, best-checkpoint selection, and early stopping",
+      "complete periodic Trainer checkpoints and same-run identity-bound recovery",
+      "strict JSONL row-integrity and timing-coverage evidence",
       "candidate adapter prediction generation on an explicit split",
       "complete-coverage and changed/no-change metric reporting"
     ]
   },
   "code_identity": {
     "required_branch_on_training_machine": "main",
-    "minimum_ancestor_revision": "7d46c4fa018c040a2e4e1f61087d3ec173b657cd",
+    "minimum_ancestor_revision": "7459958c97090698cf6ab56a8c859e1e535f9be9",
     "locked_git_objects": {
-      "modules/change_captioning": "470c5c3d05f7c719787aa4a4b37872d529f9201f",
-      "modules/change_captioning/scripts/train.py": "7731f7763526fba3342c4c8cb93b41126c068db6",
-      "modules/change_captioning/scripts/evaluate.py": "b684c99292738dbc1a3005b8ebf3e6a0a7e05f79",
+      "modules/change_captioning": "ccb502466981c372dcbedd7195b51f86b5f95c2c",
+      "modules/change_captioning/scripts/train.py": "92e29de2aa5a33d1bec848ffe4e9bdb5ccb8cd75",
+      "modules/change_captioning/scripts/evaluate.py": "f3d5fe0c2f1a33624a28abc6bc9da0fecc723e1d",
       "modules/change_captioning/src/dataset.py": "b9d31712f7c0bd6313a1c33080ed312eeb3d1df4",
       "modules/change_captioning/src/module.py": "b8e04a1814306dcf6553fd0c8290813679f2af73",
       "modules/change_captioning/configs/default.yaml": "d1211f9244a120f0d83512ad6b53c9cf1ae374e4",
       "modules/change_captioning/configs/eval.yaml": "94bd6125bd577124c81ca1664e5663008fd8cbfc",
-      "modules/change_captioning/README.md": "c453f5d0c3abc655d422f840461f22d3aec0cc88",
-      "modules/change_captioning/tests/test_round2.py": "f942504c57e01613238ddb9a6df913ed1ea0d2e3",
+      "modules/change_captioning/README.md": "3622888065243d7f8a524fdb3a005a2d1f286f01",
+      "modules/change_captioning/tests/test_round2.py": "347053539c5ea6ae378825e08d5b962547eed8b4",
       "modules/change_captioning/tests/test_scripts.py": "c4b378ffe33b4cb189ccf95c882b3291947d96a1",
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
@@ -79,6 +81,7 @@
       "read_only": true,
       "adapter_model_bytes": 295494816,
       "adapter_model_sha256": "94edbb3700fe024dae8da8a8863ccf63421abd46d971815e285bf0fb46228315",
+      "adapter_config_bytes": 1107,
       "adapter_config_sha256": "921734558057d5bf25114dd0adcca89863a141acd614ffc6627312cfb8eb0509"
     },
     "dataset": {
@@ -160,6 +163,8 @@
     "screen_epochs": 1,
     "final_max_epochs": 3,
     "early_stopping_patience_epochs": 1,
+    "checkpoint_save_steps": 500,
+    "checkpoint_save_total_limit": 3,
     "optimizer": "paged_adamw_8bit",
     "scheduler": "cosine",
     "warmup_ratio": 0.03,
@@ -230,6 +235,34 @@
     "evidence_paths_must_exist_under_prior_stage": true,
     "selection_snapshot_and_sha256_required": true
   },
+  "recovery_controls": {
+    "enabled_only_after_human_review": true,
+    "wrapper_flag": "--resume-from-checkpoint",
+    "same_run_identity_required": true,
+    "checkpoint_must_be_inside_candidate_output": true,
+    "required_checkpoint_state": [
+      "trainer_state.json",
+      "optimizer.pt",
+      "scheduler.pt",
+      "rng_state.pth",
+      "adapter/model weights"
+    ],
+    "completed_candidates_must_verify_before_skip": true,
+    "prior_failure_evidence_is_append_only": true,
+    "resume_evidence_pattern": "evidence/<stage>/resume_###",
+    "forbidden_changes": [
+      "candidate",
+      "capacity",
+      "learning_rate",
+      "split_seed",
+      "augmentation_seed",
+      "model_seed",
+      "prepared_manifests",
+      "code_identity",
+      "base_model",
+      "dataset"
+    ]
+  },
   "stages": [
     "preflight",
     "prepare-and-baseline",
@@ -265,5 +298,6 @@
     "inference_peak_memory_max_baseline_ratio": 1.1,
     "missing_predictions_allowed": 0,
     "failed_inference_allowed": 0
-  }
+  },
+  "failure_policy": "stop immediately and preserve evidence; do not edit or retry on the training machine. Only a human-reviewed same-run checkpoint resume through run_round2.sh is allowed"
 }
