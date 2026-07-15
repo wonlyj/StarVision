@@ -29,3 +29,8 @@ seed 42、3407、20260710 完整 evaluate。不得自行选择候选或改审批
 
 任何 CUDA OOM、数据、Schema、checkpoint、评测、权限或脚本错误都立即停止。回传阶段、
 完整命令/日志、Git status、manifest SHA、GPU CSV、退出码和已有产物；不得在训练机临时修复。
+
+若管理员在审阅失败证据后明确给出同一 run 内的 checkpoint 路径，才允许执行 README 所列的
+`--resume-from-checkpoint` 命令。不得猜测 checkpoint、替换候选/seed/manifest，或覆盖原始
+evidence；恢复日志必须作为新的 `evidence/resume_###` 回传。训练机 agent 可以汇总两个完整 screen
+的指标、样例、资源和哈希并提出建议，但 selection 的填写和批准始终由人工完成。

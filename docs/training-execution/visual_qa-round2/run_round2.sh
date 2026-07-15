@@ -18,6 +18,7 @@ SCREEN_SEED=42
 REPLICA_SEEDS=(3407 20260710)
 ALLOWED_CANDIDATES=(clean_uniform_v1 clean_weak_rebalance_v1)
 MONITOR_PID=""
+RESUME_CHECKPOINT=""
 
 die() {
   echo "[visual-qa-round2] ERROR: $*" >&2
@@ -90,7 +91,8 @@ assert_capabilities() {
   help="$("$PYTHON_BIN" -m modules.visual_qa.scripts.train --help)"
   for flag in --seed --split-seed --augmentation-seed --split-only \
     --dev-ratio --type-weights --validation-jsonl --checkpoint-metric \
-    --run-dir --local-files-only --init-only; do
+    --save-strategy --save-steps --resume-from-checkpoint --run-dir \
+    --local-files-only --init-only; do
     grep -F -- "$flag" <<<"$help" >/dev/null ||
       die "training CLI capability missing: $flag"
   done
@@ -145,6 +147,41 @@ hash_artifacts() {
     sort -z |
     xargs -0 -r sha256sum >"$temp"
   mv "$temp" "$output"
+}
+
+next_resume_evidence_dir() {
+  local evidence_root="$1" attempt=1 candidate
+  while true; do
+    candidate="$evidence_root/resume_$(printf '%03d' "$attempt")"
+    [[ ! -e "$candidate" ]] && {
+      printf '%s' "$candidate"
+      return 0
+    }
+    attempt=$((attempt + 1))
+  done
+}
+
+validate_resume_checkpoint() {
+  local run_dir="$1" requested="$2" checkpoint_root checkpoint_real
+  [[ -d "$run_dir" ]] || die "resume run directory is missing: $run_dir"
+  [[ -d "$run_dir/training/checkpoints" ]] ||
+    die "resume checkpoint root is missing: $run_dir/training/checkpoints"
+  checkpoint_root="$(realpath -e "$run_dir/training/checkpoints")"
+  checkpoint_real="$(realpath -e "$requested")" ||
+    die "resume checkpoint does not exist: $requested"
+  [[ "$checkpoint_real" == "$checkpoint_root"/checkpoint-* ]] ||
+    die "resume checkpoint is outside controlled run directory"
+  [[ -f "$checkpoint_real/trainer_state.json" ]] ||
+    die "resume checkpoint lacks trainer_state.json: $checkpoint_real"
+  printf '%s' "$checkpoint_real"
+}
+
+parse_resume_option() {
+  RESUME_CHECKPOINT=""
+  [[ "$#" -eq 0 ]] && return 0
+  [[ "$#" -eq 2 && "$1" == "--resume-from-checkpoint" ]] ||
+    die "recovery only accepts --resume-from-checkpoint <checkpoint-dir>"
+  RESUME_CHECKPOINT="$2"
 }
 
 run_logged() {
@@ -214,6 +251,7 @@ prepare() {
       --annotation-file VRSBench_EVAL_vqa.json --language en \
       --prepared-output "$OUTPUT_ROOT/data/official_eval.jsonl"
   "$PYTHON_BIN" - "$OUTPUT_ROOT/data" <<'PY'
+from collections import Counter
 import json
 import pathlib
 import sys
@@ -235,6 +273,34 @@ if len(source_images) != 20260:
     raise SystemExit(f"unexpected VRSBench image count: {len(source_images)}")
 if train_images & dev_images:
     raise SystemExit("train/dev image leakage detected")
+expected_types = {
+    "object_category", "presence", "quantity", "color", "shape",
+    "size", "position", "direction", "scene", "reasoning",
+}
+def type_counts(rows):
+    return dict(sorted(Counter(
+        str(row.get("question_type") or "scene") for row in rows
+    ).items()))
+source_type_counts = type_counts(source)
+train_type_counts = type_counts(train)
+dev_type_counts = type_counts(dev)
+missing_types = {
+    scope: sorted(expected_types - set(counts))
+    for scope, counts in {
+        "source": source_type_counts,
+        "train": train_type_counts,
+        "dev": dev_type_counts,
+    }.items()
+}
+if any(missing_types.values()):
+    raise SystemExit(
+        "canonical type coverage failure; inspect recursive "
+        f"Annotations_train sidecars: {missing_types}"
+    )
+for scope, rows in {"source": source, "train": train, "dev": dev}.items():
+    ids = [str(row.get("id") or "") for row in rows]
+    if not all(ids) or len(ids) != len(set(ids)):
+        raise SystemExit(f"duplicate or missing sample IDs in {scope} manifest")
 summary = {
     "source_samples": len(source),
     "source_images": len(source_images),
@@ -243,6 +309,10 @@ summary = {
     "train_images": len(train_images),
     "dev_images": len(dev_images),
     "image_overlap": 0,
+    "source_type_counts": source_type_counts,
+    "train_type_counts": train_type_counts,
+    "dev_type_counts": dev_type_counts,
+    "unique_sample_ids": True,
 }
 (root / "data_audit.json").write_text(
     json.dumps(summary, indent=2) + "\n",
@@ -287,9 +357,19 @@ candidate_weights() {
 }
 
 train_candidate() {
-  local candidate="$1" seed="$2" phase="$3"
+  local candidate="$1" seed="$2" phase="$3" resume_checkpoint="$4"
   local run_dir="$OUTPUT_ROOT/runs/$phase/$candidate/seed_$seed"
-  [[ ! -e "$run_dir" ]] || die "run directory already exists: $run_dir"
+  local evidence_dir
+  if [[ -z "$resume_checkpoint" ]]; then
+    [[ ! -e "$run_dir" ]] ||
+      die "run directory already exists; resume needs an explicit checkpoint: $run_dir"
+    evidence_dir="$run_dir/evidence/train"
+  else
+    resume_checkpoint="$(validate_resume_checkpoint "$run_dir" "$resume_checkpoint")"
+    [[ ! -e "$run_dir/adapter" ]] ||
+      die "adapter already exists; training recovery is not permitted: $run_dir/adapter"
+    evidence_dir="$(next_resume_evidence_dir "$run_dir/evidence")"
+  fi
   local weights
   weights="$(candidate_weights "$candidate")"
   local command=(
@@ -304,24 +384,26 @@ train_candidate() {
     --lora-r 64 --lora-alpha 128
     --epochs 1 --batch-size 4 --gradient-accumulation-steps 2
     --learning-rate 0.0001 --warmup-ratio 0.03 --weight-decay 0
-    --save-total-limit 2
+    --save-strategy steps --save-steps 500 --save-total-limit 3
     --seed "$seed" --split-seed 20260713 --augmentation-seed 20260714
     --checkpoint-metric eval_loss --local-files-only
   )
   [[ -z "$weights" ]] || command+=(--type-weights "$weights")
-  run_logged "$run_dir/evidence/train" "${command[@]}"
+  [[ -z "$resume_checkpoint" ]] ||
+    command+=(--resume-from-checkpoint "$resume_checkpoint")
+  run_logged "$evidence_dir" "${command[@]}"
   hash_artifacts "$run_dir/adapter" "$run_dir/adapter.SHA256SUMS"
 }
 
 screen() {
-  local candidate="$1"
+  local candidate="$1" resume_checkpoint="$2"
   contains "$candidate" "${ALLOWED_CANDIDATES[@]}" ||
     die "candidate is not approved: $candidate"
   preflight
   require_prepared
   [[ -f "$OUTPUT_ROOT/INIT_ONLY_PASSED" ]] ||
     die "init-only must pass before screening"
-  train_candidate "$candidate" "$SCREEN_SEED" screen
+  train_candidate "$candidate" "$SCREEN_SEED" screen "$resume_checkpoint"
   local run_dir="$OUTPUT_ROOT/runs/screen/$candidate/seed_$SCREEN_SEED"
   run_logged "$run_dir/evidence/dev_evaluate" \
     "$PYTHON_BIN" -m modules.visual_qa.scripts.evaluate \
@@ -375,7 +457,7 @@ require_selection() {
 }
 
 replicate() {
-  local seed="$1"
+  local seed="$1" resume_checkpoint="$2"
   contains "$seed" "${REPLICA_SEEDS[@]}" ||
     die "replication seed is not approved: $seed"
   preflight
@@ -383,7 +465,7 @@ replicate() {
   require_selection
   local candidate
   candidate="$(selected_candidate)"
-  train_candidate "$candidate" "$seed" replicate
+  train_candidate "$candidate" "$seed" replicate "$resume_checkpoint"
   echo "replication completed for seed $seed"
 }
 
@@ -429,8 +511,8 @@ Usage:
   run_round2.sh preflight
   run_round2.sh prepare
   run_round2.sh init
-  run_round2.sh screen <clean_uniform_v1|clean_weak_rebalance_v1>
-  run_round2.sh replicate <3407|20260710>
+  run_round2.sh screen <clean_uniform_v1|clean_weak_rebalance_v1> [--resume-from-checkpoint <checkpoint-dir>]
+  run_round2.sh replicate <3407|20260710> [--resume-from-checkpoint <checkpoint-dir>]
   run_round2.sh evaluate <42|3407|20260710>
 EOF
 }
@@ -454,12 +536,14 @@ case "$1" in
     init_only
     ;;
   screen)
-    [[ $# -eq 2 ]] || die "screen needs one candidate"
-    screen "$2"
+    [[ $# -eq 2 || $# -eq 4 ]] || die "screen needs one candidate and optional recovery checkpoint"
+    parse_resume_option "${@:3}"
+    screen "$2" "$RESUME_CHECKPOINT"
     ;;
   replicate)
-    [[ $# -eq 2 ]] || die "replicate needs one seed"
-    replicate "$2"
+    [[ $# -eq 2 || $# -eq 4 ]] || die "replicate needs one seed and optional recovery checkpoint"
+    parse_resume_option "${@:3}"
+    replicate "$2" "$RESUME_CHECKPOINT"
     ;;
   evaluate)
     [[ $# -eq 2 ]] || die "evaluate needs one seed"

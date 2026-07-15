@@ -335,6 +335,7 @@ def evaluate_prediction_file(
 def load_predictions(path: Path) -> dict[str, dict[str, Any]]:
     """Load prediction answers keyed by sample id."""
     rows = load_jsonl(path)
+    _require_unique_sample_ids(rows, kind="prediction")
     predictions: dict[str, dict[str, Any]] = {}
     for row in rows:
         sample_id = str(row.get("id", ""))
@@ -351,6 +352,7 @@ def load_predictions(path: Path) -> dict[str, dict[str, Any]]:
 def load_references(path: Path) -> dict[str, dict[str, Any]]:
     """Load reference answers keyed by sample id."""
     rows = load_jsonl(path)
+    _require_unique_sample_ids(rows, kind="reference")
     references: dict[str, dict[str, Any]] = {}
     for row in rows:
         sample_id = str(row.get("id", ""))
@@ -394,6 +396,24 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
         if line.strip():
             rows.append(json.loads(line))
     return rows
+
+
+def _require_unique_sample_ids(rows: list[dict[str, Any]], *, kind: str) -> None:
+    """Fail before an ID-keyed dict could silently overwrite a sample."""
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for row in rows:
+        sample_id = str(row.get("id") or row.get("question_id") or "")
+        if not sample_id:
+            continue
+        if sample_id in seen:
+            duplicates.append(sample_id)
+            if len(duplicates) >= 3:
+                break
+        seen.add(sample_id)
+    if duplicates:
+        examples = ", ".join(sorted(set(duplicates)))
+        raise ValueError(f"duplicate sample id(s) in {kind} JSONL: {examples}")
 
 
 if __name__ == "__main__":

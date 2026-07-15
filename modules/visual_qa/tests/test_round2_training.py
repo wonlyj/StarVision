@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from modules.visual_qa.scripts.train import main as train_main
 from modules.visual_qa.src.data import rebalance_records_by_type
@@ -65,6 +66,8 @@ def test_round2_dry_run_exposes_separate_seeds_and_type_weights(capsys):
         "--type-weights", "direction=4,size=2,position=1.5",
         "--validation-jsonl", "dev.jsonl",
         "--checkpoint-metric", "eval_loss",
+        "--save-strategy", "steps",
+        "--save-steps", "500",
     ])
 
     assert code == 0
@@ -78,6 +81,20 @@ def test_round2_dry_run_exposes_separate_seeds_and_type_weights(capsys):
         "size": 2.0,
     }
     assert plan["checkpoint_metric"] == "eval_loss"
+    assert plan["save_strategy"] == "steps"
+    assert plan["save_steps"] == 500
+
+
+def test_round2_entrypoint_uses_step_checkpoints_and_explicit_resume():
+    root = Path(__file__).resolve().parents[3]
+    script = (
+        root / "docs/training-execution/visual_qa-round2/run_round2.sh"
+    ).read_text(encoding="utf-8")
+
+    assert "--save-strategy steps" in script
+    assert "--save-steps 500" in script
+    assert "--resume-from-checkpoint" in script
+    assert "resume checkpoint is outside controlled run directory" in script
 
 
 def test_type_rebalancing_is_deterministic_and_preserves_canonical_types():

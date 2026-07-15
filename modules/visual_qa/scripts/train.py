@@ -70,6 +70,18 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--checkpoint-metric", default="eval_loss")
     parser.add_argument("--warmup-ratio", type=float, default=0.03)
     parser.add_argument("--weight-decay", type=float, default=0.0)
+    parser.add_argument(
+        "--save-strategy",
+        default="epoch",
+        choices=["epoch", "steps"],
+        help="Checkpoint cadence; controlled round two uses step checkpoints.",
+    )
+    parser.add_argument(
+        "--save-steps",
+        type=int,
+        default=500,
+        help="Checkpoint interval when --save-strategy=steps.",
+    )
     parser.add_argument("--save-total-limit", type=int, default=2)
     parser.add_argument("--max-train-samples", type=int)
     parser.add_argument("--max-dev-samples", type=int)
@@ -87,6 +99,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Run or describe the QLoRA training job."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    if args.save_strategy == "steps" and args.save_steps <= 0:
+        parser.error("--save-steps must be positive when --save-strategy=steps")
     try:
         type_weights = parse_type_weights(args.type_weights)
     except ValueError as exc:
@@ -117,6 +131,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "dev_ratio": args.dev_ratio,
         "type_weights": type_weights,
         "checkpoint_metric": args.checkpoint_metric,
+        "save_strategy": args.save_strategy,
+        "save_steps": args.save_steps,
         "requires": [
             "VRSBench VQA or MME-RealWorld RS image-question-answer records",
             "Qwen2-VL-2B base model available on the AutoDL instance",
@@ -499,19 +515,28 @@ def run_qlora_training(
         "optim": "paged_adamw_8bit",
         "remove_unused_columns": False,
         "report_to": [],
-        "save_strategy": "epoch",
+        "save_strategy": args.save_strategy,
         "save_total_limit": args.save_total_limit,
         "logging_steps": 10,
         "seed": int(args.seed),
         "data_seed": int(args.seed),
     }
+    if args.save_strategy == "steps":
+        training_kwargs["save_steps"] = args.save_steps
     if has_validation:
-        training_kwargs.update({
-            "eval_strategy": "epoch",
-            "load_best_model_at_end": True,
-            "metric_for_best_model": args.checkpoint_metric,
-            "greater_is_better": not args.checkpoint_metric.endswith("loss"),
-        })
+        if args.save_strategy == "epoch":
+            training_kwargs.update({
+                "eval_strategy": "epoch",
+                "load_best_model_at_end": True,
+                "metric_for_best_model": args.checkpoint_metric,
+                "greater_is_better": not args.checkpoint_metric.endswith("loss"),
+            })
+        else:
+            # Transformers requires matching save/eval schedules when loading
+            # the best checkpoint.  Re-evaluating all 8,527 dev samples every
+            # 500 optimizer steps would make recovery more expensive than a
+            # fresh run, so evaluate the final resumed model once instead.
+            training_kwargs["eval_strategy"] = "no"
     training_args = TrainingArguments(**training_kwargs)
     trainer = Trainer(
         model=model,
@@ -526,6 +551,11 @@ def run_qlora_training(
     )
     train_result = trainer.train(
         resume_from_checkpoint=args.resume_from_checkpoint or None
+    )
+    final_eval_metrics = (
+        dict(trainer.evaluate())
+        if has_validation and args.save_strategy == "steps"
+        else {}
     )
     adapter_output.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(adapter_output)
@@ -559,6 +589,14 @@ def run_qlora_training(
         "best_checkpoint": trainer.state.best_model_checkpoint,
         "best_metric": trainer.state.best_metric,
         "checkpoint_metric": args.checkpoint_metric,
+        "checkpoint_strategy": args.save_strategy,
+        "checkpoint_steps": args.save_steps if args.save_strategy == "steps" else None,
+        "checkpoint_selection": (
+            "final_adapter_after_step_checkpointing"
+            if args.save_strategy == "steps"
+            else "best_eval_checkpoint"
+        ),
+        "final_eval_metrics": final_eval_metrics,
         "train_metrics": dict(train_result.metrics),
     }
     run_dir.mkdir(parents=True, exist_ok=True)
