@@ -39,11 +39,13 @@
 | --- | --- | --- |
 | 第一轮 adapter | `modules/change_captioning/weights/lora_adapter/adapter_model.safetensors` | 295,494,816 bytes；SHA256 `94edbb3700fe024dae8da8a8863ccf63421abd46d971815e285bf0fb46228315` |
 | adapter 配置 | `modules/change_captioning/weights/lora_adapter/adapter_config.json` | SHA256 `921734558057d5bf25114dd0adcca89863a141acd614ffc6627312cfb8eb0509` |
-| 基础模型 | `models/Qwen2-VL-2B-Instruct` | 两个 safetensors shard；完整哈希见 immutable manifest |
+| 基础模型 | `models/Qwen2-VL-2B-Instruct` | 两个 safetensors shard、index/config、tokenizer、processor、chat template 与 generation config 逐文件锁定；完整哈希见 immutable manifest |
 | 数据集 | `datasets/LEVIR-MCI-dataset` | 正式使用该 MCI 目录；其 change-captioning 内容与 LEVIR-CC 口径兼容；标注 SHA256 `8c8c3f494867b796306b98713e16ff72cbae1cf4a0a0c36931da16af9602daed` |
 | 可执行双时相图像树 | `images/{train,val}/{A,B}` | 16,296 文件；2,313,176,193 bytes；树摘要 `6b07e428085621cad03270c7224510e76a9de2549933f95c9aa835014f2abe8b`；test 图像不打开、不哈希 |
 
 资源均为本地、Git 忽略且训练时只读。权重、数据、派生 JSONL、日志、GPU 采样、中间 checkpoint 和训练输出不得提交 Git。
+
+基础模型身份以 Transformers 实际影响训练或评估的运行时文件为边界。权重、模型配置、tokenizer、`vocab.json`、`merges.txt`、`tokenizer_config.json`、`preprocessor_config.json`、`chat_template.json` 和 `generation_config.json` 的 bytes/SHA256 任一不一致都必须失败。不同分发源可能只替换 `README.md`、`LICENSE`、`.gitattributes` 或 ModelScope 的 `configuration.json`；这些文件不进入模型、分词、图像预处理、对话模板或生成配置，因此仅保存目录清单作为证据，不得用其差异绕过任何运行时文件不匹配。
 
 ### 2.3 官方数据分布
 

@@ -25,6 +25,8 @@
 
 允许 Git 工作树自身位于只读挂载；唯一例外是被 `.gitignore` 覆盖且单独挂载为可写的 `$OUTPUT_ROOT`。不得通过 chmod、ACL、重新挂载、复制后替换或软链接绕过只读约束。
 
+基础模型必须逐项匹配 immutable manifest 的运行时关键文件清单，包括权重、index/config、tokenizer、processor、chat template 和 generation config。`README.md`、`LICENSE`、`.gitattributes` 与 `configuration.json` 属于分发元数据，允许因 Hugging Face/ModelScope 打包方式不同而出现或缺失，但执行入口必须把完整目录清单写入 preflight evidence。训练机 agent 不得自行把其他文件归类为“元数据”，也不得在任一关键文件不匹配时继续。
+
 ## 4. 唯一可写位置
 
 ```text
