@@ -104,6 +104,7 @@ def prepare_vqa_conversations(
 
     if not prepared:
         raise ValueError("no VQA training samples were prepared")
+    _require_unique_sample_ids(prepared)
     return prepared
 
 
@@ -219,7 +220,7 @@ def _expand_records(
     type_lookup: Mapping[tuple[str, str], tuple[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     expanded: list[dict[str, Any]] = []
-    for item in records:
+    for record_index, item in enumerate(records):
         conversations = item.get("conversations")
         if not isinstance(conversations, list):
             expanded.append(item)
@@ -248,7 +249,14 @@ def _expand_records(
             else:
                 question_type, raw_question_type = matched_type
             expanded.append({
-                "id": f"{item.get('id', item.get('image', 'sample'))}:{index}",
+                # VRSBench releases use a shared top-level id for many rows.
+                # The source-record index and conversation offset make the
+                # generated identifier stable and globally unique within the
+                # immutable annotation file.
+                "id": (
+                    f"{item.get('id') or item.get('question_id') or item.get('image') or 'sample'}"
+                    f":{record_index}:{index}"
+                ),
                 "image": image_value,
                 "question": clean_question,
                 "answer": answer,
@@ -341,7 +349,10 @@ def _load_vrsbench_type_lookup(
     if not sidecar_dir.is_dir():
         return {}
     lookup: dict[tuple[str, str], tuple[str, str]] = {}
-    for path in sorted(sidecar_dir.glob("*.json")):
+    # The released archive nests the extracted annotation directory once
+    # (Annotations_train/Annotations_train/*.json).  Recursive discovery also
+    # supports the flat layout used by the original fixtures.
+    for path in sorted(sidecar_dir.rglob("*.json")):
         try:
             payload = json.loads(path.read_text(encoding="utf-8-sig"))
         except (OSError, json.JSONDecodeError):
@@ -366,6 +377,24 @@ def _load_vrsbench_type_lookup(
 
 def _question_key(question: str) -> str:
     return " ".join(question.casefold().split()).strip(" .")
+
+
+def _require_unique_sample_ids(records: Iterable[Mapping[str, Any]]) -> None:
+    """Reject prepared records that would be collapsed by ID-keyed evaluation."""
+    seen: set[str] = set()
+    duplicates: list[str] = []
+    for record in records:
+        sample_id = str(record.get("id") or "")
+        if not sample_id:
+            raise ValueError("prepared VQA sample is missing an id")
+        if sample_id in seen:
+            duplicates.append(sample_id)
+            if len(duplicates) >= 3:
+                break
+        seen.add(sample_id)
+    if duplicates:
+        examples = ", ".join(sorted(set(duplicates)))
+        raise ValueError(f"duplicate prepared VQA sample id(s): {examples}")
 
 
 def _normalize_mme_record(item: dict[str, Any]) -> dict[str, Any]:

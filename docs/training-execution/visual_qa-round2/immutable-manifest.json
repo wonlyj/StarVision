@@ -1,5 +1,5 @@
 {
-  "schema_version": "2.0",
+  "schema_version": "2.1",
   "module": "visual_qa",
   "purpose": "controlled second-round QLoRA screening and three-seed validation on one Linux RTX 4090",
   "execution_status": "ready_on_main_after_locked_content_preflight",
@@ -8,9 +8,9 @@
     "required_ancestor_commit": "73c3dadd8e31adcf50623a27fd288a253092470a",
     "required_clean_worktree": true,
     "locked_blobs": {
-      "modules/visual_qa/scripts/train.py": "015aa507fc79576a56ba5b3830ec0f69fd011dc3",
-      "modules/visual_qa/scripts/evaluate.py": "69935e792e886988320a10e001cec667cb58f306",
-      "modules/visual_qa/src/data.py": "b34b33c188dde96994e3c55ce4df3d3ef7266671",
+      "modules/visual_qa/scripts/train.py": "4105a4ff0294035f1d6e7e8fc199f2a64ced75e0",
+      "modules/visual_qa/scripts/evaluate.py": "da04582f1eabc183fe14bd6fbed11a58027b0b94",
+      "modules/visual_qa/src/data.py": "10bfe46980dcd7fb4452d27f49c493c68b9ac681",
       "modules/visual_qa/src/module.py": "ffd3dae5b79adfafe3a09f6dac95e4408fd1ecfb",
       "modules/visual_qa/src/utils.py": "cee030854dd902e08c9824e5078300c20d4a6bda",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
@@ -47,7 +47,9 @@
     "official_eval_policy": "prepare references early but generate predictions only after human selection",
     "expected_source_samples": 85813,
     "expected_source_images": 20260,
-    "canonical_type_policy": "persist raw type, canonical type, and per-type counts"
+    "canonical_type_policy": "persist raw type, canonical type, and per-type counts; require all ten canonical types in source/train/dev",
+    "sample_id_policy": "prepared source/train/dev sample IDs must be present and globally unique; duplicate IDs are fatal",
+    "vrsbench_sidecar_policy": "recursively load Annotations_train human QA type sidecars"
   },
   "fixed_training_protocol": {
     "base_model": "Qwen2-VL-2B-Instruct supplied by BASE_MODEL",
@@ -65,6 +67,10 @@
     "warmup_ratio": 0.03,
     "scheduler": "cosine",
     "checkpoint_metric": "eval_loss",
+    "checkpoint_strategy": "steps",
+    "checkpoint_steps": 500,
+    "checkpoint_total_limit": 3,
+    "recovery_policy": "after human review, resume only from trainer_state checkpoint inside the same controlled run; preserve prior evidence and do not change data, code, seed, candidate, or manifest",
     "model_seeds": [
       42,
       3407,
@@ -123,7 +129,8 @@
     "one-second GPU CSV",
     "strict and equivalent metrics with per-type counts",
     "checkpoint and adapter SHA256",
-    "failure evidence when any stage fails"
+    "failure evidence when any stage fails",
+    "separate resume-attempt evidence when controlled recovery is approved"
   ],
-  "failure_policy": "stop immediately; never edit code, config, data, Git, or retry a changed variant on the training machine"
+  "failure_policy": "stop immediately; never edit code, config, data, Git, or retry a changed variant on the training machine. A human-reviewed same-run checkpoint resume is the only allowed recovery."
 }

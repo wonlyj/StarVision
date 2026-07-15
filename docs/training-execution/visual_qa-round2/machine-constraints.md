@@ -17,6 +17,6 @@ docker run --rm --gpus '"device=0"' --network none \
   禁止 pip/conda 安装与联网下载。
 - 不提供 Git 写权限、Git 凭据、sudo、编辑器或源码写挂载。
 - 仓库、VRSBench、Qwen2-VL 基座均只读；OUTPUT_ROOT 位于仓库外且独立可写。
-- 设置 PYTHONDONTWRITEBYTECODE=1；输出卷预留 checkpoints、三个 adapter、37,409 条预测、
-  完整日志和每秒 GPU CSV 所需空间。
+- 设置 PYTHONDONTWRITEBYTECODE=1；输出卷预留每个活跃训练 run 的三个 step checkpoint、
+  三个 adapter、37,409 条预测、完整日志和每秒 GPU CSV 所需空间；不得清理失败 run 的 evidence。
 - 无容器时也必须用文件系统权限实现同等只读边界；口头提示不能替代权限控制。

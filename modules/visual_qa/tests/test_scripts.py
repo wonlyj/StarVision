@@ -241,6 +241,97 @@ def test_train_prepare_uses_vrsbench_human_type_sidecar(tmp_path, capsys):
     assert record["raw_question_type"] == "reasoning"
 
 
+def test_train_prepare_reads_nested_vrsbench_human_type_sidecar(tmp_path, capsys):
+    """The released VRSBench archive nests its human QA annotations once."""
+    data_root = tmp_path / "vrsbench"
+    image_dir = data_root / "Images_train" / "Images_train"
+    annotation_dir = data_root / "Annotations_train" / "Annotations_train"
+    image_dir.mkdir(parents=True)
+    annotation_dir.mkdir(parents=True)
+    scene = image_dir / "scene.png"
+    scene.write_bytes((FIXTURES / "scene.png").read_bytes())
+    question = "Could this open area support an airport?"
+    (data_root / "VRSBench_train.json").write_text(
+        json.dumps([{
+            "id": "Final_Data/v1.2",
+            "image": "Images_train/Images_train/scene.png",
+            "conversations": [
+                {"from": "human", "value": f"<image>\n[vqa] {question}"},
+                {"from": "gpt", "value": "Yes, because it is flat and open."},
+            ],
+        }]),
+        encoding="utf-8",
+    )
+    (annotation_dir / "scene.json").write_text(
+        json.dumps({
+            "image": "scene.png",
+            "qa_pairs": [{
+                "question": question,
+                "type": "reasoning",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    output = tmp_path / "prepared_train.jsonl"
+
+    code = train_main([
+        "--prepare-only",
+        "--data-root", str(data_root),
+        "--annotation-file", "VRSBench_train.json",
+        "--prepared-output", str(output),
+        "--language", "en",
+    ])
+
+    assert code == 0
+    capsys.readouterr()
+    record = json.loads(output.read_text(encoding="utf-8").strip())
+    assert record["question_type"] == "reasoning"
+    assert record["raw_question_type"] == "reasoning"
+
+
+def test_train_prepare_assigns_unique_ids_when_vrsbench_source_id_repeats(
+    tmp_path,
+    capsys,
+):
+    data_root = tmp_path / "vrsbench"
+    image_dir = data_root / "Images_train"
+    image_dir.mkdir(parents=True)
+    for image_name in ("one.png", "two.png"):
+        (image_dir / image_name).write_bytes((FIXTURES / "scene.png").read_bytes())
+    (data_root / "VRSBench_train.json").write_text(
+        json.dumps([
+            {
+                "id": "Final_Data/v1.2",
+                "image": f"Images_train/{image_name}",
+                "conversations": [
+                    {"from": "human", "value": "<image>\n[vqa] What is visible?"},
+                    {"from": "gpt", "value": "A ship."},
+                ],
+            }
+            for image_name in ("one.png", "two.png")
+        ]),
+        encoding="utf-8",
+    )
+    output = tmp_path / "prepared_train.jsonl"
+
+    code = train_main([
+        "--prepare-only",
+        "--data-root", str(data_root),
+        "--annotation-file", "VRSBench_train.json",
+        "--prepared-output", str(output),
+        "--language", "en",
+    ])
+
+    assert code == 0
+    capsys.readouterr()
+    records = [
+        json.loads(line)
+        for line in output.read_text(encoding="utf-8").splitlines()
+    ]
+    assert len(records) == 2
+    assert len({record["id"] for record in records}) == 2
+
+
 def test_train_prepare_filters_and_converts_mme_remote_sensing(tmp_path, capsys):
     data_root = tmp_path / "mme"
     image_dir = data_root / "remote_sensing"
@@ -444,6 +535,34 @@ def test_evaluate_require_complete_rejects_missing_prediction_ids(
 
     assert code == 2
     assert "prediction/reference id mismatch" in capsys.readouterr().err
+
+
+def test_evaluate_rejects_duplicate_reference_or_prediction_ids(tmp_path, capsys):
+    predictions = tmp_path / "predictions.jsonl"
+    references = tmp_path / "references.jsonl"
+    predictions.write_text(
+        "\n".join([
+            json.dumps({"id": "duplicate", "answer": "yes"}),
+            json.dumps({"id": "duplicate", "answer": "no"}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+    references.write_text(
+        "\n".join([
+            json.dumps({"id": "duplicate", "answer": "yes"}),
+            json.dumps({"id": "duplicate", "answer": "no"}),
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+    code = evaluate_main([
+        "--predictions", str(predictions),
+        "--references", str(references),
+        "--require-complete",
+    ])
+
+    assert code == 2
+    assert "duplicate sample id" in capsys.readouterr().err
 
 
 def test_evaluate_can_generate_predictions_with_canonical_types(
