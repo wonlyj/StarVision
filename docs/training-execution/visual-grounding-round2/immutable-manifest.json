@@ -16,7 +16,7 @@
       "modules/visual_grounding/scripts/train.py": "7122b81e8dd39490cf85101c713fde5a49c0d550",
       "modules/visual_grounding/scripts/evaluate.py": "bf1d4bf52d01ed76946f21e45b9832ac8d5e343c",
       "modules/visual_grounding/src/augmentation.py": "5e9a7fdddcfb264c487789a797b3ca58060a992a",
-      "modules/visual_grounding/src/data.py": "92304280fdf6b68a4efae232f129e08e656ebc45",
+      "modules/visual_grounding/src/data.py": "9dbc84d14d13a01a09db354da9cf4531c4058d23",
       "modules/visual_grounding/src/metrics.py": "ef1f302f30ad2855034e5b4a2b2b0f2945e4d4cb",
       "modules/visual_grounding/src/model.py": "078ef1a2f3836ddd771703ad108a32fac51492c1",
       "modules/visual_grounding/src/training.py": "f9d64a1a8665987f8f1c2b5059a541a851c2e540",
@@ -36,6 +36,7 @@
     "dev_ratio": 0.1,
     "augmentation_mode": "offline",
     "augmentation_transforms": ["photometric", "scale_125"],
+    "sample_id_policy": "annotation-relative key plus stable zero-based objects list index; original obj_id is retained as metadata",
     "official_val_policy": "final evaluation only; never select hyperparameters with official val"
   },
   "fixed_training_protocol": {

@@ -83,7 +83,9 @@ def convert_vrsbench_split(
                 continue
             stats["images"] += 1
 
-            for object_annotation in annotation.get("objects", []):
+            for object_index, object_annotation in enumerate(
+                annotation.get("objects", [])
+            ):
                 if object_annotation.get("flag", False):
                     stats["skipped_flag"] += 1
                     continue
@@ -105,11 +107,19 @@ def convert_vrsbench_split(
                     .as_posix()
                     .replace("/", ":")
                 )
+                original_obj_id = object_annotation.get("obj_id")
+                rendered_obj_id = (
+                    str(original_obj_id)
+                    if original_obj_id is not None
+                    else "missing"
+                )
                 record = {
                     "sample_id": (
-                        f"{split}:{annotation_key}:"
-                        f"{object_annotation.get('obj_id', stats['samples'])}"
+                        f"{split}:{annotation_key}:object-{object_index}:"
+                        f"obj-{rendered_obj_id}"
                     ),
+                    "object_index": object_index,
+                    "obj_id": original_obj_id,
                     "image": image_path.relative_to(root).as_posix(),
                     "referring_expression": expression,
                     "bbox": bbox,
@@ -362,6 +372,8 @@ class GroundingFeatureDataset(Dataset):
                     record["referring_expression"]
                 ),
                 "object_class": str(record.get("object_class", "")),
+                "object_index": record.get("object_index"),
+                "obj_id": record.get("obj_id"),
                 "augmentation": record.get("augmentation"),
             },
         }
