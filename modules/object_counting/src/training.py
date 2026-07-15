@@ -24,6 +24,7 @@ from modules.object_counting.src.data import (
     default_manifest_path,
     detection_collate_fn,
     load_manifest,
+    summarize_manifest,
     split_records_by_image,
     validate_teacher_provenance,
     write_manifest,
@@ -488,9 +489,12 @@ def train_detector(
     device: str,
     max_train_samples: Optional[int] = None,
     max_val_samples: Optional[int] = None,
+    train_manifest: Optional[str | Path] = None,
+    val_manifest: Optional[str | Path] = None,
     teacher_pseudo_manifest: Optional[str | Path] = None,
     resume: Optional[str | Path] = None,
     rebuild_manifests: bool = False,
+    run_identity: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Train the object-counting detector and save best/last checkpoints."""
     seed_everything(int(config.get("training", {}).get("seed", 42)))
@@ -503,14 +507,29 @@ def train_detector(
         json.dumps(config, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    manifests = ensure_vrsbench_manifests(
-        dataset_root=data_root,
-        output_dir=output_root,
-        class_names=class_names,
-        rebuild=rebuild_manifests,
-        max_train_images=max_train_samples,
-        max_val_images=max_val_samples,
-    )
+    if (train_manifest is None) != (val_manifest is None):
+        raise ValueError("train_manifest and val_manifest must be provided together")
+    if train_manifest is not None and rebuild_manifests:
+        raise ValueError(
+            "explicit train/val manifests cannot be combined with rebuild_manifests"
+        )
+    if train_manifest is not None and val_manifest is not None:
+        manifests = {
+            "train": resolve_path(train_manifest),
+            "val": resolve_path(val_manifest),
+        }
+        # Validate both prepared artifacts before any model initialization.
+        load_manifest(manifests["train"])
+        load_manifest(manifests["val"])
+    else:
+        manifests = ensure_vrsbench_manifests(
+            dataset_root=data_root,
+            output_dir=output_root,
+            class_names=class_names,
+            rebuild=rebuild_manifests,
+            max_train_images=max_train_samples,
+            max_val_images=max_val_samples,
+        )
 
     teacher_manifest = (
         resolve_path(teacher_pseudo_manifest)
@@ -572,6 +591,39 @@ def train_detector(
                 config.get("teacher", {}).get("min_match_iou", 0.3)
             ),
         )
+    data_identity = {
+        "source_train_manifest_sha256": _sha256_file(manifests["train"]),
+        "source_val_manifest_sha256": _sha256_file(manifests["val"]),
+        "fixed_train_manifest_sha256": _sha256_file(fixed_train_manifest),
+        "fixed_dev_manifest_sha256": _sha256_file(fixed_dev_manifest),
+    }
+    if teacher_manifest:
+        data_identity["teacher_manifest_sha256"] = _sha256_file(teacher_manifest)
+    resolved_run_identity = dict(run_identity or {})
+    supplied_data_identity = resolved_run_identity.pop(
+        "data_artifact_sha256",
+        None,
+    )
+    if supplied_data_identity is not None and supplied_data_identity != data_identity:
+        raise ValueError("controlled run identity data artifacts do not match")
+    resolved_run_identity["data_artifact_sha256"] = data_identity
+    if run_identity:
+        (output_root / "run_identity.json").write_text(
+            json.dumps(resolved_run_identity, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+    data_audit = {
+        "train": summarize_manifest(train_records),
+        "dev": summarize_manifest(val_records),
+        "official_val": summarize_manifest(load_manifest(manifests["val"])),
+        "teacher": teacher_audit,
+        "split_seed": split_seed,
+        "augmentation_seed": int(training_config.get("augmentation_seed", 42)),
+    }
+    (output_root / "data_audit.json").write_text(
+        json.dumps(data_audit, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     train_loader = build_dataloader(
         train_records,
         dataset_root=data_root,
@@ -646,22 +698,28 @@ def train_detector(
         optimizer,
         lr_lambda=learning_rate_factor,
     )
-    start_epoch = 0
-    best_metrics: Optional[Dict[str, Any]] = None
-    if resume:
-        start_epoch, best_metrics = _load_resume_checkpoint(
-            resume,
-            model,
-            optimizer,
-            scheduler,
-            runtime_device,
-        )
-
     scaler = torch.amp.GradScaler(
         "cuda",
         enabled=runtime_device.type == "cuda" and precision.lower() == "fp16",
         init_scale=float(config.get("training", {}).get("amp_init_scale", 128.0)),
     )
+    start_epoch = 0
+    best_metrics: Optional[Dict[str, Any]] = None
+    epochs_without_improvement = 0
+    if resume:
+        (
+            start_epoch,
+            best_metrics,
+            epochs_without_improvement,
+        ) = _load_resume_checkpoint(
+            resume,
+            model,
+            optimizer,
+            scheduler,
+            scaler,
+            runtime_device,
+            expected_run_identity=resolved_run_identity,
+        )
     history_path = output_root / "training_history.jsonl"
     if start_epoch == 0 and history_path.exists():
         history_path.unlink()
@@ -670,15 +728,17 @@ def train_detector(
     best_checkpoint = output_root / "object_detector_best.pth"
     patience = max(0, int(training_config.get("early_stopping_patience", 15)))
     min_epochs = max(1, int(training_config.get("min_epochs", 30)))
-    epochs_without_improvement = 0
     stopped_early = False
     completed_epochs = start_epoch
     if runtime_device.type == "cuda":
         torch.cuda.reset_peak_memory_stats(runtime_device)
 
     for epoch in range(start_epoch, int(epochs)):
-        if hasattr(train_loader.dataset, "set_epoch"):
-            train_loader.dataset.set_epoch(epoch)
+        _set_dataloader_epoch(
+            train_loader,
+            epoch=epoch,
+            seed=int(training_config.get("augmentation_seed", 42)),
+        )
         train_metrics = _train_one_epoch(
             model,
             train_loader,
@@ -716,26 +776,15 @@ def train_detector(
         with history_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(epoch_record, ensure_ascii=False) + "\n")
 
-        _save_checkpoint(
-            last_checkpoint,
-            model,
-            optimizer,
-            scheduler,
-            epoch=epoch + 1,
-            class_names=class_names,
-            width=width,
-            architecture=architecture,
-            config=config,
-            metrics=val_metrics,
-            best_metrics=best_metrics,
-        )
         if best_metrics is None or _is_better(val_metrics, best_metrics):
             best_metrics = val_metrics
+            epochs_without_improvement = 0
             _save_checkpoint(
                 best_checkpoint,
                 model,
                 optimizer,
                 scheduler,
+                scaler,
                 epoch=epoch + 1,
                 class_names=class_names,
                 width=width,
@@ -743,10 +792,27 @@ def train_detector(
                 config=config,
                 metrics=val_metrics,
                 best_metrics=best_metrics,
+                epochs_without_improvement=epochs_without_improvement,
+                run_identity=resolved_run_identity,
             )
-            epochs_without_improvement = 0
         else:
             epochs_without_improvement += 1
+        _save_checkpoint(
+            last_checkpoint,
+            model,
+            optimizer,
+            scheduler,
+            scaler,
+            epoch=epoch + 1,
+            class_names=class_names,
+            width=width,
+            architecture=architecture,
+            config=config,
+            metrics=val_metrics,
+            best_metrics=best_metrics,
+            epochs_without_improvement=epochs_without_improvement,
+            run_identity=resolved_run_identity,
+        )
         logger.info("Epoch %s/%s: %s", epoch + 1, epochs, epoch_record)
         if (
             patience > 0
@@ -786,6 +852,8 @@ def train_detector(
         ),
         "peak_cuda_memory_mb": round(float(peak_memory_mb), 3),
         "validation_source": validation_source,
+        "source_train_manifest": str(manifests["train"]),
+        "source_val_manifest": str(manifests["val"]),
         "train_manifest": str(fixed_train_manifest),
         "dev_manifest": str(fixed_dev_manifest),
         "data_summary": {
@@ -797,7 +865,22 @@ def train_detector(
             "split_seed": split_seed,
             "dev_fraction": dev_fraction,
         },
+        "run_identity": resolved_run_identity,
     }
+
+
+def _set_dataloader_epoch(
+    data_loader: DataLoader,
+    *,
+    epoch: int,
+    seed: int,
+) -> None:
+    """Rebuild dataset and sampler randomness deterministically per epoch."""
+    if hasattr(data_loader.dataset, "set_epoch"):
+        data_loader.dataset.set_epoch(epoch)
+    generator = getattr(data_loader.sampler, "generator", None)
+    if isinstance(generator, torch.Generator):
+        generator.manual_seed(int(seed) + int(epoch))
 
 
 def _train_one_epoch(
@@ -886,6 +969,7 @@ def evaluate_detector(
         for name in ("small", "medium", "large")
     }
     requested_class_index: Optional[int] = None
+    evaluated_images = 0
     if object_type:
         requested_class_index = resolve_class_index(object_type, class_names)
 
@@ -902,6 +986,7 @@ def evaluate_detector(
             else raw_output.float().cpu()
         )
         for batch_index, target in enumerate(batch["targets"]):
+            evaluated_images += 1
             grouped = targets_by_class(target)
             if requested_class_index is not None:
                 class_indices = [requested_class_index]
@@ -971,6 +1056,7 @@ def evaluate_detector(
                     false_negative=false_negative,
                 )
     result = accumulator.compute()
+    result["evaluated_images"] = evaluated_images
     result["negative_queries"] = negative_accumulator.compute()
     result["per_size"] = {
         bucket: {
@@ -1071,6 +1157,7 @@ def _save_checkpoint(
     model: nn.Module,
     optimizer: torch.optim.Optimizer,
     scheduler: torch.optim.lr_scheduler.LRScheduler,
+    scaler: torch.amp.GradScaler,
     *,
     epoch: int,
     class_names: Sequence[str],
@@ -1079,6 +1166,8 @@ def _save_checkpoint(
     config: Dict[str, Any],
     metrics: Dict[str, Any],
     best_metrics: Optional[Dict[str, Any]],
+    epochs_without_improvement: int,
+    run_identity: Mapping[str, Any],
 ) -> None:
     """Save a training checkpoint."""
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -1089,6 +1178,7 @@ def _save_checkpoint(
         },
         "optimizer_state_dict": optimizer.state_dict(),
         "scheduler_state_dict": scheduler.state_dict(),
+        "scaler_state_dict": scaler.state_dict(),
         "epoch": int(epoch),
         "class_names": list(class_names),
         "model_config": {
@@ -1098,6 +1188,13 @@ def _save_checkpoint(
         "training_config": config,
         "metrics": metrics,
         "best_metrics": best_metrics,
+        "epochs_without_improvement": int(epochs_without_improvement),
+        "run_identity": dict(run_identity),
+        "python_random_state": random.getstate(),
+        "torch_random_state": torch.get_rng_state(),
+        "cuda_random_state_all": (
+            torch.cuda.get_rng_state_all() if torch.cuda.is_available() else []
+        ),
     }, path)
 
 
@@ -1106,8 +1203,11 @@ def _load_resume_checkpoint(
     model: nn.Module,
     optimizer: torch.optim.Optimizer,
     scheduler: torch.optim.lr_scheduler.LRScheduler,
+    scaler: torch.amp.GradScaler,
     device: torch.device,
-) -> tuple[int, Optional[Dict[str, Any]]]:
+    *,
+    expected_run_identity: Mapping[str, Any],
+) -> tuple[int, Optional[Dict[str, Any]], int]:
     """Load a resume checkpoint and return starting epoch and best metrics."""
     payload = _torch_load(checkpoint, map_location=device)
     if not isinstance(payload, dict):
@@ -1115,6 +1215,8 @@ def _load_resume_checkpoint(
     state_dict = payload.get("state_dict", payload.get("model_state_dict"))
     if not isinstance(state_dict, dict):
         raise ValueError("Resume checkpoint missing state_dict")
+    if payload.get("run_identity") != dict(expected_run_identity):
+        raise ValueError("resume checkpoint run identity does not match")
     model.load_state_dict({
         str(key).removeprefix("module."): value
         for key, value in state_dict.items()
@@ -1123,7 +1225,24 @@ def _load_resume_checkpoint(
         optimizer.load_state_dict(payload["optimizer_state_dict"])
     if isinstance(payload.get("scheduler_state_dict"), dict):
         scheduler.load_state_dict(payload["scheduler_state_dict"])
-    return int(payload.get("epoch", 0)), payload.get("best_metrics")
+    if isinstance(payload.get("scaler_state_dict"), dict):
+        scaler.load_state_dict(payload["scaler_state_dict"])
+    if "python_random_state" in payload:
+        random.setstate(payload["python_random_state"])
+    if "torch_random_state" in payload:
+        torch.set_rng_state(payload["torch_random_state"])
+    if device.type == "cuda" and payload.get("cuda_random_state_all"):
+        torch.cuda.set_rng_state_all(payload["cuda_random_state_all"])
+    return (
+        int(payload.get("epoch", 0)),
+        payload.get("best_metrics"),
+        int(payload.get("epochs_without_improvement", 0)),
+    )
+
+
+def _sha256_file(path: str | Path) -> str:
+    """Return a stable digest for one controlled data artifact."""
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 def _torch_load(path: str | Path, *, map_location: Any) -> Any:

@@ -14,7 +14,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from modules.object_counting.src.data import load_manifest, validate_teacher_provenance
+from modules.object_counting.src.data import (
+    index_records_by_image,
+    load_manifest,
+    validate_teacher_provenance,
+)
 from modules.object_counting.src.metrics import (
     CountingMetricAccumulator,
     detection_precision_recall,
@@ -46,10 +50,10 @@ def audit_teacher_records(
 ) -> Dict[str, Any]:
     """Compute fixed-GT teacher quality and coverage metrics."""
     provenance = validate_teacher_provenance(teacher_records)
-    teacher_by_image = {
-        str(record["image"]).replace("\\", "/"): record
-        for record in teacher_records
-    }
+    teacher_by_image = index_records_by_image(
+        teacher_records,
+        context="teacher audit manifest",
+    )
     accumulator = CountingMetricAccumulator()
     size_totals = {
         name: {"matched": 0, "targets": 0}

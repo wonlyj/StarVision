@@ -1,5 +1,7 @@
 """Teacher audit tests."""
 
+import pytest
+
 from modules.object_counting.scripts.audit_teacher import audit_teacher_records
 
 
@@ -43,3 +45,27 @@ def test_teacher_audit_reports_count_and_detection_quality() -> None:
     assert result["metrics"]["mae"] == 1.0
     assert result["metrics"]["precision"] == 0.5
     assert result["gate"]["passed"] is True
+
+
+def test_teacher_audit_rejects_duplicate_teacher_images() -> None:
+    hard = [{"image": "a.png", "boxes": [], "labels": []}]
+    teacher_record = {
+        "image": "a.png",
+        "boxes": [],
+        "labels": [],
+        "scores": [],
+        "teacher": {
+            "teacher_name": "LAE-DINO",
+            "teacher_version": "v1",
+            "teacher_license": "Apache-2.0",
+            "checkpoint_sha256": "a" * 64,
+        },
+    }
+
+    with pytest.raises(ValueError, match="duplicate image"):
+        audit_teacher_records(
+            hard,
+            [teacher_record, dict(teacher_record)],
+            confidence_threshold=0.25,
+            iou_threshold=0.5,
+        )

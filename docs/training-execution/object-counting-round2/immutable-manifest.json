@@ -6,16 +6,23 @@
     "required_branch": "main",
     "required_ancestor_commit": "474f2ada8d04436f91cee9522b73908e039f59e5",
     "required_clean_worktree": true,
-    "locked_trees": {
-      "modules/object_counting": "86a980fde98e2ca6ab589bd659cefef94ab147eb"
-    },
     "locked_blobs": {
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
       "modules/object_counting/configs/default.yaml": "dbaca10de715daa4c420248c3a7f29bcaebe3a75",
       "modules/object_counting/configs/round2_supervised.yaml": "49f37dc96726bf012453f05a5e19f8344b7720a2",
       "modules/object_counting/configs/round2_distillation.yaml": "ca4cb1d6a47a4b56cdf925c443209b34290debfa",
-      "modules/object_counting/configs/round2_search_space.yaml": "9e743a6a6a2a71cbcff9f23e3ab982aa489992dc"
+      "modules/object_counting/configs/round2_search_space.yaml": "9e743a6a6a2a71cbcff9f23e3ab982aa489992dc",
+      "modules/object_counting/scripts/audit_teacher.py": "b141b9e69f20313c129f4699850165248709be4b",
+      "modules/object_counting/scripts/evaluate.py": "6c8e8407c85cc168e4acf153a01e06999393f183",
+      "modules/object_counting/scripts/evaluate_mme.py": "d30070bdd73e97f34cd559b8b5dc2ac74aaa7024",
+      "modules/object_counting/scripts/prepare_data.py": "2affd444fe65bd2dd31f9ec9c2b7588e9a185530",
+      "modules/object_counting/scripts/train.py": "1227b7565ece26f204952f3711863a85f5f39e40",
+      "modules/object_counting/src/data.py": "bb7d892af6a51b781de89102752653a15ef2dcbd",
+      "modules/object_counting/src/metrics.py": "cce6bdab29a81152aa86bfd98447571f325e09d1",
+      "modules/object_counting/src/model.py": "6a30ff80d05080eb993c506adde8c75a4e8b7e72",
+      "modules/object_counting/src/training.py": "234e74aab7e957afc36d0c6dad72653577c9d6df",
+      "modules/object_counting/src/utils.py": "c660b2d8bd43676f4f28c1ded2ca17910db53a78"
     },
     "forbidden_git_commands": ["commit", "push", "merge", "rebase", "reset", "checkout", "switch"]
   },
@@ -71,5 +78,19 @@
     "selection_deployment.json"
   ],
   "selection_policy": "selection files reside in APPROVAL_ROOT, which must be human-controlled and read-only to the training agent; each selection must cite reviewed evidence",
+  "data_integrity_policy": {
+    "annotation_discovery": "recursive for all JSON files",
+    "duplicate_image_key": "hard failure",
+    "prepared_manifest_policy": "all training stages reuse prepare train/val manifests with SHA256 verification before every run",
+    "evaluation_image_coverage": "must equal 1.0",
+    "query_samples_reported_separately": true
+  },
+  "recovery_protocol": {
+    "checkpoint_cadence": "every completed epoch",
+    "resume_flag": "--resume",
+    "same_run_identity_required": true,
+    "separate_attempt_evidence": true,
+    "failed_attempt_evidence_must_not_be_overwritten": true
+  },
   "failure_policy": "stop immediately; do not edit code or parameters; preserve command, traceback, git state, GPU log and output path"
 }

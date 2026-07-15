@@ -57,13 +57,17 @@ def convert_vrsbench_split(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     normalized_class_names = [normalize_object_type(name) for name in class_names]
-    annotation_files = sorted(annotations_dir.glob("*.json"))
+    annotation_files = sorted(
+        path for path in annotations_dir.rglob("*.json") if path.is_file()
+    )
     if not annotation_files:
-        annotation_files = sorted(annotations_dir.rglob("*.json"))
+        raise ValueError(
+            f"No VRSBench annotation JSON files found under: {annotations_dir}"
+        )
     if max_images is not None:
         annotation_files = annotation_files[: int(max_images)]
 
-    stats: Counter[str] = Counter()
+    stats: Counter[str] = Counter(annotation_files=len(annotation_files))
     class_counter: Counter[str] = Counter()
     records: list[Dict[str, Any]] = []
 
@@ -99,8 +103,13 @@ def convert_vrsbench_split(
         if boxes or include_empty:
             stats["images_written"] += 1
             stats["objects_written"] += len(boxes)
+            annotation_key = (
+                annotation_path.relative_to(annotations_dir)
+                .with_suffix("")
+                .as_posix()
+            )
             records.append({
-                "sample_id": f"vrsbench/{split}/{annotation_path.stem}",
+                "sample_id": f"vrsbench/{split}/{annotation_key}",
                 "dataset": "VRSBench",
                 "split": split,
                 "image": image_path.relative_to(root).as_posix(),
@@ -196,6 +205,16 @@ def load_manifest(path: str | Path) -> list[Dict[str, Any]]:
                     f"Invalid JSON in manifest {manifest}:{line_number}: {error}"
                 ) from error
             records.append(validate_manifest_record(record, manifest, line_number))
+    index_records_by_image(records, context=f"manifest {manifest}")
+    sample_ids = [
+        str(record.get("sample_id", "")).strip()
+        for record in records
+        if "sample_id" in record
+    ]
+    if any(not sample_id for sample_id in sample_ids):
+        raise ValueError(f"manifest {manifest} contains an empty sample_id")
+    if len(sample_ids) != len(set(sample_ids)):
+        raise ValueError(f"manifest {manifest} contains duplicate sample_id values")
     return records
 
 
@@ -210,6 +229,9 @@ def validate_manifest_record(
     )
     if "image" not in record:
         raise ValueError(f"{location} missing required field 'image'")
+    image = str(record["image"]).replace("\\", "/").strip()
+    if not image:
+        raise ValueError(f"{location} has an empty image path")
     boxes = record.get("boxes", [])
     labels = record.get("labels", [])
     scores = record.get("scores", [1.0 for _ in boxes])
@@ -228,11 +250,44 @@ def validate_manifest_record(
         normalized_scores.append(min(1.0, max(0.0, float(score))))
 
     normalized = dict(record)
+    normalized["image"] = image
     normalized["boxes"] = normalized_boxes
     normalized["labels"] = normalized_labels
     normalized["scores"] = normalized_scores
     normalized["is_soft"] = bool(record.get("is_soft", False))
     return normalized
+
+
+def index_records_by_image(
+    records: Sequence[Dict[str, Any]],
+    *,
+    context: str,
+) -> Dict[str, Dict[str, Any]]:
+    """Index image-level records while refusing silent key replacement."""
+    indexed: Dict[str, Dict[str, Any]] = {}
+    for index, record in enumerate(records):
+        key = str(record.get("image", "")).replace("\\", "/").strip()
+        if not key:
+            raise ValueError(f"{context} record {index} has an empty image key")
+        if key in indexed:
+            raise ValueError(f"{context} contains duplicate image key '{key}'")
+        indexed[key] = record
+    return indexed
+
+
+def summarize_manifest(records: Sequence[Dict[str, Any]]) -> Dict[str, int]:
+    """Return explicit image-level manifest cardinality evidence."""
+    image_index = index_records_by_image(records, context="manifest audit")
+    sample_ids = {
+        str(record.get("sample_id", "")).strip()
+        for record in records
+        if str(record.get("sample_id", "")).strip()
+    }
+    return {
+        "manifest_rows": len(records),
+        "unique_images": len(image_index),
+        "unique_sample_ids": len(sample_ids),
+    }
 
 
 def merge_manifests(
@@ -348,7 +403,10 @@ def attach_teacher_targets(
     def image_key(record: Dict[str, Any]) -> str:
         return str(record.get("image", "")).replace("\\", "/").strip()
 
-    teacher_by_image = {image_key(record): record for record in teacher_records}
+    teacher_by_image = index_records_by_image(
+        teacher_records,
+        context="teacher manifest",
+    )
     attached: list[Dict[str, Any]] = []
     audit = {
         "hard_images": len(hard_records),
