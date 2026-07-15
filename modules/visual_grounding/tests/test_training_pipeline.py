@@ -125,6 +125,8 @@ def test_conversion_cache_dataset_and_collate(tmp_path: Path) -> None:
     assert batch["bbox"].shape == (2, 4)
     assert batch["metadata"][0]["object_class"] == "ship"
     assert batch["metadata"][0]["referring_expression"] == "the object on the left"
+    assert batch["metadata"][0]["object_index"] == 0
+    assert batch["metadata"][0]["obj_id"] == 1
 
 
 def test_train_dev_split_is_deterministic_and_image_disjoint() -> None:
@@ -460,6 +462,77 @@ def test_convert_discovers_nested_annotations(tmp_path: Path) -> None:
     assert stats["annotation_files"] == 1
     assert stats["images"] == 1
     assert len(load_manifest(manifest)) == 1
+
+
+def test_convert_uses_object_index_when_obj_id_has_multiple_expressions(
+    tmp_path: Path,
+) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    image_dir = dataset_root / "Images_train"
+    annotation_dir = dataset_root / "Annotations_train"
+    image_dir.mkdir(parents=True)
+    annotation_dir.mkdir(parents=True)
+    Image.new("RGB", (64, 64), color="white").save(
+        image_dir / "07290_0000.png"
+    )
+    shared_box = [0.1, 0.2, 0.4, 0.5]
+    annotation = {
+        "image": "07290_0000.png",
+        "objects": [
+            {
+                "obj_id": 0,
+                "obj_cls": "basketball-court",
+                "obj_coord": shared_box,
+                "referring_sentence": "the basketball court on the left",
+                "flag": False,
+            },
+            {
+                "obj_id": 1,
+                "obj_cls": "tennis-court",
+                "obj_coord": [0.5, 0.1, 0.8, 0.4],
+                "referring_sentence": "the upper tennis court",
+                "flag": False,
+            },
+            {
+                "obj_id": 2,
+                "obj_cls": "tennis-court",
+                "obj_coord": [0.5, 0.5, 0.8, 0.8],
+                "referring_sentence": "the lower tennis court",
+                "flag": False,
+            },
+            {
+                "obj_id": 0,
+                "obj_cls": "basketball-court",
+                "obj_coord": shared_box,
+                "referring_sentence": "the court west of both tennis courts",
+                "flag": False,
+            },
+        ],
+    }
+    (annotation_dir / "07290_0000.json").write_text(
+        json.dumps(annotation),
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "train.jsonl"
+
+    convert_vrsbench_split(dataset_root, "train", manifest)
+    records = load_manifest(manifest)
+
+    duplicate_target_records = [
+        record for record in records if record["obj_id"] == 0
+    ]
+    assert len(duplicate_target_records) == 2
+    assert [record["object_index"] for record in duplicate_target_records] == [0, 3]
+    assert [record["sample_id"] for record in duplicate_target_records] == [
+        "train:07290_0000:object-0:obj-0",
+        "train:07290_0000:object-3:obj-0",
+    ]
+    assert len({record["sample_id"] for record in records}) == 4
+    assert duplicate_target_records[0]["bbox"] == duplicate_target_records[1]["bbox"]
+    assert (
+        duplicate_target_records[0]["referring_expression"]
+        != duplicate_target_records[1]["referring_expression"]
+    )
 
 
 @pytest.mark.parametrize("sample_id", ["", "duplicate"])

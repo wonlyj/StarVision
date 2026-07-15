@@ -68,7 +68,7 @@ assert_source_identity() {
   assert_blob "modules/visual_grounding/scripts/train.py" "7122b81e8dd39490cf85101c713fde5a49c0d550"
   assert_blob "modules/visual_grounding/scripts/evaluate.py" "bf1d4bf52d01ed76946f21e45b9832ac8d5e343c"
   assert_blob "modules/visual_grounding/src/augmentation.py" "5e9a7fdddcfb264c487789a797b3ca58060a992a"
-  assert_blob "modules/visual_grounding/src/data.py" "92304280fdf6b68a4efae232f129e08e656ebc45"
+  assert_blob "modules/visual_grounding/src/data.py" "9dbc84d14d13a01a09db354da9cf4531c4058d23"
   assert_blob "modules/visual_grounding/src/metrics.py" "ef1f302f30ad2855034e5b4a2b2b0f2945e4d4cb"
   assert_blob "modules/visual_grounding/src/model.py" "078ef1a2f3836ddd771703ad108a32fac51492c1"
   assert_blob "modules/visual_grounding/src/training.py" "f9d64a1a8665987f8f1c2b5059a541a851c2e540"
