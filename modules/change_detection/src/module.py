@@ -29,10 +29,10 @@ MODULE_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ChangeDetectionModule(BaseModule):
-    """Detect pixel-level road and building changes from two temporal images."""
+    """Detect binary pixel-level changes from two temporal images."""
 
     module_name = "change_detection"
-    description = "Detects pixel-level road and building changes between two remote-sensing images."
+    description = "Detects binary pixel-level changes between two remote-sensing images."
     version = "0.1.0"
     input_schema = {
         "type": "object",

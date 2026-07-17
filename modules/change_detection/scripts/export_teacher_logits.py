@@ -1,4 +1,4 @@
-"""Export cached teacher logits for change-detection distillation."""
+"""Deprecated mask-to-pseudo-logits exporter kept for CLI compatibility."""
 
 from __future__ import annotations
 
@@ -56,15 +56,18 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ],
     }
     if args.dry_run:
+        plan["status"] = "disabled"
+        plan["replacement"] = (
+            "modules/change_detection/scripts/export_change_agent_logits.py"
+        )
         print_json(plan)
         return 0
-    try:
-        result = export_teacher_logits(args)
-        print_json(result)
-        return 0
-    except Exception as exc:
-        print(str(exc), file=sys.stderr)
-        return 2
+    print(
+        "mask-to-logits pseudo-label export is disabled; use "
+        "export_change_agent_logits.py to export raw pre-softmax teacher logits",
+        file=sys.stderr,
+    )
+    return 2
 
 
 def export_teacher_logits(args: argparse.Namespace) -> dict[str, Any]:

@@ -1,9 +1,8 @@
 # Change Detection
 
-`change_detection` segments changed pixels between a before/after remote sensing
-image pair. The module inherits `BaseModule`, keeps deterministic `mock_mode`
-for center-dispatch smoke tests, and uses `TinyCDLite` for local supervised
-training and checkpoint-backed inference.
+`change_detection` segments binary changed/unchanged pixels between a
+before/after remote sensing image pair. The lightweight `TinyCDLite` student
+always outputs two classes: `background` and `change`.
 
 ## Runtime Contract
 
@@ -28,8 +27,7 @@ Output schema:
     "mask_array_shape": [256, 256],
     "classes": [
       {"id": 0, "name": "background", "pixel_count": 64000},
-      {"id": 1, "name": "road", "pixel_count": 512},
-      {"id": 2, "name": "building", "pixel_count": 1024}
+      {"id": 1, "name": "change", "pixel_count": 1536}
     ]
   },
   "changed_objects": [],
@@ -44,20 +42,10 @@ Output schema:
 - Missing production weights fail clearly. Use `mock_mode: true` only for smoke
   tests and center-dispatch integration.
 
-Current local delivery status on the team lead machine:
-
-- Recommended distilled checkpoint:
-  `modules/change_detection/weights/change_detector_ca_best_distill.pth`
-- Supervised baseline checkpoint:
-  `modules/change_detection/weights/change_detector_best.pth`
-
-The team lead treats these first-round supervised/distilled artifacts as the
-end marker for first-round training. This does not mean the module has reached
-the final MIoU target; second-round quality improvement remains open.
-
-The code-level default remains `change_detector.pth`. For production checks,
-either copy/rename the recommended distilled checkpoint to that default name or
-set `modules.change_detection.checkpoint` explicitly.
+First-round supervised and pseudo-label artifacts remain historical evidence,
+but the old `change_detector_ca_best_distill.pth` is not accepted as proof of
+real knowledge distillation. The default path is `change_detector.pth` and must
+only be updated after the controlled second-round selection.
 
 ## Data Preparation
 
@@ -104,7 +92,7 @@ python -m modules.change_detection.scripts.train \
   --epochs 200 \
   --batch-size 16 \
   --loss-type ce_dice \
-  --class-weights 1,4,4 \
+  --class-weights 1,4 \
   --dice-weight 0.7 \
   --augment hflip,vflip,rot90 \
   --precision fp16
@@ -118,7 +106,7 @@ is saved separately from the final checkpoint.
 
 Recommended first pass after the 4090 supervised baseline:
 
-- Use `--loss-type ce_dice --class-weights 1,4,4 --dice-weight 0.7` to reduce
+- Use `--loss-type ce_dice --class-weights 1,4 --dice-weight 0.7` to reduce
   the conservative low-recall behavior caused by change/background imbalance.
 - Keep `--augment hflip,vflip,rot90` enabled for LEVIR-style paired images and
   masks.
@@ -130,10 +118,10 @@ Recommended first pass after the 4090 supervised baseline:
 
 ## Knowledge Distillation
 
-Use the MCI model from Change-Agent as the preferred teacher for the first
-distillation run. The teacher runs outside the StarVision runtime, usually on
-AutoDL, and writes cached logits for the fixed LEVIR-MCI training split. The
-deployed StarVision module still uses only the lightweight `TinyCDLite` student.
+Use Change-Agent/MCI as a three-class teacher. It emits raw pre-softmax logits
+for `[background, road, building]`; the deployed TinyCD-Lite student remains
+binary. At temperature `T`, road and building are combined with `logsumexp`, so
+the binary teacher change probability exactly equals `P(road)+P(building)`.
 
 Teacher logits are indexed with JSONL:
 
@@ -141,29 +129,26 @@ Teacher logits are indexed with JSONL:
 {"id": "sample_001", "teacher_logits": "teacher_logits/sample_001.npy"}
 ```
 
-Each `.npy` file must store logits shaped `[C, H, W]`; `C` must match the
-student class count. Relative paths are resolved from the teacher JSONL file.
+Each `.npy` file must contain finite float32 raw logits shaped `[3,H,W]` and the
+manifest must declare `output_kind=raw_logits` plus checkpoint/source hashes.
 
 Run distilled TinyCD-Lite training:
 
-First export teacher logits from the external MCI/Change-Agent teacher. Put the
-teacher repository and checkpoint on AutoDL or local storage outside Git, then
-pass the command template that produces one mask for each image pair:
+Export logits directly from `seg_pre` before `argmax`. The teacher repository
+and checkpoint stay outside Git:
 
 ```bash
-python -m modules.change_detection.scripts.export_teacher_logits \
+python -m modules.change_detection.scripts.export_change_agent_logits \
   --train-jsonl outputs/change_detection/train.jsonl \
-  --teacher-command "python /root/autodl-tmp/Change-Agent/Multi_change/predict.py --imgA_path {image_t1} --imgB_path {image_t2} --mask_save_path {mask_output}" \
+  --teacher-repo /root/autodl-tmp/teachers/ChangeAgent_repo/Multi_change \
   --teacher-checkpoint /root/autodl-tmp/teachers/MCI_model.pth \
   --output-jsonl outputs/change_detection/teacher_logits.jsonl \
   --logits-dir outputs/change_detection/teacher_logits \
-  --mask-dir outputs/change_detection/teacher_masks
+  --device cuda
 ```
 
-The `{image_t1}`, `{image_t2}`, `{mask_output}`, `{mask}`, `{id}`, and
-`{teacher_checkpoint}` placeholders are replaced per sample. If your teacher CLI
-accepts a checkpoint argument, include `{teacher_checkpoint}` in the command
-template.
+The legacy `export_teacher_logits.py` mask-to-fixed-margin route is disabled;
+it produces hard pseudo labels and must not be described as distillation.
 
 ```bash
 python -m modules.change_detection.scripts.train \
@@ -176,7 +161,7 @@ python -m modules.change_detection.scripts.train \
   --alpha 0.3 \
   --temperature 4.0 \
   --loss-type ce_dice \
-  --class-weights 1,4,4 \
+  --class-weights 1,4 \
   --dice-weight 0.7 \
   --augment hflip,vflip,rot90 \
   --input-size 256,256 \
@@ -188,8 +173,8 @@ python -m modules.change_detection.scripts.train \
 Distillation loss:
 
 ```text
-L_total = alpha * CE(student_logits, gt_mask)
-        + (1 - alpha) * KL(student_logits / T, teacher_logits / T) * T^2
+teacher_binary = [teacher_bg / T, logsumexp(teacher_road / T, teacher_building / T)]
+L_total = (1 - alpha) * hard_loss + alpha * pixel_mean_KL(student / T, teacher_binary) * T^2
 ```
 
 Teacher checkpoints, teacher logits, logs, and final student `.pth` weights are
@@ -209,8 +194,27 @@ python -m modules.change_detection.scripts.evaluate \
   --output outputs/change_detection/metrics.json
 ```
 
-Prediction and reference JSONL rows require `id` and `mask`. Non-zero mask
-pixels are treated as changed for binary mIoU, precision, recall, and F1.
+Prediction and reference JSONL rows require unique, exactly matching `id` and
+`mask`. Missing, extra or duplicate IDs fail evaluation. Metrics come from one
+dataset-global confusion matrix and include change IoU/F1/precision/recall,
+background IoU and mIoU.
+
+Generate checkpoint predictions before evaluation:
+
+```bash
+python -m modules.change_detection.scripts.predict \
+  --input-jsonl outputs/change_detection/val.jsonl \
+  --checkpoint modules/change_detection/weights/change_detector.pth \
+  --output-jsonl outputs/change_detection/predictions.jsonl \
+  --masks-dir outputs/change_detection/prediction_masks
+```
+
+## Controlled Round 2
+
+The formal AutoDL sequence, human approval gates, strict resume rules and
+artifact policy are defined in
+`docs/training-execution/change_detection-round2/README.md`. Do not bypass its
+single `run_round2.sh` entrypoint for a formal run.
 
 ## Acceptance
 

@@ -5,7 +5,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Optional, Sequence
 import argparse
+import hashlib
 import json
+import math
 import random
 import sys
 
@@ -54,6 +56,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--teacher-logits-jsonl")
     parser.add_argument("--alpha", type=float, default=0.3)
     parser.add_argument("--temperature", type=float, default=4.0)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--resume-from-checkpoint")
+    parser.add_argument("--checkpoint-every-steps", type=int, default=0)
+    parser.add_argument("--checkpoint-dir")
     return parser
 
 
@@ -76,6 +82,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "epochs": args.epochs,
         "batch_size": args.batch_size,
         "precision": args.precision,
+        "seed": args.seed,
         "loss_type": args.loss_type,
         "output": args.output,
         "best_output": args.best_output,
@@ -91,6 +98,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         plan["teacher_logits_jsonl"] = args.teacher_logits_jsonl
         plan["alpha"] = args.alpha
         plan["temperature"] = args.temperature
+    if args.resume_from_checkpoint:
+        plan["resume_from_checkpoint"] = args.resume_from_checkpoint
 
     if args.dry_run:
         print_json(plan)
@@ -137,11 +146,28 @@ def count_jsonl(path: Path) -> int:
 
 
 def load_jsonl(path: Path) -> list[dict[str, Any]]:
-    """Load non-empty manifest rows."""
+    """Load strict training rows and resolve paths from the manifest directory."""
+    path = path.expanduser().resolve()
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    seen: set[str] = set()
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if line.strip():
-            rows.append(json.loads(line))
+            row = json.loads(line)
+            sample_id = str(row.get("id", "")).strip()
+            if not sample_id:
+                raise ValueError(f"training row {line_number} must include id")
+            if sample_id in seen:
+                raise ValueError(f"duplicate training id in {path}: {sample_id}")
+            seen.add(sample_id)
+            resolved = {**row, "id": sample_id}
+            for field in ("image_t1", "image_t2", "mask"):
+                value = row.get(field)
+                if isinstance(value, str) and value.strip():
+                    field_path = Path(value).expanduser()
+                    if not field_path.is_absolute():
+                        field_path = path.parent / field_path
+                    resolved[field] = str(field_path.resolve())
+            rows.append(resolved)
     if not rows:
         raise ValueError(f"empty training jsonl: {path}")
     return rows
@@ -153,6 +179,7 @@ def load_teacher_logits_index(path_value: str) -> dict[str, Path]:
     if not path.is_file():
         raise FileNotFoundError(f"teacher logits jsonl not found: {path}")
     index: dict[str, Path] = {}
+    checkpoint_hashes: set[str] = set()
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
         if not line.strip():
             continue
@@ -169,10 +196,74 @@ def load_teacher_logits_index(path_value: str) -> dict[str, Path]:
         logits_path = logits_path.resolve()
         if not logits_path.is_file():
             raise FileNotFoundError(f"teacher logits file not found: {logits_path}")
+        if row.get("output_kind") != "raw_logits":
+            raise ValueError(
+                f"teacher logits row {line_number} must declare output_kind=raw_logits"
+            )
+        expected_sha256 = str(row.get("sha256", "")).strip().lower()
+        if len(expected_sha256) != 64:
+            raise ValueError(f"teacher logits row {line_number} must include SHA256")
+        actual_sha256 = file_sha256(logits_path)
+        if actual_sha256 != expected_sha256:
+            raise ValueError(
+                f"teacher logits SHA256 mismatch for {sample_id}: "
+                f"expected {expected_sha256}, got {actual_sha256}"
+            )
+        checkpoint_sha256 = str(row.get("teacher_checkpoint_sha256", "")).strip()
+        if not checkpoint_sha256:
+            raise ValueError(
+                f"teacher logits row {line_number} must include teacher checkpoint SHA256"
+            )
+        checkpoint_hashes.add(checkpoint_sha256)
+        if sample_id in index:
+            raise ValueError(f"duplicate teacher logits id in {path}: {sample_id}")
         index[sample_id] = logits_path
     if not index:
         raise ValueError(f"empty teacher logits jsonl: {path}")
+    if len(checkpoint_hashes) != 1:
+        raise ValueError("teacher logits manifest mixes multiple checkpoint identities")
     return index
+
+
+def validate_teacher_logits_coverage(
+    records: Sequence[dict[str, Any]],
+    teacher_logits_index: dict[str, Path],
+) -> None:
+    """Require a one-to-one mapping between training IDs and teacher outputs."""
+    sample_ids: list[str] = []
+    seen: set[str] = set()
+    for row_number, record in enumerate(records, 1):
+        sample_id = str(record.get("id", "")).strip()
+        if not sample_id:
+            raise ValueError(f"training row {row_number} must include id for distillation")
+        if sample_id in seen:
+            raise ValueError(f"duplicate training id: {sample_id}")
+        seen.add(sample_id)
+        sample_ids.append(sample_id)
+    expected = set(sample_ids)
+    actual = set(teacher_logits_index)
+    missing = sorted(expected - actual)
+    unexpected = sorted(actual - expected)
+    if missing or unexpected:
+        raise ValueError(
+            "teacher logits id mismatch: "
+            f"missing={len(missing)} {missing[:5]}, "
+            f"unexpected={len(unexpected)} {unexpected[:5]}"
+        )
+
+
+def load_teacher_logits_array(path: Path, sample_id: str) -> np.ndarray:
+    """Load and validate one raw three-class teacher-logits array."""
+    values = np.load(path, allow_pickle=False)
+    if values.ndim != 3 or values.shape[0] != 3:
+        raise ValueError(
+            f"teacher logits for {sample_id} must have shape [3,H,W], "
+            f"got {values.shape}"
+        )
+    values = values.astype(np.float32, copy=False)
+    if not np.isfinite(values).all():
+        raise ValueError(f"teacher logits for {sample_id} contain NaN or Inf")
+    return values
 
 
 def parse_input_size(value: str) -> tuple[int, int]:
@@ -241,12 +332,7 @@ class ChangeDetectionJsonlDataset:
             teacher_path = self.teacher_logits_index.get(sample_id)
             if teacher_path is None:
                 raise FileNotFoundError(f"teacher logits missing for sample id: {sample_id}")
-            teacher_logits = np.load(teacher_path).astype(np.float32)
-            if teacher_logits.ndim != 3:
-                raise ValueError(
-                    f"teacher logits for {sample_id} must have shape [C,H,W], "
-                    f"got {teacher_logits.shape}"
-                )
+            teacher_logits = load_teacher_logits_array(teacher_path, sample_id)
         image_t1, image_t2, mask, teacher_logits = apply_augmentations(
             image_t1,
             image_t2,
@@ -296,7 +382,7 @@ def apply_augmentations(
 
 
 def load_mask_array(path_value: str, size: tuple[int, int]) -> np.ndarray:
-    """Load a class mask, preserving nearest-neighbour labels."""
+    """Load LEVIR-MCI labels and map road/building changes to one class."""
     from PIL import Image
 
     path = Path(path_value).expanduser()
@@ -306,9 +392,51 @@ def load_mask_array(path_value: str, size: tuple[int, int]) -> np.ndarray:
         resampling = getattr(Image, "Resampling", Image).NEAREST
         mask = image.convert("L").resize((size[1], size[0]), resampling)
         array = np.asarray(mask, dtype=np.uint8)
-    if array.max(initial=0) > 2:
-        array = (array > 0).astype(np.uint8)
-    return array
+    supported = np.array([0, 128, 255], dtype=np.uint8)
+    unknown = np.setdiff1d(np.unique(array), supported)
+    if unknown.size:
+        values = ", ".join(str(int(value)) for value in unknown)
+        raise ValueError(
+            f"unsupported LEVIR-MCI label values in {path}: {values}; "
+            "expected only 0, 128, and 255"
+        )
+    return np.isin(array, (128, 255)).astype(np.uint8)
+
+
+def collapse_teacher_logits(teacher_logits, temperature: float):
+    """Collapse [background, road, building] logits into binary soft targets."""
+    import torch
+
+    if teacher_logits.ndim != 4 or teacher_logits.shape[1] != 3:
+        raise ValueError(
+            "teacher logits must have shape [B,3,H,W] for "
+            "[background, road, building]"
+        )
+    if temperature <= 0:
+        raise ValueError("temperature must be positive")
+    if not torch.isfinite(teacher_logits).all():
+        raise ValueError("teacher logits contain NaN or Inf")
+    scaled = teacher_logits / float(temperature)
+    change = torch.logsumexp(scaled[:, 1:3], dim=1, keepdim=True)
+    return torch.cat((scaled[:, 0:1], change), dim=1)
+
+
+def distillation_kl_loss(student_logits, teacher_logits, temperature: float):
+    """Return pixel-mean KL from a three-class teacher to a binary student."""
+    import torch
+    import torch.nn.functional as functional
+
+    if student_logits.ndim != 4 or student_logits.shape[1] != 2:
+        raise ValueError("student logits must have shape [B,2,H,W]")
+    if not torch.isfinite(student_logits).all():
+        raise ValueError("student logits contain NaN or Inf")
+    binary_teacher = collapse_teacher_logits(teacher_logits, temperature)
+    per_class = functional.kl_div(
+        functional.log_softmax(student_logits / float(temperature), dim=1),
+        functional.softmax(binary_teacher, dim=1),
+        reduction="none",
+    )
+    return per_class.sum(dim=1).mean() * (float(temperature) ** 2)
 
 
 def run_supervised_training(
@@ -328,11 +456,14 @@ def run_supervised_training(
         raise ValueError("--dice-weight must be non-negative")
     if args.focal_gamma < 0:
         raise ValueError("--focal-gamma must be non-negative")
+    if args.checkpoint_every_steps < 0:
+        raise ValueError("--checkpoint-every-steps must be non-negative")
 
     import torch
     import torch.nn.functional as functional
-    from torch.utils.data import DataLoader
+    from torch.utils.data import DataLoader, Subset
 
+    set_random_seed(args.seed)
     records = load_jsonl(train_jsonl)
     size = parse_input_size(args.input_size)
     device = resolve_device(args.device)
@@ -346,6 +477,8 @@ def run_supervised_training(
         if args.distill and teacher_logits_jsonl
         else None
     )
+    if teacher_logits_index is not None:
+        validate_teacher_logits_coverage(records, teacher_logits_index)
     augmentations = parse_augmentations(args.augment)
     class_weights = parse_float_list(args.class_weights)
     dataset = ChangeDetectionJsonlDataset(
@@ -353,12 +486,6 @@ def run_supervised_training(
         size,
         teacher_logits_index,
         augmentations,
-    )
-    loader = DataLoader(
-        dataset,
-        batch_size=args.batch_size,
-        shuffle=True,
-        num_workers=args.num_workers,
     )
     val_jsonl = (
         Path(args.val_jsonl).expanduser().resolve()
@@ -375,7 +502,7 @@ def run_supervised_training(
             shuffle=False,
             num_workers=args.num_workers,
         )
-    model = TinyCDLite(num_classes=3).to(device)
+    model = TinyCDLite(num_classes=2).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate)
     scaler = torch.amp.GradScaler(
         "cuda",
@@ -384,10 +511,12 @@ def run_supervised_training(
     autocast_dtype = torch.float16 if args.precision == "fp16" else torch.bfloat16
     class_weight_tensor = None
     if class_weights is not None:
-        if len(class_weights) != 3:
-            raise ValueError("--class-weights must provide 3 values for TinyCDLite")
+        if len(class_weights) != 2:
+            raise ValueError("--class-weights must provide 2 values for TinyCDLite")
         class_weight_tensor = torch.tensor(class_weights, device=device, dtype=torch.float32)
     steps = 0
+    start_epoch = 0
+    start_batch = 0
     last_loss = 0.0
     best_metrics: dict[str, Any] | None = None
     best_output = (
@@ -395,9 +524,55 @@ def run_supervised_training(
         if args.best_output
         else None
     )
+    train_manifest_sha256 = file_sha256(train_jsonl)
+    training_identity_sha256 = build_training_identity(
+        args,
+        size,
+        augmentations,
+        class_weights,
+        train_manifest_sha256,
+        file_sha256(val_jsonl) if val_jsonl else None,
+        file_sha256(teacher_logits_jsonl) if teacher_logits_jsonl else None,
+    )
+    if args.resume_from_checkpoint:
+        resume_path = Path(args.resume_from_checkpoint).expanduser().resolve()
+        resume = load_training_checkpoint(
+            resume_path,
+            model,
+            optimizer,
+            scaler,
+            train_manifest_sha256,
+            training_identity_sha256,
+        )
+        steps = resume["global_step"]
+        start_epoch = resume["next_epoch"]
+        start_batch = resume["next_batch"]
+        last_loss = resume["last_loss"]
+        best_metrics = resume["best_metrics"]
+        restore_rng_state(resume["rng"])
+
+    checkpoint_dir = (
+        Path(args.checkpoint_dir).expanduser().resolve()
+        if args.checkpoint_dir
+        else Path(args.output).expanduser().resolve().parent / "checkpoints"
+    )
     model.train()
-    for epoch in range(args.epochs):
-        for batch in loader:
+    stopped_early = False
+    next_epoch = start_epoch
+    next_batch = start_batch
+    for epoch in range(start_epoch, args.epochs):
+        batch_offset = start_batch if epoch == start_epoch else 0
+        indices = epoch_sample_indices(len(dataset), args.seed, epoch)
+        sample_offset = min(batch_offset * args.batch_size, len(indices))
+        epoch_dataset = Subset(dataset, indices[sample_offset:])
+        loader = DataLoader(
+            epoch_dataset,
+            batch_size=args.batch_size,
+            shuffle=False,
+            num_workers=args.num_workers,
+        )
+        total_batches = math.ceil(len(dataset) / args.batch_size)
+        for batch_index, batch in enumerate(loader, start=batch_offset):
             image_t1 = batch["image_t1"].to(device, dtype=torch.float32)
             image_t2 = batch["image_t2"].to(device, dtype=torch.float32)
             masks = batch["mask"].to(device, dtype=torch.long)
@@ -426,10 +601,6 @@ def run_supervised_training(
                 )
                 if args.distill:
                     teacher_logits = batch["teacher_logits"].to(device, dtype=torch.float32)
-                    if teacher_logits.shape[1] != logits.shape[1]:
-                        raise ValueError(
-                            "teacher logits class count must match student logits class count"
-                        )
                     if teacher_logits.shape[-2:] != logits.shape[-2:]:
                         teacher_logits = functional.interpolate(
                             teacher_logits,
@@ -438,12 +609,12 @@ def run_supervised_training(
                             align_corners=False,
                         )
                     temperature = float(args.temperature)
-                    loss_soft = functional.kl_div(
-                        functional.log_softmax(logits / temperature, dim=1),
-                        functional.softmax(teacher_logits / temperature, dim=1),
-                        reduction="batchmean",
-                    ) * (temperature ** 2)
-                    loss = args.alpha * loss_hard + (1 - args.alpha) * loss_soft
+                    loss_soft = distillation_kl_loss(
+                        logits,
+                        teacher_logits,
+                        temperature,
+                    )
+                    loss = (1 - args.alpha) * loss_hard + args.alpha * loss_soft
                 else:
                     loss = loss_hard
             scaler.scale(loss).backward()
@@ -451,9 +622,39 @@ def run_supervised_training(
             scaler.update()
             last_loss = float(loss.detach().cpu().item())
             steps += 1
+            next_epoch = epoch
+            next_batch = batch_index + 1
+            if next_batch >= total_batches:
+                next_epoch = epoch + 1
+                next_batch = 0
+            if (
+                args.checkpoint_every_steps > 0
+                and steps % args.checkpoint_every_steps == 0
+            ):
+                step_output = checkpoint_dir / f"step-{steps:08d}.pth"
+                save_training_checkpoint(
+                    step_output,
+                    model,
+                    args,
+                    size,
+                    len(records),
+                    steps,
+                    teacher_logits_jsonl,
+                    class_weights,
+                    augmentations,
+                    best_metrics,
+                    optimizer=optimizer,
+                    scaler=scaler,
+                    next_epoch=next_epoch,
+                    next_batch=next_batch,
+                    last_loss=last_loss,
+                    train_manifest_sha256=train_manifest_sha256,
+                    training_identity_sha256=training_identity_sha256,
+                )
             if args.max_steps > 0 and steps >= args.max_steps:
+                stopped_early = next_batch != 0
                 break
-        if val_loader is not None:
+        if val_loader is not None and not stopped_early:
             metrics = evaluate_model_masks(
                 model,
                 val_loader,
@@ -463,7 +664,7 @@ def run_supervised_training(
                 functional,
             )
             metrics["epoch"] = epoch + 1
-            if best_metrics is None or metrics["miou"] > best_metrics["miou"]:
+            if best_metrics is None or metrics["f1_change"] > best_metrics["f1_change"]:
                 best_metrics = metrics
                 if best_output is not None:
                     save_training_checkpoint(
@@ -477,6 +678,13 @@ def run_supervised_training(
                         class_weights,
                         augmentations,
                         best_metrics,
+                        optimizer=optimizer,
+                        scaler=scaler,
+                        next_epoch=epoch + 1,
+                        next_batch=0,
+                        last_loss=last_loss,
+                        train_manifest_sha256=train_manifest_sha256,
+                        training_identity_sha256=training_identity_sha256,
                     )
             model.train()
         if args.max_steps > 0 and steps >= args.max_steps:
@@ -494,6 +702,13 @@ def run_supervised_training(
         class_weights,
         augmentations,
         best_metrics,
+        optimizer=optimizer,
+        scaler=scaler,
+        next_epoch=(next_epoch if steps else start_epoch),
+        next_batch=(next_batch if steps else start_batch),
+        last_loss=last_loss,
+        train_manifest_sha256=train_manifest_sha256,
+        training_identity_sha256=training_identity_sha256,
     )
     return {
         "action": "train",
@@ -505,6 +720,11 @@ def run_supervised_training(
         ),
         "trained_samples": len(records),
         "steps": steps,
+        "resumed_from": (
+            str(Path(args.resume_from_checkpoint).expanduser().resolve())
+            if args.resume_from_checkpoint
+            else None
+        ),
         "last_loss": round(last_loss, 6),
         "checkpoint": str(output),
         "best_checkpoint": str(best_output) if best_output is not None and best_output.is_file() else None,
@@ -601,6 +821,8 @@ def evaluate_model_masks(
     model.eval()
     intersection = {"background": 0.0, "change": 0.0}
     union = {"background": 0.0, "change": 0.0}
+    predicted_change = 0.0
+    actual_change = 0.0
     with torch.inference_mode():
         for batch in loader:
             image_t1 = batch["image_t1"].to(device, dtype=torch.float32)
@@ -625,19 +847,31 @@ def evaluate_model_masks(
             true_bg = ~true_change
             intersection["change"] += float((pred_change & true_change).sum().item())
             union["change"] += float((pred_change | true_change).sum().item())
+            predicted_change += float(pred_change.sum().item())
+            actual_change += float(true_change.sum().item())
             intersection["background"] += float((pred_bg & true_bg).sum().item())
             union["background"] += float((pred_bg | true_bg).sum().item())
     iou_change = _safe_iou(intersection["change"], union["change"])
     iou_background = _safe_iou(intersection["background"], union["background"])
+    precision = _safe_divide(intersection["change"], predicted_change)
+    recall = _safe_divide(intersection["change"], actual_change)
+    f1 = _safe_divide(2.0 * precision * recall, precision + recall)
     return {
         "miou": round((iou_change + iou_background) / 2.0, 6),
         "iou_change": round(iou_change, 6),
         "iou_background": round(iou_background, 6),
+        "precision_change": round(precision, 6),
+        "recall_change": round(recall, 6),
+        "f1_change": round(f1, 6),
     }
 
 
 def _safe_iou(intersection: float, union: float) -> float:
-    return 1.0 if union == 0 else intersection / union
+    return _safe_divide(intersection, union)
+
+
+def _safe_divide(numerator: float, denominator: float) -> float:
+    return 0.0 if denominator == 0 else numerator / denominator
 
 
 def save_training_checkpoint(
@@ -651,13 +885,31 @@ def save_training_checkpoint(
     class_weights: list[float] | None,
     augmentations: Sequence[str],
     best_metrics: dict[str, Any] | None,
+    *,
+    optimizer,
+    scaler,
+    next_epoch: int,
+    next_batch: int,
+    last_loss: float,
+    train_manifest_sha256: str,
+    training_identity_sha256: str,
 ) -> None:
     """Save TinyCD-Lite checkpoint with training metadata."""
     import torch
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({
+    payload = {
         "state_dict": model.state_dict(),
+        "training_state": {
+            "optimizer": optimizer.state_dict(),
+            "scaler": scaler.state_dict(),
+            "next_epoch": next_epoch,
+            "next_batch": next_batch,
+            "global_step": steps,
+            "last_loss": last_loss,
+            "best_metrics": best_metrics or {},
+            "rng": capture_rng_state(),
+        },
         "meta": {
             "module": "change_detection",
             "model": args.model,
@@ -665,6 +917,11 @@ def save_training_checkpoint(
             "input_size": list(size),
             "trained_samples": trained_samples,
             "steps": steps,
+            "num_classes": 2,
+            "class_names": ["background", "change"],
+            "seed": args.seed,
+            "train_manifest_sha256": train_manifest_sha256,
+            "training_identity_sha256": training_identity_sha256,
             "loss": loss_config(args, class_weights),
             "augmentation": list(augmentations),
             "best_metrics": best_metrics or {},
@@ -677,7 +934,145 @@ def save_training_checkpoint(
                 "temperature": args.temperature,
             },
         },
-    }, output)
+    }
+    temporary = output.with_name(f".{output.name}.tmp")
+    torch.save(payload, temporary)
+    temporary.replace(output)
+
+
+def file_sha256(path: Path) -> str:
+    """Return a stable SHA256 identity for an input file."""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def build_training_identity(
+    args: argparse.Namespace,
+    size: tuple[int, int],
+    augmentations: Sequence[str],
+    class_weights: list[float] | None,
+    train_manifest_sha256: str,
+    val_manifest_sha256: str | None,
+    teacher_manifest_sha256: str | None,
+) -> str:
+    """Hash all recipe fields that must remain unchanged during resume."""
+    payload = {
+        "dataset": args.dataset,
+        "model": args.model,
+        "epochs": args.epochs,
+        "batch_size": args.batch_size,
+        "learning_rate": args.learning_rate,
+        "num_workers": args.num_workers,
+        "input_size": list(size),
+        "precision": args.precision,
+        "loss_type": args.loss_type,
+        "class_weights": class_weights,
+        "dice_weight": args.dice_weight,
+        "focal_gamma": args.focal_gamma,
+        "augmentations": list(augmentations),
+        "distill": bool(args.distill),
+        "alpha": args.alpha,
+        "temperature": args.temperature,
+        "seed": args.seed,
+        "train_manifest_sha256": train_manifest_sha256,
+        "val_manifest_sha256": val_manifest_sha256,
+        "teacher_manifest_sha256": teacher_manifest_sha256,
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def set_random_seed(seed: int) -> None:
+    """Seed Python, NumPy, and PyTorch before model/data construction."""
+    import torch
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def epoch_sample_indices(sample_count: int, seed: int, epoch: int) -> list[int]:
+    """Return deterministic per-epoch shuffle indices without global RNG use."""
+    import torch
+
+    generator = torch.Generator().manual_seed(seed + epoch)
+    return torch.randperm(sample_count, generator=generator).tolist()
+
+
+def capture_rng_state() -> dict[str, Any]:
+    """Capture all random generators required for strict training resume."""
+    import torch
+
+    return {
+        "python": random.getstate(),
+        "numpy": np.random.get_state(),
+        "torch_cpu": torch.get_rng_state(),
+        "torch_cuda": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else [],
+    }
+
+
+def restore_rng_state(state: dict[str, Any]) -> None:
+    """Restore random generators from a trusted local training checkpoint."""
+    import torch
+
+    random.setstate(state["python"])
+    np.random.set_state(state["numpy"])
+    torch.set_rng_state(state["torch_cpu"])
+    if torch.cuda.is_available() and state.get("torch_cuda"):
+        torch.cuda.set_rng_state_all(state["torch_cuda"])
+
+
+def load_training_checkpoint(
+    checkpoint: Path,
+    model,
+    optimizer,
+    scaler,
+    expected_manifest_sha256: str,
+    expected_training_identity_sha256: str,
+) -> dict[str, Any]:
+    """Restore a full checkpoint after verifying its training-data identity."""
+    import torch
+
+    if not checkpoint.is_file():
+        raise FileNotFoundError(f"resume checkpoint not found: {checkpoint}")
+    payload = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if not isinstance(payload, dict) or "state_dict" not in payload:
+        raise ValueError(f"invalid resume checkpoint: {checkpoint}")
+    training_state = payload.get("training_state")
+    if not isinstance(training_state, dict):
+        raise ValueError("resume checkpoint does not contain full training_state")
+    actual_manifest_sha256 = payload.get("meta", {}).get("train_manifest_sha256")
+    if actual_manifest_sha256 != expected_manifest_sha256:
+        raise ValueError(
+            "resume checkpoint train manifest identity mismatch: "
+            f"expected {expected_manifest_sha256}, got {actual_manifest_sha256}"
+        )
+    actual_training_identity = payload.get("meta", {}).get("training_identity_sha256")
+    if actual_training_identity != expected_training_identity_sha256:
+        raise ValueError(
+            "resume checkpoint training identity mismatch: "
+            f"expected {expected_training_identity_sha256}, got {actual_training_identity}"
+        )
+    model.load_state_dict(payload["state_dict"])
+    optimizer.load_state_dict(training_state["optimizer"])
+    scaler.load_state_dict(training_state.get("scaler", {}))
+    required = {"next_epoch", "next_batch", "global_step", "rng"}
+    missing = sorted(required - set(training_state))
+    if missing:
+        raise ValueError(f"resume checkpoint missing training state: {missing}")
+    return {
+        "next_epoch": int(training_state["next_epoch"]),
+        "next_batch": int(training_state["next_batch"]),
+        "global_step": int(training_state["global_step"]),
+        "last_loss": float(training_state.get("last_loss", 0.0)),
+        "best_metrics": training_state.get("best_metrics") or None,
+        "rng": training_state["rng"],
+    }
 
 
 def resolve_device(value: str):

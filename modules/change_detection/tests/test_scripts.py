@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 
 import numpy as np
@@ -12,6 +13,16 @@ from modules.change_detection.scripts.train import main as train_main
 
 FIXTURES = Path(__file__).parent / "fixtures"
 MASK_PGM = b"P2\n2 2\n255\n0 255\n0 255\n"
+
+
+def teacher_row(sample_id: str, logits_path: Path) -> dict[str, str]:
+    return {
+        "id": sample_id,
+        "teacher_logits": str(logits_path),
+        "output_kind": "raw_logits",
+        "sha256": hashlib.sha256(logits_path.read_bytes()).hexdigest(),
+        "teacher_checkpoint_sha256": "checkpoint-hash",
+    }
 
 
 def test_train_dry_run_reports_change_detection_plan(capsys):
@@ -120,10 +131,7 @@ def test_train_distills_tinycd_from_cached_teacher_logits(tmp_path, capsys):
     )
     teacher_jsonl = tmp_path / "teacher_logits.jsonl"
     teacher_jsonl.write_text(
-        json.dumps({
-            "id": "sample",
-            "teacher_logits": str(logits_path),
-        }) + "\n",
+        json.dumps(teacher_row("sample", logits_path)) + "\n",
         encoding="utf-8",
     )
     output = tmp_path / "change_detector.pth"
@@ -195,10 +203,7 @@ def test_train_distills_with_augmentation_and_teacher_logits(tmp_path, capsys, m
     )
     teacher_jsonl = tmp_path / "teacher_logits.jsonl"
     teacher_jsonl.write_text(
-        json.dumps({
-            "id": "sample",
-            "teacher_logits": str(logits_path),
-        }) + "\n",
+        json.dumps(teacher_row("sample", logits_path)) + "\n",
         encoding="utf-8",
     )
     output = tmp_path / "change_detector_augmented.pth"
@@ -264,7 +269,7 @@ def test_train_supports_imbalance_loss_metadata(tmp_path, capsys):
         "--loss-type",
         "ce_dice",
         "--class-weights",
-        "1,4,4",
+        "1,4",
         "--dice-weight",
         "0.7",
         "--epochs",
@@ -287,7 +292,7 @@ def test_train_supports_imbalance_loss_metadata(tmp_path, capsys):
     result = json.loads(capsys.readouterr().out)
     assert result["loss"] == {
         "loss_type": "ce_dice",
-        "class_weights": [1.0, 4.0, 4.0],
+        "class_weights": [1.0, 4.0],
         "dice_weight": 0.7,
         "focal_gamma": 2.0,
     }
@@ -344,12 +349,13 @@ def test_train_saves_best_checkpoint_from_validation_jsonl(tmp_path, capsys):
     assert result["checkpoint"] == str(output.resolve())
     assert result["best_checkpoint"] == str(best_output.resolve())
     assert result["best_metrics"]["epoch"] == 1
+    assert 0.0 <= result["best_metrics"]["f1_change"] <= 1.0
     assert 0.0 <= result["best_metrics"]["miou"] <= 1.0
     assert output.is_file()
     assert best_output.is_file()
 
 
-def test_export_teacher_logits_runs_teacher_command_and_writes_manifest(tmp_path, capsys):
+def test_legacy_mask_to_logits_export_is_rejected(tmp_path, capsys):
     before = tmp_path / "before.ppm"
     after = tmp_path / "after.ppm"
     mask = tmp_path / "mask.pgm"
@@ -403,17 +409,10 @@ def test_export_teacher_logits_runs_teacher_command_and_writes_manifest(tmp_path
         "5.0",
     ])
 
-    assert code == 0
-    result = json.loads(capsys.readouterr().out)
-    assert result["exported_samples"] == 1
-    row = json.loads(output_jsonl.read_text(encoding="utf-8").strip())
-    assert row["id"] == "sample"
-    logits_path = Path(row["teacher_logits"])
-    assert logits_path.is_file()
-    logits = np.load(logits_path)
-    assert logits.shape == (3, 2, 2)
-    assert logits[1, 0, 1] == 5.0
-    assert logits[0, 0, 1] == -5.0
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "pseudo-label export is disabled" in captured.err
+    assert not output_jsonl.exists()
 
 
 def test_evaluate_dry_run_reports_change_detection_plan(capsys):
@@ -424,7 +423,14 @@ def test_evaluate_dry_run_reports_change_detection_plan(capsys):
     assert plan["action"] == "evaluate"
     assert plan["module"] == "change_detection"
     assert plan["dataset"] == "LEVIR-MCI"
-    assert plan["metrics"] == ["miou"]
+    assert plan["metrics"] == [
+        "miou",
+        "iou_background",
+        "iou_change",
+        "precision_change",
+        "recall_change",
+        "f1_change",
+    ]
 
 
 def test_evaluate_prediction_masks_against_references(tmp_path, capsys):

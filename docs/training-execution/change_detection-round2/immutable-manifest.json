@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "module": "change_detection",
+  "round": 2,
+  "created_at": "2026-07-17",
+  "strategy": "binary_tinycd_real_change_agent_distillation",
+  "execution_readiness": {
+    "ready": true,
+    "status": "ready_after_merge_and_4090_preflight",
+    "rule": "preflight, prepare, teacher-audit and human gates must pass before formal distillation"
+  },
+  "code_identity": {
+    "required_branch_on_training_machine": "main",
+    "minimum_ancestor_revision": "359a7c3fcee42be1a5e70afb4ef52180de29f57b",
+    "package_sha256_file": "SHA256SUMS",
+    "dirty_worktree_allowed": false
+  },
+  "student_contract": {
+    "architecture": "TinyCDLite",
+    "num_classes": 2,
+    "class_names": ["background", "change"],
+    "hard_label_mapping": {"0": 0, "128": 1, "255": 1}
+  },
+  "teacher_contract": {
+    "name": "Change-Agent MCI",
+    "num_classes": 3,
+    "class_names": ["background", "road", "building"],
+    "output_kind": "raw_logits",
+    "binary_collapse": "temperature_logsumexp",
+    "checkpoint_sha256": "34c6926342c40fdd6d50b43d50257cb46cb6b61763448de9ee551828a64b3eb9",
+    "source_sha256": {
+      "predict.py": "59dc64298591d5a20bb13d59a29a10edd9fe952669d19f82fc132646d4e8df4b",
+      "data/LEVIR_MCI.py": "dfeb6812c1bb39f6ba6166f0e50d09d71a132bf8b5f8c8d9f19677571d09fe12",
+      "model/model_encoder_att.py": "33dba6e33a295f84ed4fb5ec07065dfd36a681969a69d6296380d6244758ddd3",
+      "model/segformer.py": "d51520116a2fa838850ae87cea4197b2a318ab11eb035c6a383181f56e9f0034",
+      "model/pretrained/mit_b1.pth": "26f8b1a980ad08ddda46f82ba5008b2f6322f11939d59313285c4b477bfe60b1"
+    },
+    "forbidden_inputs": ["color_png_masks", "fixed_margin_pseudo_logits"]
+  },
+  "dataset_contract": {
+    "name": "LEVIR-MCI",
+    "split_root_pattern": "images/{train,val,test}/{A,B,label}",
+    "expected_samples": {"train": 6815, "val": 1333, "test": 1929},
+    "allowed_raw_label_values": [0, 128, 255],
+    "cross_split_id_or_content_leakage_allowed": false
+  },
+  "training": {
+    "input_size": [256, 256],
+    "precision": "fp16",
+    "batch_size": 16,
+    "loss": "ce_dice",
+    "class_weights": [1.0, 4.0],
+    "dice_weight": 0.7,
+    "augmentations": ["hflip", "vflip", "rot90"],
+    "temperature": 4.0,
+    "distillation_alpha": 0.3,
+    "checkpoint_every_steps": 500,
+    "screen_epochs": 10,
+    "final_epochs": 200,
+    "seeds": [42, 17, 73]
+  },
+  "selection": {
+    "primary_metric": "f1_change",
+    "supporting_metrics": ["iou_change", "recall_change", "miou"],
+    "official_test_used_for_model_selection": false,
+    "teacher_gate_file": "teacher-approved.json",
+    "recipe_gate_file": "recipe-selection.json"
+  },
+  "stages": [
+    "preflight",
+    "prepare",
+    "baseline",
+    "teacher-export",
+    "teacher-audit",
+    "distill-screen",
+    "finalize",
+    "replicate",
+    "evaluate",
+    "freeze"
+  ],
+  "artifacts": {
+    "output_root_env": "OUTPUT_ROOT",
+    "commit_training_outputs_to_git": false,
+    "weights_location": "modules/change_detection/weights or external storage after team-lead approval",
+    "teacher_logits_location": "OUTPUT_ROOT/teacher only"
+  },
+  "failure_policy": "stop immediately, preserve evidence, and resume only from an explicitly selected same-run checkpoint"
+}

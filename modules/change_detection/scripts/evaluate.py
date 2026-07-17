@@ -34,7 +34,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "action": "evaluate",
         "module": "change_detection",
         "dataset": args.dataset,
-        "metrics": ["miou"],
+        "metrics": [
+            "miou",
+            "iou_background",
+            "iou_change",
+            "precision_change",
+            "recall_change",
+            "f1_change",
+        ],
         "checkpoint": args.checkpoint,
         "batch_size": args.batch_size,
     }
@@ -80,26 +87,58 @@ def evaluate_mask_files(
     """Evaluate predicted change masks against reference masks."""
     predictions = load_mask_records(predictions_path)
     references = load_mask_records(references_path)
-    scores = []
-    for sample_id, prediction_mask in predictions.items():
-        if sample_id not in references:
-            continue
-        scores.append(mask_metrics(prediction_mask, references[sample_id]))
-    if not scores:
-        raise ValueError("no prediction ids matched reference ids")
+    prediction_ids = set(predictions)
+    reference_ids = set(references)
+    missing = sorted(reference_ids - prediction_ids)
+    unexpected = sorted(prediction_ids - reference_ids)
+    if missing or unexpected:
+        raise ValueError(
+            "mask id mismatch: "
+            f"missing={len(missing)} {missing[:5]}, "
+            f"unexpected={len(unexpected)} {unexpected[:5]}"
+        )
 
+    true_positive = false_positive = false_negative = true_negative = 0.0
+    valid_pixels = 0
+    for sample_id in sorted(reference_ids):
+        prediction = predictions[sample_id]
+        reference = references[sample_id]
+        if prediction.shape != reference.shape:
+            raise ValueError(
+                f"mask shape mismatch for {sample_id}: prediction "
+                f"{prediction.shape}, reference {reference.shape}"
+            )
+        pred_change = prediction.astype(bool)
+        ref_change = reference.astype(bool)
+        true_positive += float(np.count_nonzero(pred_change & ref_change))
+        false_positive += float(np.count_nonzero(pred_change & ~ref_change))
+        false_negative += float(np.count_nonzero(~pred_change & ref_change))
+        true_negative += float(np.count_nonzero(~pred_change & ~ref_change))
+        valid_pixels += int(reference.size)
+
+    iou_change = divide(true_positive, true_positive + false_positive + false_negative)
+    iou_background = divide(
+        true_negative,
+        true_negative + false_positive + false_negative,
+    )
+    precision = divide(true_positive, true_positive + false_positive)
+    recall = divide(true_positive, true_positive + false_negative)
     metrics = {
-        "miou": average(score["miou"] for score in scores),
-        "iou_background": average(score["iou_background"] for score in scores),
-        "iou_change": average(score["iou_change"] for score in scores),
-        "precision_change": average(score["precision_change"] for score in scores),
-        "recall_change": average(score["recall_change"] for score in scores),
-        "f1_change": average(score["f1_change"] for score in scores),
+        "miou": (iou_background + iou_change) / 2.0,
+        "iou_background": iou_background,
+        "iou_change": iou_change,
+        "precision_change": precision,
+        "recall_change": recall,
+        "f1_change": divide(2 * precision * recall, precision + recall),
     }
     return {
         "action": "evaluate",
         "module": "change_detection",
-        "evaluated_samples": len(scores),
+        "expected_samples": len(references),
+        "prediction_samples": len(predictions),
+        "evaluated_samples": len(references),
+        "valid_pixels": valid_pixels,
+        "coverage": 1.0,
         "metrics": {name: round(value, 6) for name, value in metrics.items()},
     }
 
@@ -108,11 +147,18 @@ def load_mask_records(path: Path) -> dict[str, np.ndarray]:
     """Load JSONL rows with id and mask path."""
     rows = load_jsonl(path)
     records: dict[str, np.ndarray] = {}
-    for row in rows:
-        sample_id = str(row.get("id", ""))
+    manifest = path.expanduser().resolve()
+    for line_number, row in enumerate(rows, 1):
+        sample_id = str(row.get("id", "")).strip()
         mask_path = row.get("mask") or row.get("mask_path") or row.get("change_mask")
-        if sample_id and isinstance(mask_path, str):
-            records[sample_id] = load_binary_mask(Path(mask_path))
+        if not sample_id or not isinstance(mask_path, str) or not mask_path.strip():
+            raise ValueError(f"mask row {line_number} must include id and mask path")
+        if sample_id in records:
+            raise ValueError(f"duplicate id in {manifest}: {sample_id}")
+        resolved_mask = Path(mask_path).expanduser()
+        if not resolved_mask.is_absolute():
+            resolved_mask = manifest.parent / resolved_mask
+        records[sample_id] = load_binary_mask(resolved_mask)
     if not records:
         raise ValueError(f"no mask records found in {path}")
     return records
