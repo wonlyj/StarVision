@@ -1,13 +1,12 @@
 # Change-detection evaluation defaults.
 dataset: "LEVIR-MCI"
 data_root: "datasets/LEVIR-MCI/LEVIR-MCI-dataset/images/val"
-checkpoint: "weights/change_detector_ca_best_distill.pth"
+checkpoint: "weights/change_detector.pth"
 batch_size: 1
 metrics:
   - "miou"
   - "iou_background"
-  - "iou_road"
-  - "iou_building"
+  - "iou_change"
   - "precision_change"
   - "recall_change"
   - "f1_change"

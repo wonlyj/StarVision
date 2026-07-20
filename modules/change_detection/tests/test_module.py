@@ -31,6 +31,11 @@ def test_mock_detection_outputs_schema_fields_deterministically():
     assert first["module"] == "change_detection"
     assert first["change_mask_data"]["mask_array_shape"] == [32, 32]
     assert first["change_mask_data"]["mask_base64"]
+    assert [item["name"] for item in first["change_mask_data"]["classes"]] == [
+        "background",
+        "change",
+    ]
+    assert first["changed_objects"] == []
     assert first["change_mask_data"] == second["change_mask_data"]
     assert first["changed_objects"] == second["changed_objects"]
     assert 0.0 <= first["estimated_miou"] <= 1.0

@@ -1,0 +1,21 @@
+{
+  "decision": "pending",
+  "manifest_sha256": "replace-with-immutable-manifest-sha256",
+  "recipe": "supervised-or-distill",
+  "selected_seed": null,
+  "selected_checkpoint": null,
+  "validation_metrics": {
+    "f1_change": null,
+    "iou_change": null,
+    "recall_change": null,
+    "miou": null
+  },
+  "three_seed_summary": {
+    "mean_f1_change": null,
+    "std_f1_change": null,
+    "worst_seed_f1_change": null
+  },
+  "reviewer": "",
+  "reviewed_at": "",
+  "notes": "Training artifacts remain outside Git."
+}

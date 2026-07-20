@@ -14,8 +14,7 @@ from PIL import Image
 
 CLASS_NAMES = {
     0: "background",
-    1: "road",
-    2: "building",
+    1: "change",
 }
 
 
@@ -102,17 +101,8 @@ def summarize_classes(mask: np.ndarray) -> List[Dict[str, Any]]:
 
 
 def summarize_changed_objects(mask: np.ndarray) -> List[Dict[str, Any]]:
-    """Return object counts and bounding boxes for road and building changes."""
-    summaries = []
-    for class_id, class_name in ((1, "road"), (2, "building")):
-        boxes = connected_component_boxes(mask == class_id)
-        summaries.append({
-            "class_name": class_name,
-            "count": len(boxes),
-            "bbox_list": boxes,
-            "total_area_pixels": int(np.count_nonzero(mask == class_id)),
-        })
-    return summaries
+    """Return no typed objects because the binary student has no object class."""
+    return []
 
 
 def connected_component_boxes(binary_mask: np.ndarray) -> List[List[float]]:

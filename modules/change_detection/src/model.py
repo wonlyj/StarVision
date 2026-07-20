@@ -61,10 +61,8 @@ class MockTinyCDDetector:
             if changed_ratio < self.min_change_ratio:
                 changed = np.zeros_like(changed, dtype=bool)
 
-        brightness = image_t2.mean(axis=2)
         mask = np.zeros(diff.shape, dtype=np.uint8)
-        mask[changed & (brightness < 0.5)] = 1
-        mask[changed & (brightness >= 0.5)] = 2
+        mask[changed] = 1
         changed_ratio = float(np.count_nonzero(mask) / mask.size)
         confidence = 0.82 if changed_ratio else 0.74
         confidence = min(0.99, confidence + changed_ratio * 0.1)
@@ -97,7 +95,9 @@ class TorchTinyCDDetector:
         with torch.inference_mode():
             logits = self.model(tensor_t1, tensor_t2)
             probabilities = functional.softmax(logits, dim=1)
-            confidence, mask = probabilities.max(dim=1)
+            probability_change = probabilities[:, 1]
+            mask = (probability_change >= confidence_threshold).to(torch.uint8)
+            confidence = torch.where(mask.bool(), probability_change, probabilities[:, 0])
         return {
             "mask": mask.squeeze(0).cpu().numpy().astype(np.uint8),
             "estimated_miou": round(float(confidence.mean().cpu().item()), 4),
@@ -106,7 +106,7 @@ class TorchTinyCDDetector:
     def _load_model(self):
         import torch
 
-        model = TinyCDLite(num_classes=3)
+        model = TinyCDLite(num_classes=2)
         state = torch.load(
             self.checkpoint_path,
             map_location="cpu",
@@ -141,7 +141,7 @@ def load_tinycd_lite(checkpoint_path: Path, device: str) -> ChangeDetector:
 class TinyCDLite:  # pragma: no cover - covered when real checkpoints exist.
     """Small Siamese CNN used by the change-detection training script."""
 
-    def __new__(cls, num_classes: int = 3):
+    def __new__(cls, num_classes: int = 2):
         import torch
         from torch import nn
 
