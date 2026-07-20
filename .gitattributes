@@ -12,3 +12,6 @@
 # 大型数据文件
 *.tar.gz filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
+
+# Controlled training package must remain byte-stable across Linux and Windows.
+docs/training-execution/change_detection-round2/** text eol=lf

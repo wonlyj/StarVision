@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "module": "change_detection",
   "round": 2,
-  "created_at": "2026-07-17",
+  "created_at": "2026-07-20",
   "strategy": "binary_tinycd_real_change_agent_distillation",
   "execution_readiness": {
     "ready": true,
@@ -13,7 +13,16 @@
     "required_branch_on_training_machine": "main",
     "minimum_ancestor_revision": "359a7c3fcee42be1a5e70afb4ef52180de29f57b",
     "package_sha256_file": "SHA256SUMS",
-    "dirty_worktree_allowed": false
+    "dirty_worktree_allowed": false,
+    "run_git_head_file": "OUTPUT_ROOT/run-git-head.txt",
+    "subsequent_stage_git_head_change_allowed": false
+  },
+  "platform_contract": {
+    "supported_shells": ["linux_bash", "wsl2_bash", "windows_git_bash"],
+    "unsupported_direct_shells": ["powershell", "cmd"],
+    "windows_python_override_env": "PYTHON_BIN",
+    "wsl2_nvidia_smi_fallback": "/usr/lib/wsl/lib/nvidia-smi",
+    "controlled_package_eol": "lf"
   },
   "student_contract": {
     "architecture": "TinyCDLite",
@@ -64,6 +73,12 @@
     "supporting_metrics": ["iou_change", "recall_change", "miou"],
     "official_test_used_for_model_selection": false,
     "teacher_gate_file": "teacher-approved.json",
+    "teacher_gate_sha256_bindings": [
+      "immutable_manifest",
+      "teacher_train_manifest",
+      "teacher_val_manifest",
+      "teacher_audit_report"
+    ],
     "recipe_gate_file": "recipe-selection.json"
   },
   "stages": [

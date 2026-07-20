@@ -16,6 +16,26 @@
 - 中断后只允许负责人明确指定同一 run 的 `--resume-from-checkpoint`。
 - `teacher-audit` 未完成、未收到 `teacher-approved.json` 时禁止蒸馏。
 - `distill-screen` 后必须由负责人选择 `supervised` 或 `distill`，脚本不会自动替人决定。
+- `preflight` 会把当前 Git HEAD 写入 `$OUTPUT_ROOT/run-git-head.txt`；同一 `OUTPUT_ROOT` 的后续阶段拒绝不同 HEAD。
+
+## 支持的平台
+
+`run_round2.sh` 启动时通过 `uname -s` 自动识别并打印平台：
+
+- Linux：使用 Linux Python。
+- WSL2：使用 WSL2 内的 Linux Python；`nvidia-smi` 不在 PATH 时回退到 `/usr/lib/wsl/lib/nvidia-smi`。
+- Windows Git Bash：`MINGW/MSYS/CYGWIN` 统一识别为 Windows Git Bash，可通过 `PYTHON_BIN` 指定 Windows `python.exe`。
+
+Windows PowerShell 和 CMD **不是**本次 `.sh` 的直接执行环境。Windows 用户应使用 WSL2 Bash（推荐）或 Git for Windows 自带的 Git Bash。不要混用 WSL2 Python 与 Windows Python。
+
+每次启动都会打印：
+
+```text
+round2 platform=<Linux|WSL2|Windows Git Bash>
+round2 python=<实际 Python 可执行文件>
+round2 cuda=<PyTorch CUDA 状态和设备>
+round2 output_root=<Python 解析后的实际输出目录>
+```
 
 ## 环境变量
 
@@ -27,6 +47,18 @@ export TEACHER_REPO=/root/autodl-tmp/teachers/ChangeAgent_repo/Multi_change
 export TEACHER_CHECKPOINT=/root/autodl-tmp/teachers/MCI_model.pth
 export OUTPUT_ROOT=/root/autodl-tmp/StarVision/modules/change_detection/outputs/round2/run-001
 export APPROVAL_ROOT=/root/autodl-tmp/approvals/change_detection-round2
+```
+
+Linux/WSL2 应将 `PYTHON_BIN` 指向 Linux Python。Windows Git Bash 示例：
+
+```bash
+export STARVISION_ROOT='/c/StarVision'
+export PYTHON_BIN='/c/Users/<user>/miniconda3/envs/starvision/python.exe'
+export DATA_ROOT='/d/StarVisionData/LEVIR-MCI-dataset'
+export TEACHER_REPO='/d/StarVisionData/teachers/ChangeAgent_repo/Multi_change'
+export TEACHER_CHECKPOINT='/d/StarVisionData/teachers/MCI_model.pth'
+export OUTPUT_ROOT='/d/StarVisionOutputs/change_detection/round2/run-001'
+export APPROVAL_ROOT='/d/StarVisionApprovals/change_detection-round2'
 ```
 
 `OUTPUT_ROOT` 需要全新目录或同一次受控 run 的目录。审批文件由负责人创建，训练 agent 不得自行生成或修改。
@@ -49,14 +81,31 @@ bash docs/training-execution/change_detection-round2/run_round2.sh teacher-audit
 
 确认教师覆盖率、三类分布和二分类指标合理后，在只读 `$APPROVAL_ROOT` 放置 `teacher-approved.json`：
 
+先计算需要绑定的 SHA256：
+
+```bash
+CONTROL=docs/training-execution/change_detection-round2/control_utils.py
+"$PYTHON_BIN" "$CONTROL" sha256 docs/training-execution/change_detection-round2/immutable-manifest.json
+"$PYTHON_BIN" "$CONTROL" sha256 "$OUTPUT_ROOT/teacher/train.jsonl"
+"$PYTHON_BIN" "$CONTROL" sha256 "$OUTPUT_ROOT/teacher/val.jsonl"
+"$PYTHON_BIN" "$CONTROL" sha256 "$OUTPUT_ROOT/evidence/teacher-audit/teacher-audit.json"
+```
+
 ```json
 {
   "decision": "approved",
   "manifest_sha256": "immutable-manifest.json 的 SHA256",
+  "teacher_manifest_sha256": {
+    "train": "teacher/train.jsonl 的 SHA256",
+    "val": "teacher/val.jsonl 的 SHA256"
+  },
+  "teacher_audit_sha256": "teacher-audit.json 的 SHA256",
   "reviewer": "负责人",
   "reviewed_at": "ISO-8601 时间"
 }
 ```
+
+任一教师 manifest 或 audit 报告在审批后变化，`distill-screen` 都会拒绝启动。`recipe-selection.json` 继续只绑定不可变训练 manifest 和人工 recipe 选择，不新增多层审批。
 
 再执行：
 
@@ -100,8 +149,22 @@ checkpoint 会校验训练 manifest SHA256，并恢复模型、optimizer、GradS
 ## 本地静态验收
 
 ```bash
+git check-attr eol -- docs/training-execution/change_detection-round2/run_round2.sh
+bash -n docs/training-execution/change_detection-round2/run_round2.sh
+(cd docs/training-execution/change_detection-round2 && sha256sum -c SHA256SUMS)
+python -m json.tool docs/training-execution/change_detection-round2/immutable-manifest.json >/dev/null
 python -m pytest modules/change_detection/tests -q -p no:cacheprovider
 python scripts/accept_module.py --module change_detection --json
+python -m pip check
+git diff --check
 ```
 
-`preflight --fixture` 仅用于开发环境验证包和模块测试，不代表 GPU、正式数据或教师权重已经通过验收。
+Windows checkout 后，上述 `bash -n` 和 `sha256sum -c` 也必须通过；`.gitattributes` 已将整个受控包锁定为 LF。
+
+开发环境可运行：
+
+```bash
+bash docs/training-execution/change_detection-round2/run_round2.sh preflight --fixture
+```
+
+也可将 `DATA_ROOT` 指向仅包含 train/val/test 小样本的测试数据，再运行 `prepare --fixture` 验证跨平台路径与数据准备。`--fixture` 会跳过正式 Git HEAD 绑定，但不代表 GPU、正式数据或教师权重已经通过验收。

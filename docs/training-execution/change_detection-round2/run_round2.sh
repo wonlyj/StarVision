@@ -4,8 +4,10 @@ IFS=$'\n\t'
 umask 077
 
 PACKAGE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-ROOT="${STARVISION_ROOT:-$(git -C "$PACKAGE_DIR" rev-parse --show-toplevel)}"
+ROOT_INPUT="${STARVISION_ROOT:-$(git -C "$PACKAGE_DIR" rev-parse --show-toplevel)}"
+ROOT="$(cd "$ROOT_INPUT" && pwd -P)"
 MANIFEST="$PACKAGE_DIR/immutable-manifest.json"
+CONTROL_UTILS="$PACKAGE_DIR/control_utils.py"
 PYTHON_BIN="${PYTHON_BIN:-python}"
 OUTPUT_ROOT="${OUTPUT_ROOT:-}"
 APPROVAL_ROOT="${APPROVAL_ROOT:-}"
@@ -17,38 +19,70 @@ EVIDENCE_DIR=""
 RESUME_CHECKPOINT=""
 TARGET_SEED=""
 FIXTURE=false
+PLATFORM=""
+GIT_HEAD_FILE=""
 
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 2; }
 
+detect_platform() {
+  local uname_value kernel_release
+  uname_value="$(uname -s)"
+  case "$uname_value" in
+    Linux)
+      kernel_release="$(uname -r)"
+      if [[ -n "${WSL_INTEROP:-}" || "$kernel_release" == *[Mm]icrosoft* ]]; then
+        printf '%s\n' "WSL2"
+      else
+        printf '%s\n' "Linux"
+      fi
+      ;;
+    MINGW*|MSYS*|CYGWIN*) printf '%s\n' "Windows Git Bash" ;;
+    *) die "unsupported platform from uname -s: $uname_value" ;;
+  esac
+}
+
+find_nvidia_smi() {
+  if command -v nvidia-smi >/dev/null 2>&1; then
+    command -v nvidia-smi
+  elif [[ "$PLATFORM" == "WSL2" && -x /usr/lib/wsl/lib/nvidia-smi ]]; then
+    printf '%s\n' /usr/lib/wsl/lib/nvidia-smi
+  else
+    return 1
+  fi
+}
+
 on_error() {
   local code=$?
+  trap - ERR INT TERM
   if [[ -n "$EVIDENCE_DIR" && -d "$EVIDENCE_DIR" ]]; then
-    printf '%s\n' "$code" >"$EVIDENCE_DIR/exit_code.txt"
-    date -u +'%Y-%m-%dT%H:%M:%SZ' >"$EVIDENCE_DIR/failed_at_utc.txt"
+    "$PYTHON_BIN" "$CONTROL_UTILS" write-text "$EVIDENCE_DIR/exit_code.txt" "$code" || true
+    "$PYTHON_BIN" "$CONTROL_UTILS" write-utc "$EVIDENCE_DIR/failed_at_utc.txt" || true
   fi
   printf 'change_detection round2 failed: stage=%s exit=%s\n' "$CURRENT_STAGE" "$code" >&2
   exit "$code"
 }
 trap on_error ERR INT TERM
 
-manifest_sha256() { sha256sum "$MANIFEST" | awk '{print $1}'; }
-
 verify_package() {
-  (cd "$PACKAGE_DIR" && sha256sum -c SHA256SUMS)
+  "$PYTHON_BIN" "$CONTROL_UTILS" verify-checksums "$PACKAGE_DIR/SHA256SUMS"
   "$PYTHON_BIN" -m json.tool "$MANIFEST" >/dev/null
   "$PYTHON_BIN" -m json.tool "$PACKAGE_DIR/final-selection.template.json" >/dev/null
 }
 
 require_common() {
   command -v git >/dev/null || die "git is required"
-  command -v sha256sum >/dev/null || die "sha256sum is required"
-  command -v "$PYTHON_BIN" >/dev/null || die "PYTHON_BIN is not executable"
+  [[ -x "$PYTHON_BIN" ]] || command -v "$PYTHON_BIN" >/dev/null || die "PYTHON_BIN is not executable"
+  [[ -f "$CONTROL_UTILS" ]] || die "control_utils.py is required"
   [[ -n "$OUTPUT_ROOT" ]] || die "OUTPUT_ROOT is required"
   mkdir -p "$OUTPUT_ROOT"
   OUTPUT_ROOT="$(cd "$OUTPUT_ROOT" && pwd -P)"
   [[ "$OUTPUT_ROOT" != "$ROOT" && "$OUTPUT_ROOT" != "$ROOT/docs" ]] || die "unsafe OUTPUT_ROOT"
   EVIDENCE_DIR="$OUTPUT_ROOT/evidence/$CURRENT_STAGE"
+  GIT_HEAD_FILE="$OUTPUT_ROOT/run-git-head.txt"
   mkdir -p "$EVIDENCE_DIR"
+  PLATFORM="$(detect_platform)"
+  printf 'round2 platform=%s\n' "$PLATFORM"
+  "$PYTHON_BIN" "$CONTROL_UTILS" runtime-info "$OUTPUT_ROOT"
 }
 
 verify_git_identity() {
@@ -57,29 +91,47 @@ verify_git_identity() {
   [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] || die "Git worktree must be clean"
 }
 
+bind_git_head() {
+  local current
+  current="$(git -C "$ROOT" rev-parse HEAD)"
+  "$PYTHON_BIN" "$CONTROL_UTILS" bind-git-head \
+    "$GIT_HEAD_FILE" "$current" --create >/dev/null
+  cp "$GIT_HEAD_FILE" "$EVIDENCE_DIR/git-head.txt"
+}
+
+verify_git_head_unchanged() {
+  local current
+  current="$(git -C "$ROOT" rev-parse HEAD)"
+  "$PYTHON_BIN" "$CONTROL_UTILS" bind-git-head \
+    "$GIT_HEAD_FILE" "$current" >/dev/null
+  cp "$GIT_HEAD_FILE" "$EVIDENCE_DIR/git-head.txt"
+}
+
 require_resources() {
   [[ -d "$DATA_ROOT" ]] || die "DATA_ROOT is required and must contain images/{train,val,test}"
   [[ -d "$TEACHER_REPO" ]] || die "TEACHER_REPO is required"
   [[ -f "$TEACHER_CHECKPOINT" ]] || die "TEACHER_CHECKPOINT is required"
-  [[ "$(sha256sum "$TEACHER_CHECKPOINT" | awk '{print $1}')" == "34c6926342c40fdd6d50b43d50257cb46cb6b61763448de9ee551828a64b3eb9" ]] || die "teacher checkpoint SHA256 mismatch"
-  [[ "$(sha256sum "$TEACHER_REPO/model/pretrained/mit_b1.pth" | awk '{print $1}')" == "26f8b1a980ad08ddda46f82ba5008b2f6322f11939d59313285c4b477bfe60b1" ]] || die "teacher SegFormer-B1 initialization weight SHA256 mismatch"
+  "$PYTHON_BIN" "$CONTROL_UTILS" verify-teacher \
+    "$MANIFEST" "$TEACHER_REPO" "$TEACHER_CHECKPOINT" >/dev/null
 }
 
 require_approval() {
   local name="$1" path
+  local approval_args=()
   [[ -n "$APPROVAL_ROOT" && -d "$APPROVAL_ROOT" ]] || die "APPROVAL_ROOT is required"
   path="$APPROVAL_ROOT/$name"
   [[ -f "$path" ]] || die "missing human approval: $path"
-  "$PYTHON_BIN" - "$path" "$(manifest_sha256)" <<'PY'
-import json, pathlib, sys
-payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-if payload.get("decision") != "approved":
-    raise SystemExit("approval decision must equal approved")
-if payload.get("manifest_sha256") != sys.argv[2]:
-    raise SystemExit("approval manifest SHA256 mismatch")
-PY
+  if [[ "$name" == "teacher-approved.json" ]]; then
+    approval_args=(
+      --teacher-train-manifest "$OUTPUT_ROOT/teacher/train.jsonl"
+      --teacher-val-manifest "$OUTPUT_ROOT/teacher/val.jsonl"
+      --teacher-audit "$OUTPUT_ROOT/evidence/teacher-audit/teacher-audit.json"
+    )
+  fi
+  "$PYTHON_BIN" "$CONTROL_UTILS" verify-approval \
+    "$path" "$MANIFEST" "${approval_args[@]}" >/dev/null
   cp "$path" "$EVIDENCE_DIR/$name"
-  sha256sum "$path" >"$EVIDENCE_DIR/$name.sha256"
+  "$PYTHON_BIN" "$CONTROL_UTILS" sha256 "$path" >"$EVIDENCE_DIR/$name.sha256"
 }
 
 prepare_split() {
@@ -121,7 +173,10 @@ PY
   fi
   verify_git_identity
   require_resources
-  nvidia-smi >"$EVIDENCE_DIR/nvidia-smi.txt"
+  local nvidia_smi_bin
+  nvidia_smi_bin="$(find_nvidia_smi)" || die "nvidia-smi not found in PATH or WSL2 fallback"
+  "$nvidia_smi_bin" >"$EVIDENCE_DIR/nvidia-smi.txt"
+  bind_git_head
 }
 
 stage_prepare() {
@@ -223,9 +278,9 @@ stage_evaluate() {
 
 stage_freeze() {
   require_approval recipe-selection.json
-  find "$OUTPUT_ROOT" -type f ! -path '*/evidence/freeze/*' -print0 | sort -z | \
-    xargs -0 sha256sum >"$EVIDENCE_DIR/OUTPUT_SHA256SUMS"
-  git -C "$ROOT" rev-parse HEAD >"$EVIDENCE_DIR/git-head.txt"
+  "$PYTHON_BIN" "$CONTROL_UTILS" freeze \
+    "$OUTPUT_ROOT" "$EVIDENCE_DIR/OUTPUT_SHA256SUMS"
+  cp "$GIT_HEAD_FILE" "$EVIDENCE_DIR/git-head.txt"
   cp "$MANIFEST" "$EVIDENCE_DIR/immutable-manifest.json"
 }
 
@@ -245,6 +300,10 @@ case "$CURRENT_STAGE" in
   *) die "unknown stage: $CURRENT_STAGE" ;;
 esac
 require_common
+if [[ "$CURRENT_STAGE" != "preflight" && "$FIXTURE" != true ]]; then
+  verify_git_identity
+  verify_git_head_unchanged
+fi
 if [[ -n "$RESUME_CHECKPOINT" ]]; then
   case "$CURRENT_STAGE" in
     baseline|distill-screen|finalize|replicate) ;;
@@ -252,5 +311,5 @@ if [[ -n "$RESUME_CHECKPOINT" ]]; then
   esac
 fi
 "stage_${CURRENT_STAGE//-/_}"
-date -u +'%Y-%m-%dT%H:%M:%SZ' >"$EVIDENCE_DIR/completed_at_utc.txt"
+"$PYTHON_BIN" "$CONTROL_UTILS" write-utc "$EVIDENCE_DIR/completed_at_utc.txt"
 printf 'stage complete: %s\n' "$CURRENT_STAGE"

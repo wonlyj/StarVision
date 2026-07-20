@@ -37,6 +37,8 @@ def test_round2_package_declares_binary_student_and_real_teacher_logits():
 
 def test_round2_wrapper_is_single_strict_entrypoint():
     wrapper = (PACKAGE / "run_round2.sh").read_text(encoding="utf-8")
+    control = (PACKAGE / "control_utils.py").read_text(encoding="utf-8")
+    entrypoint = wrapper + control
 
     assert "set -Eeuo pipefail" in wrapper
     assert "export_change_agent_logits" in wrapper
@@ -46,8 +48,41 @@ def test_round2_wrapper_is_single_strict_entrypoint():
     assert "recipe-selection.json" in wrapper
     assert "TARGET_SEED" in wrapper
     assert "replicate requires --seed 17 or --seed 73" in wrapper
+    assert "uname -s" in wrapper
+    assert "WSL2" in wrapper
+    assert "MINGW" in wrapper
+    assert "MSYS" in wrapper
+    assert "CYGWIN" in wrapper
+    assert "/usr/lib/wsl/lib/nvidia-smi" in wrapper
+    assert "round2 platform=" in wrapper
+    assert "round2 python=" in entrypoint
+    assert "round2 cuda=" in entrypoint
+    assert "round2 output_root=" in entrypoint
+    assert "run-git-head.txt" in wrapper
+    assert "teacher_manifest_sha256" in control
+    assert "teacher_audit_sha256" in control
+    for replaced_by_python in (
+        "sha256sum",
+        'find "$OUTPUT_ROOT"',
+        "sort -z",
+        "xargs -0",
+        "date -u",
+    ):
+        assert replaced_by_python not in wrapper
     for forbidden in ("pip install", "conda install", "git push", "curl ", "wget "):
         assert forbidden not in wrapper
+
+
+def test_round2_package_is_forced_to_lf_by_git_attributes():
+    attributes = (ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+    assert "docs/training-execution/change_detection-round2/** text eol=lf" in attributes
+
+
+def test_round2_package_text_files_have_lf_line_endings():
+    for path in PACKAGE.iterdir():
+        if path.is_file():
+            assert b"\r\n" not in path.read_bytes(), path.name
 
 
 def test_round2_package_sha256s_match():
@@ -58,6 +93,7 @@ def test_round2_package_sha256s_match():
     expected_files = {
         "README.md",
         "agent-prompt.md",
+        "control_utils.py",
         "final-selection.template.json",
         "immutable-manifest.json",
         "machine-constraints.md",

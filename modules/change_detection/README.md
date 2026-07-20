@@ -211,8 +211,8 @@ python -m modules.change_detection.scripts.predict \
 
 ## Controlled Round 2
 
-The formal AutoDL sequence, human approval gates, strict resume rules and
-artifact policy are defined in
+The formal single-4090 sequence for Linux, WSL2 or Windows Git Bash, together
+with its human approval gates, strict resume rules and artifact policy, is defined in
 `docs/training-execution/change_detection-round2/README.md`. Do not bypass its
 single `run_round2.sh` entrypoint for a formal run.
 

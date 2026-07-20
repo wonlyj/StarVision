@@ -8,3 +8,6 @@
 6. 教师权重、teacher logits、学生 checkpoint、预测 mask 和日志不提交 Git。
 7. 训练中断立即保留证据，不自动选择 checkpoint 重试；恢复命令必须由负责人给出。
 8. test split 不参与超参数、checkpoint 或 recipe 选择。最终 test 评测由队长另行授权。
+9. 支持 Linux Bash、WSL2 Bash 和 Windows Git Bash；Windows PowerShell/CMD 不直接执行本包的 `.sh`。
+10. Windows Git Bash 可用 `PYTHON_BIN` 指向 Windows `python.exe`；WSL2 必须使用 WSL2 内的 Linux Python。
+11. `preflight` 将当前 Git HEAD 绑定到 `$OUTPUT_ROOT/run-git-head.txt`，后续阶段必须保持同一 HEAD。
