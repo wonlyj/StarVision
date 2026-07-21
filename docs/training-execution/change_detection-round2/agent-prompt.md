@@ -15,3 +15,5 @@
 9. 只在 Linux Bash、WSL2 Bash 或 Windows Git Bash 中执行；PowerShell/CMD 不直接运行 `.sh`。
 10. `preflight` 后不得更换 Git HEAD；后续阶段出现 HEAD 不一致时立即停止。
 11. `teacher-approved.json` 必须绑定 train/val 教师 manifest 和 teacher-audit 报告 SHA256。
+12. 不手工删除原始数据或编辑 train/val/test manifest；正式 `prepare` 只执行不可变 manifest 中批准的 train 排除项，并将证据写入 `evidence/prepare/split-exclusions.json`。
+13. 旧 run 的 `prepare` 失败后停止等待；代码更新必须换用新的 `OUTPUT_ROOT` 并从 `preflight` 重启。

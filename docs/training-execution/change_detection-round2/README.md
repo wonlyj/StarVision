@@ -13,6 +13,7 @@
 - 数据、教师仓库、教师权重只读；所有运行输出只写 `$OUTPUT_ROOT`。
 - `.pth`、`.npy`、预测 mask、日志和训练结果不得提交 Git。
 - 不得使用 test split 选择模型；本包的 `evaluate` 阶段固定评测 val。
+- 原始 LEVIR-MCI 文件和官方 val/test 清单不得修改。`prepare` 只从生成的 train 清单排除不可变 manifest 已批准且内容哈希吻合的 4 个重复样本。
 - 中断后只允许负责人明确指定同一 run 的 `--resume-from-checkpoint`。
 - `teacher-audit` 未完成、未收到 `teacher-approved.json` 时禁止蒸馏。
 - `distill-screen` 后必须由负责人选择 `supervised` 或 `distill`，脚本不会自动替人决定。
@@ -61,7 +62,9 @@ export OUTPUT_ROOT='/d/StarVisionOutputs/change_detection/round2/run-001'
 export APPROVAL_ROOT='/d/StarVisionApprovals/change_detection-round2'
 ```
 
-`OUTPUT_ROOT` 需要全新目录或同一次受控 run 的目录。审批文件由负责人创建，训练 agent 不得自行生成或修改。
+`OUTPUT_ROOT` 需要全新目录或同一次受控 run 的目录。审批文件由负责人创建，训练 agent 不得自行生成或修改。若旧版 `prepare` 已经失败，不得复用该目录；拉取含修复的新 `main` 后改用新的 run 目录（例如 `run-002`），从 `preflight` 重新开始。
+
+正式 `prepare` 先生成原始清单 `train=6815, val=1333, test=1929`，然后按不可变 manifest 核验并从 train 排除 4 个与 test 完全重复的样本，最终训练清单为 `train=6811, val=1333, test=1929`。排除逻辑不会删除或移动 `DATA_ROOT` 中的任何文件；遇到未批准的重复项、指定 ID 缺失、内容哈希不一致或样本数不符时仍会硬失败。
 
 ## 执行顺序
 
@@ -75,6 +78,7 @@ bash docs/training-execution/change_detection-round2/run_round2.sh teacher-audit
 
 此处停止。负责人查看：
 
+- `evidence/prepare/split-exclusions.json`
 - `evidence/prepare/data-audit.json`
 - `evidence/teacher-audit/teacher-audit.json`
 - 教师固定样例可视化（如后续人工另行生成）
@@ -168,3 +172,5 @@ bash docs/training-execution/change_detection-round2/run_round2.sh preflight --f
 ```
 
 也可将 `DATA_ROOT` 指向仅包含 train/val/test 小样本的测试数据，再运行 `prepare --fixture` 验证跨平台路径与数据准备。`--fixture` 会跳过正式 Git HEAD 绑定，但不代表 GPU、正式数据或教师权重已经通过验收。
+
+`prepare --fixture` 不应用正式数据集的 4 项排除策略；该策略只在非 fixture 的受控运行中启用。

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "module": "change_detection",
   "round": 2,
   "created_at": "2026-07-20",
@@ -11,7 +11,7 @@
   },
   "code_identity": {
     "required_branch_on_training_machine": "main",
-    "minimum_ancestor_revision": "359a7c3fcee42be1a5e70afb4ef52180de29f57b",
+    "minimum_ancestor_revision": "fa165f7036013f307eb53e11c1be4020db022218",
     "package_sha256_file": "SHA256SUMS",
     "dirty_worktree_allowed": false,
     "run_git_head_file": "OUTPUT_ROOT/run-git-head.txt",
@@ -49,9 +49,19 @@
   "dataset_contract": {
     "name": "LEVIR-MCI",
     "split_root_pattern": "images/{train,val,test}/{A,B,label}",
-    "expected_samples": {"train": 6815, "val": 1333, "test": 1929},
+    "expected_source_samples": {"train": 6815, "val": 1333, "test": 1929},
+    "expected_prepared_samples": {"train": 6811, "val": 1333, "test": 1929},
     "allowed_raw_label_values": [0, 128, 255],
-    "cross_split_id_or_content_leakage_allowed": false
+    "cross_split_id_or_content_leakage_allowed": false,
+    "split_resolution_policy": "preserve_val_and_test_remove_approved_train_duplicates",
+    "source_dataset_files_modified": false,
+    "approved_train_exclusions": [
+      {"train_id": "train_000018", "protected_split": "test", "protected_id": "test_000142"},
+      {"train_id": "train_000019", "protected_split": "test", "protected_id": "test_000143"},
+      {"train_id": "train_000020", "protected_split": "test", "protected_id": "test_000144"},
+      {"train_id": "train_001389", "protected_split": "test", "protected_id": "test_000292"}
+    ],
+    "exclusion_evidence": "OUTPUT_ROOT/evidence/prepare/split-exclusions.json"
   },
   "training": {
     "input_size": [256, 256],

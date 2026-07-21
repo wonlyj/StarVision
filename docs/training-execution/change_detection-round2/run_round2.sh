@@ -87,7 +87,7 @@ require_common() {
 
 verify_git_identity() {
   [[ "$(git -C "$ROOT" branch --show-current)" == "main" ]] || die "training checkout must be on main"
-  git -C "$ROOT" merge-base --is-ancestor 359a7c3fcee42be1a5e70afb4ef52180de29f57b HEAD || die "required main baseline is missing"
+  git -C "$ROOT" merge-base --is-ancestor fa165f7036013f307eb53e11c1be4020db022218 HEAD || die "required main baseline is missing"
   [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] || die "Git worktree must be clean"
 }
 
@@ -180,14 +180,22 @@ PY
 }
 
 stage_prepare() {
+  local exclusion_args=()
   prepare_split train
   prepare_split val
   prepare_split test
+  if [[ "$FIXTURE" != true ]]; then
+    exclusion_args=(
+      --apply-approved-exclusions "$MANIFEST"
+      --exclusions-output "$EVIDENCE_DIR/split-exclusions.json"
+    )
+  fi
   "$PYTHON_BIN" -m modules.change_detection.scripts.audit_data \
     --train-jsonl "$OUTPUT_ROOT/manifests/train.jsonl" \
     --val-jsonl "$OUTPUT_ROOT/manifests/val.jsonl" \
     --test-jsonl "$OUTPUT_ROOT/manifests/test.jsonl" \
-    --output "$EVIDENCE_DIR/data-audit.json"
+    --output "$EVIDENCE_DIR/data-audit.json" \
+    "${exclusion_args[@]}"
 }
 
 stage_baseline() { train_common "$OUTPUT_ROOT/baseline/seed-42" 42 200; }

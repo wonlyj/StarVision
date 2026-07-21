@@ -21,6 +21,9 @@ def test_round2_package_declares_binary_student_and_real_teacher_logits():
         "26f8b1a980ad08ddda46f82ba5008b2f6322f11939d59313285c4b477bfe60b1"
     )
     assert manifest["artifacts"]["commit_training_outputs_to_git"] is False
+    assert manifest["dataset_contract"]["expected_source_samples"]["train"] == 6815
+    assert manifest["dataset_contract"]["expected_prepared_samples"]["train"] == 6811
+    assert len(manifest["dataset_contract"]["approved_train_exclusions"]) == 4
     assert manifest["stages"] == [
         "preflight",
         "prepare",
@@ -59,6 +62,8 @@ def test_round2_wrapper_is_single_strict_entrypoint():
     assert "round2 cuda=" in entrypoint
     assert "round2 output_root=" in entrypoint
     assert "run-git-head.txt" in wrapper
+    assert "apply-approved-exclusions" in wrapper
+    assert "split-exclusions.json" in wrapper
     assert "teacher_manifest_sha256" in control
     assert "teacher_audit_sha256" in control
     for replaced_by_python in (

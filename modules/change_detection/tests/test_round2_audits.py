@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from modules.change_detection.scripts import audit_data
 from modules.change_detection.scripts.audit_data import audit_splits
 from modules.change_detection.scripts.audit_teacher import audit_teacher
 
@@ -65,6 +66,61 @@ def test_data_audit_rejects_split_id_leakage(tmp_path):
 
     with pytest.raises(ValueError, match="split ID leakage.*same"):
         audit_splits({"train": train, "val": val})
+
+
+def test_approved_split_exclusions_remove_train_duplicates_only(tmp_path):
+    train = tmp_path / "train.jsonl"
+    val = tmp_path / "val.jsonl"
+    test = tmp_path / "test.jsonl"
+    report_path = tmp_path / "split-exclusions.json"
+    keep = _sample(tmp_path, "train_keep", 10)
+    shared = _sample(tmp_path, "shared_content", 20)
+    train_duplicate = {**shared, "id": "train_duplicate"}
+    test_reference = {**shared, "id": "test_reference"}
+    _write_jsonl(train, [keep, train_duplicate])
+    _write_jsonl(val, [_sample(tmp_path, "val", 30)])
+    _write_jsonl(test, [test_reference])
+    val_before = val.read_bytes()
+    test_before = test.read_bytes()
+
+    report = audit_data.apply_approved_train_exclusions(
+        {"train": train, "val": val, "test": test},
+        [{
+            "train_id": "train_duplicate",
+            "protected_split": "test",
+            "protected_id": "test_reference",
+        }],
+        report_path,
+    )
+
+    remaining = [json.loads(line) for line in train.read_text(encoding="utf-8").splitlines()]
+    assert [row["id"] for row in remaining] == ["train_keep"]
+    assert val.read_bytes() == val_before
+    assert test.read_bytes() == test_before
+    assert report["removed_train_samples"] == 1
+    assert report["exclusions"][0]["train_id"] == "train_duplicate"
+    assert report_path.is_file()
+    assert audit_splits({"train": train, "val": val, "test": test})["status"] == "pass"
+
+
+def test_approved_split_exclusion_rejects_content_mismatch(tmp_path):
+    train = tmp_path / "train.jsonl"
+    val = tmp_path / "val.jsonl"
+    test = tmp_path / "test.jsonl"
+    _write_jsonl(train, [_sample(tmp_path, "train_duplicate", 10)])
+    _write_jsonl(val, [_sample(tmp_path, "val", 20)])
+    _write_jsonl(test, [_sample(tmp_path, "test_reference", 30)])
+
+    with pytest.raises(ValueError, match="approved split exclusion content mismatch"):
+        audit_data.apply_approved_train_exclusions(
+            {"train": train, "val": val, "test": test},
+            [{
+                "train_id": "train_duplicate",
+                "protected_split": "test",
+                "protected_id": "test_reference",
+            }],
+            tmp_path / "split-exclusions.json",
+        )
 
 
 def test_teacher_audit_collapses_three_classes_and_reports_global_metrics(tmp_path):

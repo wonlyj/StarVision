@@ -19,17 +19,39 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--val-jsonl", required=True)
     parser.add_argument("--test-jsonl", required=True)
     parser.add_argument("--output")
+    parser.add_argument("--apply-approved-exclusions")
+    parser.add_argument("--exclusions-output")
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        report = audit_splits({
+        manifests = {
             "train": Path(args.train_jsonl),
             "val": Path(args.val_jsonl),
             "test": Path(args.test_jsonl),
-        })
+        }
+        if args.apply_approved_exclusions:
+            if not args.exclusions_output:
+                raise ValueError(
+                    "--exclusions-output is required with --apply-approved-exclusions"
+                )
+            controlled_manifest = json.loads(
+                Path(args.apply_approved_exclusions)
+                .expanduser()
+                .resolve()
+                .read_text(encoding="utf-8")
+            )
+            contract = controlled_manifest["dataset_contract"]
+            apply_approved_train_exclusions(
+                manifests,
+                contract["approved_train_exclusions"],
+                Path(args.exclusions_output),
+                expected_source_samples=contract.get("expected_source_samples"),
+                expected_prepared_samples=contract.get("expected_prepared_samples"),
+            )
+        report = audit_splits(manifests)
         if args.output:
             write_json(Path(args.output).expanduser().resolve(), report)
         print(json.dumps(report, ensure_ascii=True, indent=2))
@@ -37,6 +59,140 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 2
+
+
+def apply_approved_train_exclusions(
+    manifests: Mapping[str, Path],
+    approved_exclusions: Sequence[Mapping[str, str]],
+    output: Path,
+    *,
+    expected_source_samples: Optional[Mapping[str, int]] = None,
+    expected_prepared_samples: Optional[Mapping[str, int]] = None,
+) -> dict[str, Any]:
+    """Remove only pre-approved train duplicates while preserving val/test."""
+    required_splits = {"train", "val", "test"}
+    if set(manifests) != required_splits:
+        raise ValueError("approved exclusions require train, val and test manifests")
+
+    paths = {
+        split: Path(path).expanduser().resolve()
+        for split, path in manifests.items()
+    }
+    raw_rows = {split: _load_raw_rows(path) for split, path in paths.items()}
+    resolved_rows = {
+        split: {row["id"]: row for row in load_manifest(path)}
+        for split, path in paths.items()
+    }
+    source_counts = {split: len(rows) for split, rows in raw_rows.items()}
+    _verify_expected_counts(source_counts, expected_source_samples, "source")
+
+    train_ids_to_remove: set[str] = set()
+    exclusions = []
+    for approved in approved_exclusions:
+        train_id = str(approved.get("train_id", "")).strip()
+        protected_split = str(approved.get("protected_split", "")).strip()
+        protected_id = str(approved.get("protected_id", "")).strip()
+        if not train_id or protected_split not in {"val", "test"} or not protected_id:
+            raise ValueError("invalid approved train exclusion entry")
+        if train_id in train_ids_to_remove:
+            raise ValueError(f"duplicate approved train exclusion: {train_id}")
+        try:
+            train_row = resolved_rows["train"][train_id]
+            protected_row = resolved_rows[protected_split][protected_id]
+        except KeyError as exc:
+            raise ValueError(f"approved split exclusion ID not found: {exc.args[0]}") from exc
+        train_identity = _row_content_identity(train_row)
+        protected_identity = _row_content_identity(protected_row)
+        if train_identity != protected_identity:
+            raise ValueError(
+                "approved split exclusion content mismatch: "
+                f"{train_id} != {protected_split}/{protected_id}"
+            )
+        train_ids_to_remove.add(train_id)
+        exclusions.append({
+            "train_id": train_id,
+            "protected_split": protected_split,
+            "protected_id": protected_id,
+            "content_sha256": train_identity,
+        })
+
+    filtered_train = [
+        row for row in raw_rows["train"]
+        if str(row["id"]) not in train_ids_to_remove
+    ]
+    prepared_counts = {
+        "train": len(filtered_train),
+        "val": source_counts["val"],
+        "test": source_counts["test"],
+    }
+    _verify_expected_counts(prepared_counts, expected_prepared_samples, "prepared")
+
+    train_path = paths["train"]
+    temporary = train_path.with_name(f".{train_path.name}.decontaminated.tmp")
+    _write_manifest_rows(temporary, filtered_train)
+    try:
+        audit_splits({"train": temporary, "val": paths["val"], "test": paths["test"]})
+        before_sha256 = file_sha256(train_path)
+        temporary.replace(train_path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+    report = {
+        "action": "apply_approved_train_exclusions",
+        "status": "pass",
+        "policy": "preserve_val_and_test_remove_approved_train_duplicates",
+        "source_samples": source_counts,
+        "prepared_samples": prepared_counts,
+        "removed_train_samples": len(exclusions),
+        "train_manifest_sha256_before": before_sha256,
+        "train_manifest_sha256_after": file_sha256(train_path),
+        "val_manifest_sha256": file_sha256(paths["val"]),
+        "test_manifest_sha256": file_sha256(paths["test"]),
+        "exclusions": exclusions,
+    }
+    write_json(Path(output).expanduser().resolve(), report)
+    return report
+
+
+def _load_raw_rows(path: Path) -> list[dict[str, Any]]:
+    rows = [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if not rows:
+        raise ValueError(f"empty split manifest: {path}")
+    return rows
+
+
+def _write_manifest_rows(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="\n") as handle:
+        for row in rows:
+            handle.write(json.dumps(dict(row), ensure_ascii=False) + "\n")
+
+
+def _verify_expected_counts(
+    actual: Mapping[str, int],
+    expected: Optional[Mapping[str, int]],
+    label: str,
+) -> None:
+    if expected is None:
+        return
+    normalized = {split: int(expected[split]) for split in ("train", "val", "test")}
+    if dict(actual) != normalized:
+        raise ValueError(
+            f"{label} split sample count mismatch: expected {normalized}, got {dict(actual)}"
+        )
+
+
+def _row_content_identity(row: Mapping[str, str]) -> str:
+    return combined_sha256(
+        Path(row["image_t1"]),
+        Path(row["image_t2"]),
+        Path(row["mask"]),
+    )
 
 
 def audit_splits(manifests: Mapping[str, Path]) -> dict[str, Any]:
