@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 from pathlib import Path
 
 
@@ -23,7 +24,9 @@ def test_round2_package_declares_binary_student_and_real_teacher_logits():
     assert manifest["artifacts"]["commit_training_outputs_to_git"] is False
     assert manifest["dataset_contract"]["expected_source_samples"]["train"] == 6815
     assert manifest["dataset_contract"]["expected_prepared_samples"]["train"] == 6811
-    assert len(manifest["dataset_contract"]["approved_train_exclusions"]) == 4
+    exclusions = manifest["dataset_contract"]["approved_train_exclusions"]
+    assert len(exclusions) == 4
+    assert all(len(item["content_sha256"]) == 64 for item in exclusions)
     assert manifest["stages"] == [
         "preflight",
         "prepare",
@@ -76,6 +79,18 @@ def test_round2_wrapper_is_single_strict_entrypoint():
         assert replaced_by_python not in wrapper
     for forbidden in ("pip install", "conda install", "git push", "curl ", "wget "):
         assert forbidden not in wrapper
+
+
+def test_round2_minimum_revision_is_real_and_matches_wrapper():
+    manifest = json.loads((PACKAGE / "immutable-manifest.json").read_text(encoding="utf-8"))
+    revision = manifest["code_identity"]["minimum_ancestor_revision"]
+    wrapper = (PACKAGE / "run_round2.sh").read_text(encoding="utf-8")
+
+    assert revision in wrapper
+    subprocess.run(
+        ["git", "-C", str(ROOT), "merge-base", "--is-ancestor", revision, "HEAD"],
+        check=True,
+    )
 
 
 def test_round2_package_is_forced_to_lf_by_git_attributes():

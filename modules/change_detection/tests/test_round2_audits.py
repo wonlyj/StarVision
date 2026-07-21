@@ -89,6 +89,7 @@ def test_approved_split_exclusions_remove_train_duplicates_only(tmp_path):
             "train_id": "train_duplicate",
             "protected_split": "test",
             "protected_id": "test_reference",
+            "content_sha256": audit_data._row_content_identity(shared),
         }],
         report_path,
     )
@@ -107,8 +108,9 @@ def test_approved_split_exclusion_rejects_content_mismatch(tmp_path):
     train = tmp_path / "train.jsonl"
     val = tmp_path / "val.jsonl"
     test = tmp_path / "test.jsonl"
-    _write_jsonl(train, [_sample(tmp_path, "train_duplicate", 10)])
     _write_jsonl(val, [_sample(tmp_path, "val", 20)])
+    train_row = _sample(tmp_path, "train_duplicate", 10)
+    _write_jsonl(train, [train_row])
     _write_jsonl(test, [_sample(tmp_path, "test_reference", 30)])
 
     with pytest.raises(ValueError, match="approved split exclusion content mismatch"):
@@ -118,6 +120,32 @@ def test_approved_split_exclusion_rejects_content_mismatch(tmp_path):
                 "train_id": "train_duplicate",
                 "protected_split": "test",
                 "protected_id": "test_reference",
+                "content_sha256": audit_data._row_content_identity(train_row),
+            }],
+            tmp_path / "split-exclusions.json",
+        )
+
+
+def test_approved_split_exclusion_rejects_equal_but_unapproved_content(tmp_path):
+    train = tmp_path / "train.jsonl"
+    val = tmp_path / "val.jsonl"
+    test = tmp_path / "test.jsonl"
+    approved_content = _sample(tmp_path, "approved_content", 10)
+    changed_content = _sample(tmp_path, "changed_content", 20)
+    train_duplicate = {**changed_content, "id": "train_duplicate"}
+    test_reference = {**changed_content, "id": "test_reference"}
+    _write_jsonl(train, [train_duplicate])
+    _write_jsonl(val, [_sample(tmp_path, "val", 30)])
+    _write_jsonl(test, [test_reference])
+
+    with pytest.raises(ValueError, match="approved content SHA256 mismatch"):
+        audit_data.apply_approved_train_exclusions(
+            {"train": train, "val": val, "test": test},
+            [{
+                "train_id": "train_duplicate",
+                "protected_split": "test",
+                "protected_id": "test_reference",
+                "content_sha256": audit_data._row_content_identity(approved_content),
             }],
             tmp_path / "split-exclusions.json",
         )

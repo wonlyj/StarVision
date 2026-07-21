@@ -11,7 +11,7 @@
   },
   "code_identity": {
     "required_branch_on_training_machine": "main",
-    "minimum_ancestor_revision": "fa165f7036013f307eb53e11c1be4020db022218",
+    "minimum_ancestor_revision": "fa165f77b7dfd0d29994cbebb2871fc4eadeabff",
     "package_sha256_file": "SHA256SUMS",
     "dirty_worktree_allowed": false,
     "run_git_head_file": "OUTPUT_ROOT/run-git-head.txt",
@@ -56,10 +56,10 @@
     "split_resolution_policy": "preserve_val_and_test_remove_approved_train_duplicates",
     "source_dataset_files_modified": false,
     "approved_train_exclusions": [
-      {"train_id": "train_000018", "protected_split": "test", "protected_id": "test_000142"},
-      {"train_id": "train_000019", "protected_split": "test", "protected_id": "test_000143"},
-      {"train_id": "train_000020", "protected_split": "test", "protected_id": "test_000144"},
-      {"train_id": "train_001389", "protected_split": "test", "protected_id": "test_000292"}
+      {"train_id": "train_000018", "protected_split": "test", "protected_id": "test_000142", "content_sha256": "322a0c4ddb3fa65602c3521bbaaad1fa3d28043f3623efab6ea0a563d973be94"},
+      {"train_id": "train_000019", "protected_split": "test", "protected_id": "test_000143", "content_sha256": "90835614e2ba28d6a51b0c75b553ebb7366fd54909916108ae24aff58b6848b7"},
+      {"train_id": "train_000020", "protected_split": "test", "protected_id": "test_000144", "content_sha256": "f3c813e92460e113efd10adf69bc3e3bc38641c4c1a44feb983815420ee16162"},
+      {"train_id": "train_001389", "protected_split": "test", "protected_id": "test_000292", "content_sha256": "68ff6f86d60f7fc9468b76d1c26518675cdccbcf7f4357c7f33acd493d91cfee"}
     ],
     "exclusion_evidence": "OUTPUT_ROOT/evidence/prepare/split-exclusions.json"
   },

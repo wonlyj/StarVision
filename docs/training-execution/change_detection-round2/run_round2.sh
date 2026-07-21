@@ -87,7 +87,7 @@ require_common() {
 
 verify_git_identity() {
   [[ "$(git -C "$ROOT" branch --show-current)" == "main" ]] || die "training checkout must be on main"
-  git -C "$ROOT" merge-base --is-ancestor fa165f7036013f307eb53e11c1be4020db022218 HEAD || die "required main baseline is missing"
+  git -C "$ROOT" merge-base --is-ancestor fa165f77b7dfd0d29994cbebb2871fc4eadeabff HEAD || die "required main baseline is missing"
   [[ -z "$(git -C "$ROOT" status --porcelain --untracked-files=normal)" ]] || die "Git worktree must be clean"
 }
 

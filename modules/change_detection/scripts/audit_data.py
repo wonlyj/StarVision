@@ -92,7 +92,14 @@ def apply_approved_train_exclusions(
         train_id = str(approved.get("train_id", "")).strip()
         protected_split = str(approved.get("protected_split", "")).strip()
         protected_id = str(approved.get("protected_id", "")).strip()
-        if not train_id or protected_split not in {"val", "test"} or not protected_id:
+        expected_identity = str(approved.get("content_sha256", "")).strip().lower()
+        if (
+            not train_id
+            or protected_split not in {"val", "test"}
+            or not protected_id
+            or len(expected_identity) != 64
+            or any(character not in "0123456789abcdef" for character in expected_identity)
+        ):
             raise ValueError("invalid approved train exclusion entry")
         if train_id in train_ids_to_remove:
             raise ValueError(f"duplicate approved train exclusion: {train_id}")
@@ -108,12 +115,17 @@ def apply_approved_train_exclusions(
                 "approved split exclusion content mismatch: "
                 f"{train_id} != {protected_split}/{protected_id}"
             )
+        if train_identity != expected_identity:
+            raise ValueError(
+                "approved content SHA256 mismatch: "
+                f"{train_id} expected {expected_identity}, got {train_identity}"
+            )
         train_ids_to_remove.add(train_id)
         exclusions.append({
             "train_id": train_id,
             "protected_split": protected_split,
             "protected_id": protected_id,
-            "content_sha256": train_identity,
+            "content_sha256": expected_identity,
         })
 
     filtered_train = [
