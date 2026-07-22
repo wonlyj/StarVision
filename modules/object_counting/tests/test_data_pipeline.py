@@ -212,6 +212,68 @@ def test_conversion_discovers_mixed_top_level_and_nested_annotations(
     assert len(load_manifest(manifest)) == 2
 
 
+def test_conversion_collapses_matching_duplicate_image_annotations(
+    tmp_path: Path,
+) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    _make_fake_vrsbench(dataset_root)
+    annotations = dataset_root / "Annotations_train"
+    original = json.loads(
+        (annotations / "train_0001.json").read_text(encoding="utf-8")
+    )
+    duplicate = {**original, "caption": "duplicate source annotation"}
+    (annotations / "train_0002.json").write_text(
+        json.dumps(duplicate),
+        encoding="utf-8",
+    )
+    manifest = tmp_path / "deduplicated.jsonl"
+
+    result = convert_vrsbench_split(
+        dataset_root,
+        "train",
+        manifest,
+        class_names=["vehicle", "ship"],
+    )
+    records = load_manifest(manifest)
+
+    assert result["records"] == 1
+    assert result["stats"]["duplicate_image_groups"] == 1
+    assert result["stats"]["duplicate_image_annotations_collapsed"] == 1
+    assert records[0]["source_annotations"] == [
+        "train_0001.json",
+        "train_0002.json",
+    ]
+    assert all(
+        len(digest) == 64 for digest in records[0]["source_annotation_sha256"]
+    )
+
+
+def test_conversion_rejects_conflicting_duplicate_image_annotations(
+    tmp_path: Path,
+) -> None:
+    dataset_root = tmp_path / "VRSBench"
+    _make_fake_vrsbench(dataset_root)
+    annotations = dataset_root / "Annotations_train"
+    conflicting = json.loads(
+        (annotations / "train_0001.json").read_text(encoding="utf-8")
+    )
+    conflicting["objects"][0]["obj_corner"] = [
+        0.4, 0.4, 0.6, 0.4, 0.6, 0.6, 0.4, 0.6,
+    ]
+    (annotations / "train_0002.json").write_text(
+        json.dumps(conflicting),
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="conflicting annotations for image"):
+        convert_vrsbench_split(
+            dataset_root,
+            "train",
+            tmp_path / "conflicting.jsonl",
+            class_names=["vehicle", "ship"],
+        )
+
+
 def test_split_records_by_image_is_deterministic_and_grouped() -> None:
     records = [
         {"image": f"Images_train/{index}.png", "is_soft": False}

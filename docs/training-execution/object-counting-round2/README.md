@@ -33,6 +33,12 @@ run=docs/training-execution/object-counting-round2/run_round2.sh
 wrapper 必须硬校验该哈希，然后通过显式 `--train-manifest` / `--val-manifest`
 传给训练入口。丢失、篡改或重新生成不一致时必须立即失败。
 
+VRSBench train 中两组已审批源标注指向同一图像且检测目标完全一致。转换器只折叠这类
+目标一致的重复源标注；manifest 保留源 JSON 路径和 SHA256，
+`evidence/prepare/manifest_audit.json` 另存重复组及目标签名。目标不一致、源数量变化、
+出现额外重复组或 prepared 数量偏离契约时，`prepare` 必须立即失败；不得编辑原始 JSON、
+改写 image 字段或放宽训练入口的重复图像门禁。
+
 每轮必须使用全新、空的 `OUTPUT_ROOT`。`APPROVAL_ROOT` 由容器外人工维护，并对训练
 agent 只读。wrapper 实际使用六个独立 selection JSON，不使用 `final_selection.json`。
 
@@ -40,7 +46,7 @@ agent 只读。wrapper 实际使用六个独立 selection JSON，不使用 `fina
 
 | 命令 | 作用和门禁 |
 | --- | --- |
-| `prepare` | 递归发现 VRSBench 标注，生成 manifest、数据审计及 train/evaluate dry-run 证据 |
+| `prepare` | 递归发现标注，折叠已审批的一致重复源，并真实加载校验 manifest、数据审计及 dry-run 证据 |
 | `screen supervised-lr <value>` | 固定其他值，筛选 0.0003/0.001/0.003 |
 | `screen supervised-width <value>` | 获批 lr 后筛选 width 24/32 |
 | `screen supervised-count <value>` | 获批 lr+width 后筛选 count loss 0.1/0.2/0.5 |

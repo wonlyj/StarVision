@@ -87,9 +87,9 @@ assert_source_identity() {
   assert_blob "modules/object_counting/scripts/audit_teacher.py" "b141b9e69f20313c129f4699850165248709be4b"
   assert_blob "modules/object_counting/scripts/evaluate.py" "6c8e8407c85cc168e4acf153a01e06999393f183"
   assert_blob "modules/object_counting/scripts/evaluate_mme.py" "d30070bdd73e97f34cd559b8b5dc2ac74aaa7024"
-  assert_blob "modules/object_counting/scripts/prepare_data.py" "2affd444fe65bd2dd31f9ec9c2b7588e9a185530"
+  assert_blob "modules/object_counting/scripts/prepare_data.py" "c5465f6b569d24d5019d86165fc73c565164134f"
   assert_blob "modules/object_counting/scripts/train.py" "1227b7565ece26f204952f3711863a85f5f39e40"
-  assert_blob "modules/object_counting/src/data.py" "bb7d892af6a51b781de89102752653a15ef2dcbd"
+  assert_blob "modules/object_counting/src/data.py" "f5a24c721f97a4d0b08a34db5bb2cb1067723799"
   assert_blob "modules/object_counting/src/metrics.py" "cce6bdab29a81152aa86bfd98447571f325e09d1"
   assert_blob "modules/object_counting/src/model.py" "6a30ff80d05080eb993c506adde8c75a4e8b7e72"
   assert_blob "modules/object_counting/src/training.py" "234e74aab7e957afc36d0c6dad72653577c9d6df"
@@ -369,7 +369,9 @@ prepare() {
   start_monitor "$run_dir/resource_samples.csv"
   "$PYTHON_BIN" -m modules.object_counting.scripts.prepare_data \
     --data-root "$DATA_ROOT" --output-dir "$OUTPUT_ROOT/prepared" --split all --rebuild \
+    --integrity-manifest "$MANIFEST" --audit-output "$run_dir/manifest_audit.json" \
     2>&1 | tee "$run_dir/prepare_data.log"
+  [[ -f "$run_dir/manifest_audit.json" ]] || die "prepare manifest audit is missing"
   [[ -f "$PREPARED_TRAIN_MANIFEST" && -f "$PREPARED_VAL_MANIFEST" ]] ||
     die "prepared manifests are missing"
   (cd "$OUTPUT_ROOT/prepared" && sha256sum \

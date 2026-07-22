@@ -68,6 +68,10 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
   --data-root datasets/VRSBench
 ```
 
+转换输出遵守“一张图一条 hard-label 记录”。若多个源标注指向同一图像且归一化后的
+bbox、类别和分数完全一致，转换器会稳定折叠重复记录并保留源 JSON 路径及 SHA256；
+若检测目标不一致则立即失败。原始 VRSBench 文件不会被修改。
+
 可选：使用 Ultralytics OBB 教师生成伪标签。该依赖只在显式启用时需要安装：
 
 ```powershell

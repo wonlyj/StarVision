@@ -57,6 +57,8 @@ def test_wrapper_reuses_prepare_manifests_for_every_training_run() -> None:
     )[0]
     assert "require_prepared" in run_train_body
     assert "prepared manifests changed after prepare" in wrapper
+    assert '--integrity-manifest "$MANIFEST"' in wrapper
+    assert '--audit-output "$run_dir/manifest_audit.json"' in wrapper
 
 
 def test_sha256s_match_git_lf_package_bytes() -> None:

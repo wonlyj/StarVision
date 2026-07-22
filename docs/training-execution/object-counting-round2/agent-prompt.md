@@ -19,6 +19,8 @@ docs/training-execution/object-counting-round2/README.md
 6. 遇到 shape、Schema、数据、重复键、CUDA、checkpoint、教师审计或覆盖率错误立即停止。
 7. 不得自行重试。只有负责人提供包含显式 `--resume` 的完整命令时，才能从同一受控
    run 的 `object_detector_last.pth` 恢复；不得换 checkpoint 或参数。
+8. `prepare` 只允许折叠 immutable manifest 已绑定且目标一致的两组源标注；不得修改
+   原始 JSON、手工编辑 prepared manifest 或跳过 `manifest_audit.json` 门禁。
 
 开始前逐项报告：分支为 main；工作区干净；manifest 锁定 blob 全部一致；SHA256SUMS
 通过；VRSBench、GPU、磁盘、OUTPUT_ROOT 和只读 APPROVAL_ROOT 可用。

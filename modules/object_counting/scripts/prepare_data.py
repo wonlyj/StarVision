@@ -21,6 +21,7 @@ from modules.object_counting.src.data import (
     convert_vrsbench_split,
     default_manifest_path,
     load_manifest,
+    summarize_manifest,
     write_manifest,
 )
 from modules.object_counting.src.model import DEFAULT_CLASS_NAMES
@@ -57,6 +58,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--teacher-license", default="unknown")
     parser.add_argument("--teacher-resource-metadata")
     parser.add_argument("--teacher-class-map")
+    parser.add_argument("--integrity-manifest")
+    parser.add_argument("--audit-output")
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
@@ -75,6 +78,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Prepare manifests and optional teacher pseudo labels."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    payload: Dict[str, Any] = {
+        "module": "object_counting",
+        "manifests": [],
+        "teacher": None,
+    }
     try:
         config = _load_yaml(args.config)
         data_root = args.data_root or config.get("data", {}).get(
@@ -102,23 +110,27 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
 
         output_root = resolve_path(output_dir)
-        results = []
+        results = payload["manifests"]
         for split in splits:
             manifest_path = default_manifest_path(output_root, split)
             if args.rebuild or not manifest_path.is_file():
-                results.append(convert_vrsbench_split(
+                result = convert_vrsbench_split(
                     data_root,
                     split,
                     manifest_path,
                     class_names=class_names,
                     max_images=args.max_images,
-                ))
+                )
             else:
-                results.append({
+                result = {
                     "split": split,
                     "manifest": str(manifest_path),
                     "status": "exists",
-                })
+                }
+            result["manifest_audit"] = summarize_manifest(
+                load_manifest(manifest_path)
+            )
+            results.append(result)
 
         teacher_result = None
         if args.teacher_backend != "none":
@@ -157,15 +169,86 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     teacher_class_map=args.teacher_class_map,
                     class_names=class_names,
                 )
-        print(json.dumps({
-            "module": "object_counting",
-            "manifests": results,
-            "teacher": teacher_result,
-        }, ensure_ascii=False, indent=2))
+        payload["teacher"] = teacher_result
+        if args.integrity_manifest:
+            validate_preparation_contract(payload, args.integrity_manifest)
+            payload["integrity_validation"] = {
+                "status": "pass",
+                "manifest": str(Path(args.integrity_manifest).expanduser()),
+            }
+        if args.audit_output:
+            write_preparation_audit(payload, args.audit_output)
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, ImportError, yaml.YAMLError) as error:
+        payload["integrity_validation"] = {
+            "status": "fail",
+            "error": str(error),
+        }
+        if args.audit_output:
+            try:
+                write_preparation_audit(payload, args.audit_output)
+            except OSError as audit_error:
+                print(
+                    f"[object_counting prepare_data] audit write failed: {audit_error}",
+                    file=sys.stderr,
+                )
         print(f"[object_counting prepare_data] {error}", file=sys.stderr)
         return 2
+
+
+def write_preparation_audit(
+    payload: Dict[str, Any],
+    output_path: str | Path,
+) -> Path:
+    """Write machine-readable preparation evidence on success or failure."""
+    audit_path = resolve_path(output_path)
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return audit_path
+
+
+def validate_preparation_contract(
+    payload: Dict[str, Any],
+    manifest_path: str | Path,
+) -> None:
+    """Validate prepared manifests against the controlled data contract."""
+    manifest = Path(manifest_path).expanduser()
+    contract = json.loads(manifest.read_text(encoding="utf-8"))[
+        "data_integrity_policy"
+    ]
+    by_split = {
+        str(result["split"]): result
+        for result in payload.get("manifests", [])
+    }
+    expected_annotations = contract["expected_source_annotations"]
+    expected_rows = contract["expected_prepared_manifest_rows"]
+    for split in sorted(expected_annotations):
+        if split not in by_split:
+            raise ValueError(f"integrity contract requires prepared split: {split}")
+        result = by_split[split]
+        actual_annotations = int(result.get("stats", {}).get("annotation_files", -1))
+        if actual_annotations != int(expected_annotations[split]):
+            raise ValueError(
+                f"{split} source annotation count mismatch: "
+                f"expected {expected_annotations[split]}, got {actual_annotations}"
+            )
+        actual_rows = int(result["manifest_audit"]["manifest_rows"])
+        if actual_rows != int(expected_rows[split]):
+            raise ValueError(
+                f"{split} prepared manifest row mismatch: "
+                f"expected {expected_rows[split]}, got {actual_rows}"
+            )
+
+    actual_groups = by_split["train"].get("duplicate_image_groups", [])
+    expected_groups = contract["approved_matching_duplicate_groups"]
+    if actual_groups != expected_groups:
+        raise ValueError(
+            "prepared duplicate image groups differ from the approved contract"
+        )
 
 
 def generate_ultralytics_teacher_manifest(
