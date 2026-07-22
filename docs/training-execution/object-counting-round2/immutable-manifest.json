@@ -16,9 +16,9 @@
       "modules/object_counting/scripts/audit_teacher.py": "b141b9e69f20313c129f4699850165248709be4b",
       "modules/object_counting/scripts/evaluate.py": "6c8e8407c85cc168e4acf153a01e06999393f183",
       "modules/object_counting/scripts/evaluate_mme.py": "d30070bdd73e97f34cd559b8b5dc2ac74aaa7024",
-      "modules/object_counting/scripts/prepare_data.py": "2affd444fe65bd2dd31f9ec9c2b7588e9a185530",
+      "modules/object_counting/scripts/prepare_data.py": "3bc57c1cb7d344e3012dc88aa398a00a5a9df1d0",
       "modules/object_counting/scripts/train.py": "1227b7565ece26f204952f3711863a85f5f39e40",
-      "modules/object_counting/src/data.py": "bb7d892af6a51b781de89102752653a15ef2dcbd",
+      "modules/object_counting/src/data.py": "f5a24c721f97a4d0b08a34db5bb2cb1067723799",
       "modules/object_counting/src/metrics.py": "cce6bdab29a81152aa86bfd98447571f325e09d1",
       "modules/object_counting/src/model.py": "6a30ff80d05080eb993c506adde8c75a4e8b7e72",
       "modules/object_counting/src/training.py": "234e74aab7e957afc36d0c6dad72653577c9d6df",
@@ -81,6 +81,29 @@
   "data_integrity_policy": {
     "annotation_discovery": "recursive for all JSON files",
     "duplicate_image_key": "hard failure",
+    "duplicate_source_annotation_policy": "collapse only matching normalized detection targets; conflicting targets fail",
+    "expected_source_annotations": {"train": 20264, "val": 9350},
+    "expected_prepared_manifest_rows": {"train": 20262, "val": 9350},
+    "approved_matching_duplicate_groups": [
+      {
+        "image": "Images_train/02725_0000.png",
+        "target_sha256": "8e378346a63275dbdaefbcea9daea925f6af7c61a64f1ce214ac9f04b49d8e32",
+        "source_annotations": ["02725_0000.json", "02726_0000.json"],
+        "source_annotation_sha256": [
+          "d1ff37b26c897b62f709cdb6ee6d02f4df64a7e877936240914ffbb7a15ee9d6",
+          "6fedc917356c7096f7d8d125b5e6915dcda1dd2258b6ca1b6ff37b39e0184594"
+        ]
+      },
+      {
+        "image": "Images_train/P2708_0016.png",
+        "target_sha256": "b6f1c0f640922acfa68e5f1bfc6a647db9f2b13d3ff64681668c30a0ff03f697",
+        "source_annotations": ["P2708_0016.json", "P2708_0017.json"],
+        "source_annotation_sha256": [
+          "0e91e7baee9d013c2e0f904958eb5d6e14997a184f88487acc0f6d0b154ddcd0",
+          "0e91e7baee9d013c2e0f904958eb5d6e14997a184f88487acc0f6d0b154ddcd0"
+        ]
+      }
+    ],
     "prepared_manifest_policy": "all training stages reuse prepare train/val manifests with SHA256 verification before every run",
     "evaluation_image_coverage": "must equal 1.0",
     "query_samples_reported_separately": true

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Sequence
+import hashlib
 import json
 import logging
 import math
@@ -70,10 +71,13 @@ def convert_vrsbench_split(
     stats: Counter[str] = Counter(annotation_files=len(annotation_files))
     class_counter: Counter[str] = Counter()
     records: list[Dict[str, Any]] = []
+    records_by_image: dict[str, Dict[str, Any]] = {}
+    duplicate_groups: dict[str, Dict[str, Any]] = {}
 
     for annotation_path in annotation_files:
         stats["images_seen"] += 1
-        data = json.loads(annotation_path.read_text(encoding="utf-8"))
+        annotation_bytes = annotation_path.read_bytes()
+        data = json.loads(annotation_bytes.decode("utf-8"))
         image_name = str(data.get("image") or f"{annotation_path.stem}.png")
         image_path = resolve_vrsbench_image_path(root, images_dir, image_name)
         if not image_path.is_file():
@@ -98,17 +102,15 @@ def convert_vrsbench_split(
             boxes.append(bbox)
             labels.append(normalized_class_names.index(obj_cls))
             object_classes.append(obj_cls)
-            class_counter[obj_cls] += 1
 
         if boxes or include_empty:
-            stats["images_written"] += 1
-            stats["objects_written"] += len(boxes)
             annotation_key = (
                 annotation_path.relative_to(annotations_dir)
                 .with_suffix("")
                 .as_posix()
             )
-            records.append({
+            annotation_source = annotation_path.relative_to(annotations_dir).as_posix()
+            record = {
                 "sample_id": f"vrsbench/{split}/{annotation_key}",
                 "dataset": "VRSBench",
                 "split": split,
@@ -121,7 +123,44 @@ def convert_vrsbench_split(
                 "scores": [1.0 for _ in boxes],
                 "is_soft": False,
                 "source": "vrsbench_hard_labels",
-            })
+                "source_annotations": [annotation_source],
+                "source_annotation_sha256": [
+                    hashlib.sha256(annotation_bytes).hexdigest()
+                ],
+            }
+            image_key = str(record["image"])
+            existing = records_by_image.get(image_key)
+            if existing is not None:
+                first_source = existing["source_annotations"][0]
+                target_sha256 = _detection_target_sha256(record)
+                if not _same_detection_targets(existing, record):
+                    raise ValueError(
+                        "conflicting annotations for image "
+                        f"'{image_key}': {first_source} != {annotation_source}"
+                    )
+                existing["source_annotations"].append(annotation_source)
+                existing["source_annotation_sha256"].append(
+                    hashlib.sha256(annotation_bytes).hexdigest()
+                )
+                stats["duplicate_image_annotations_collapsed"] += 1
+                duplicate_groups[image_key] = {
+                    "image": image_key,
+                    "target_sha256": target_sha256,
+                    "source_annotations": list(existing["source_annotations"]),
+                    "source_annotation_sha256": list(
+                        existing["source_annotation_sha256"]
+                    ),
+                }
+                continue
+
+            records.append(record)
+            records_by_image[image_key] = record
+            stats["images_written"] += 1
+            stats["objects_written"] += len(boxes)
+            class_counter.update(object_classes)
+
+    stats["duplicate_image_groups"] = len(duplicate_groups)
+    stats["duplicate_image_annotations_collapsed"] += 0
 
     with output.open("w", encoding="utf-8") as handle:
         for record in records:
@@ -134,9 +173,36 @@ def convert_vrsbench_split(
         "records": len(records),
         "stats": dict(stats),
         "class_counts": dict(class_counter),
+        "duplicate_image_groups": [
+            duplicate_groups[key] for key in sorted(duplicate_groups)
+        ],
     }
     logger.info("Converted VRSBench %s manifest: %s", split, result)
     return result
+
+
+def _same_detection_targets(
+    first: Dict[str, Any],
+    second: Dict[str, Any],
+) -> bool:
+    return all(
+        first.get(field) == second.get(field)
+        for field in ("boxes", "labels", "object_classes", "scores")
+    )
+
+
+def _detection_target_sha256(record: Dict[str, Any]) -> str:
+    payload = {
+        field: record.get(field)
+        for field in ("boxes", "labels", "object_classes", "scores")
+    }
+    serialized = json.dumps(
+        payload,
+        ensure_ascii=True,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(serialized).hexdigest()
 
 
 def resolve_vrsbench_image_path(
