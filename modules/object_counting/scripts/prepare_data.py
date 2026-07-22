@@ -78,6 +78,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     """Prepare manifests and optional teacher pseudo labels."""
     parser = build_parser()
     args = parser.parse_args(argv)
+    payload: Dict[str, Any] = {
+        "module": "object_counting",
+        "manifests": [],
+        "teacher": None,
+    }
     try:
         config = _load_yaml(args.config)
         data_root = args.data_root or config.get("data", {}).get(
@@ -105,7 +110,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
 
         output_root = resolve_path(output_dir)
-        results = []
+        results = payload["manifests"]
         for split in splits:
             manifest_path = default_manifest_path(output_root, split)
             if args.rebuild or not manifest_path.is_file():
@@ -164,25 +169,46 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     teacher_class_map=args.teacher_class_map,
                     class_names=class_names,
                 )
-        payload = {
-            "module": "object_counting",
-            "manifests": results,
-            "teacher": teacher_result,
-        }
+        payload["teacher"] = teacher_result
         if args.integrity_manifest:
             validate_preparation_contract(payload, args.integrity_manifest)
+            payload["integrity_validation"] = {
+                "status": "pass",
+                "manifest": str(Path(args.integrity_manifest).expanduser()),
+            }
         if args.audit_output:
-            audit_path = resolve_path(args.audit_output)
-            audit_path.parent.mkdir(parents=True, exist_ok=True)
-            audit_path.write_text(
-                json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
-                encoding="utf-8",
-            )
+            write_preparation_audit(payload, args.audit_output)
         print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     except (OSError, ValueError, RuntimeError, ImportError, yaml.YAMLError) as error:
+        payload["integrity_validation"] = {
+            "status": "fail",
+            "error": str(error),
+        }
+        if args.audit_output:
+            try:
+                write_preparation_audit(payload, args.audit_output)
+            except OSError as audit_error:
+                print(
+                    f"[object_counting prepare_data] audit write failed: {audit_error}",
+                    file=sys.stderr,
+                )
         print(f"[object_counting prepare_data] {error}", file=sys.stderr)
         return 2
+
+
+def write_preparation_audit(
+    payload: Dict[str, Any],
+    output_path: str | Path,
+) -> Path:
+    """Write machine-readable preparation evidence on success or failure."""
+    audit_path = resolve_path(output_path)
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    return audit_path
 
 
 def validate_preparation_contract(

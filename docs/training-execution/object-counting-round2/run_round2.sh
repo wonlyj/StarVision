@@ -87,7 +87,7 @@ assert_source_identity() {
   assert_blob "modules/object_counting/scripts/audit_teacher.py" "b141b9e69f20313c129f4699850165248709be4b"
   assert_blob "modules/object_counting/scripts/evaluate.py" "6c8e8407c85cc168e4acf153a01e06999393f183"
   assert_blob "modules/object_counting/scripts/evaluate_mme.py" "d30070bdd73e97f34cd559b8b5dc2ac74aaa7024"
-  assert_blob "modules/object_counting/scripts/prepare_data.py" "3bc57c1cb7d344e3012dc88aa398a00a5a9df1d0"
+  assert_blob "modules/object_counting/scripts/prepare_data.py" "c5465f6b569d24d5019d86165fc73c565164134f"
   assert_blob "modules/object_counting/scripts/train.py" "1227b7565ece26f204952f3711863a85f5f39e40"
   assert_blob "modules/object_counting/src/data.py" "f5a24c721f97a4d0b08a34db5bb2cb1067723799"
   assert_blob "modules/object_counting/src/metrics.py" "cce6bdab29a81152aa86bfd98447571f325e09d1"

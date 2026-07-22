@@ -152,3 +152,53 @@ def test_preparation_contract_rejects_unapproved_duplicate_group(
 
     with pytest.raises(ValueError, match="differ from the approved contract"):
         validate_preparation_contract(payload, manifest)
+
+
+def test_prepare_writes_failure_audit_when_integrity_contract_fails(
+    tmp_path: Path,
+) -> None:
+    output_dir = tmp_path / "prepared"
+    manifest_dir = output_dir / "manifests"
+    manifest_dir.mkdir(parents=True)
+    for split in ("train", "val"):
+        row = {
+            "sample_id": split,
+            "image": f"Images_{split}/{split}.png",
+            "boxes": [],
+            "labels": [],
+            "scores": [],
+        }
+        (manifest_dir / f"vrsbench_{split}_detection.jsonl").write_text(
+            json.dumps(row) + "\n",
+            encoding="utf-8",
+        )
+    contract = tmp_path / "immutable-manifest.json"
+    contract.write_text(json.dumps({
+        "data_integrity_policy": {
+            "expected_source_annotations": {"train": 1, "val": 1},
+            "expected_prepared_manifest_rows": {"train": 1, "val": 1},
+            "approved_matching_duplicate_groups": [],
+        }
+    }), encoding="utf-8")
+    audit = tmp_path / "manifest_audit.json"
+
+    exit_code = prepare_data_main([
+        "--data-root",
+        str(tmp_path / "VRSBench"),
+        "--output-dir",
+        str(output_dir),
+        "--split",
+        "all",
+        "--integrity-manifest",
+        str(contract),
+        "--audit-output",
+        str(audit),
+    ])
+
+    evidence = json.loads(audit.read_text(encoding="utf-8"))
+    assert exit_code == 2
+    assert evidence["integrity_validation"]["status"] == "fail"
+    assert (
+        "source annotation count mismatch"
+        in evidence["integrity_validation"]["error"]
+    )
