@@ -68,6 +68,7 @@ AGENTS.md
 .agents/
 .pytest_cache/
 .pytest-tmp/
+backend/runtime-data/
 
 # ──── 下载脚本 ────
 download_model.py
