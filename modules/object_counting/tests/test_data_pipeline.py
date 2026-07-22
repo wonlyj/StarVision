@@ -6,10 +6,12 @@ from pathlib import Path
 import json
 
 import pytest
+import torch
 from PIL import Image
 
 from modules.object_counting.src.data import (
     DetectionManifestDataset,
+    _rotate_boxes_quarter_turns,
     convert_vrsbench_split,
     detection_collate_fn,
     load_manifest,
@@ -324,6 +326,30 @@ def test_dynamic_horizontal_flip_keeps_boxes_aligned(tmp_path: Path) -> None:
     box = dataset[0]["target"]["boxes"][0]
 
     assert box.tolist() == pytest.approx([0.7, 0.2, 0.9, 0.4])
+
+
+@pytest.mark.parametrize(
+    ("turns", "expected"),
+    [
+        (1, [[0.2, 0.7, 0.4, 0.9]]),
+        (2, [[0.7, 0.6, 0.9, 0.8]]),
+        (3, [[0.6, 0.1, 0.8, 0.3]]),
+    ],
+)
+def test_quarter_turn_box_transform_is_contiguous(
+    turns: int,
+    expected: list[list[float]],
+) -> None:
+    boxes = torch.tensor([[0.1, 0.2, 0.3, 0.4]], dtype=torch.float32)
+
+    rotated = _rotate_boxes_quarter_turns(boxes, turns)
+
+    torch.testing.assert_close(rotated, torch.tensor(expected))
+    assert rotated.is_contiguous()
+    torch.testing.assert_close(
+        boxes,
+        torch.tensor([[0.1, 0.2, 0.3, 0.4]], dtype=torch.float32),
+    )
 
 
 def test_class_balancing_upweights_rare_class_images() -> None:
