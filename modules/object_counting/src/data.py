@@ -253,6 +253,31 @@ def clip_box(values: Sequence[float], *, min_size: float = 1e-5) -> Optional[lis
     return [left, top, right, bottom]
 
 
+def _rotate_boxes_quarter_turns(
+    boxes: torch.Tensor,
+    turns: int,
+) -> torch.Tensor:
+    """Rotate normalized xyxy boxes counter-clockwise without repeated views."""
+    normalized_turns = int(turns) % 4
+    if boxes.numel() == 0 or normalized_turns == 0:
+        return boxes.reshape(-1, 4).contiguous()
+
+    column_orders = {
+        1: (1, 2, 3, 0),
+        2: (2, 3, 0, 1),
+        3: (3, 0, 1, 2),
+    }
+    inverted_columns = {
+        1: (1, 3),
+        2: (0, 1, 2, 3),
+        3: (0, 2),
+    }
+    rotated = boxes[:, column_orders[normalized_turns]].contiguous()
+    columns = inverted_columns[normalized_turns]
+    rotated[:, columns] = 1.0 - rotated[:, columns]
+    return rotated.contiguous()
+
+
 def load_manifest(path: str | Path) -> list[Dict[str, Any]]:
     """Load a JSONL detection manifest."""
     manifest = Path(path).expanduser()
@@ -685,11 +710,8 @@ class DetectionManifestDataset(Dataset):
                 boxes[:, [1, 3]] = 1.0 - boxes[:, [1, 3]]
         if rng.random() < probability("rotate90_probability"):
             turns = rng.choice((1, 2, 3)) if image.shape[1] == image.shape[2] else 2
-            for _ in range(turns):
-                image = torch.rot90(image, k=1, dims=(1, 2))
-                if boxes.numel():
-                    x1, y1, x2, y2 = boxes.unbind(dim=1)
-                    boxes = torch.stack((y1, 1.0 - x2, y2, 1.0 - x1), dim=1)
+            image = torch.rot90(image, k=turns, dims=(1, 2)).contiguous()
+            boxes = _rotate_boxes_quarter_turns(boxes, turns)
 
         brightness = float(self.augmentation.get("brightness", 0.0))
         contrast = float(self.augmentation.get("contrast", 0.0))
