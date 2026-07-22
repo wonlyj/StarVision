@@ -9,6 +9,7 @@ import pytest
 import torch
 from PIL import Image
 
+from modules.object_counting.src import training as training_module
 from modules.object_counting.src.module import ObjectCountingModule
 from modules.object_counting.src.model import (
     MultiScaleObjectDetector,
@@ -265,6 +266,51 @@ def test_sampler_randomness_is_rebuilt_from_epoch_identity() -> None:
         torch.rand(8, generator=first.sampler.generator),
         torch.rand(8, generator=second.sampler.generator),
     )
+
+
+def test_resume_checkpoint_keeps_cpu_rng_state_on_cuda_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    model = torch.nn.Linear(2, 1)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=1)
+    scaler = torch.amp.GradScaler("cuda", enabled=False)
+    run_identity = {"recipe": "supervised", "seed": 42}
+    payload = {
+        "state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scheduler_state_dict": scheduler.state_dict(),
+        "scaler_state_dict": scaler.state_dict(),
+        "epoch": 3,
+        "best_metrics": {"accuracy": 0.5},
+        "epochs_without_improvement": 1,
+        "run_identity": run_identity,
+        "torch_random_state": torch.get_rng_state(),
+        "cuda_random_state_all": [],
+    }
+
+    def fake_torch_load(
+        path: str | Path,
+        *,
+        map_location: object,
+    ) -> dict[str, object]:
+        assert Path(path) == Path("checkpoint.pth")
+        assert map_location == "cpu"
+        return payload
+
+    monkeypatch.setattr(training_module, "_torch_load", fake_torch_load)
+
+    result = training_module._load_resume_checkpoint(
+        "checkpoint.pth",
+        model,
+        optimizer,
+        scheduler,
+        scaler,
+        torch.device("cuda:0"),
+        expected_run_identity=run_identity,
+    )
+
+    assert result == (3, {"accuracy": 0.5}, 1)
 
 
 def test_multiscale_detector_exposes_stride_8_16_32_outputs() -> None:

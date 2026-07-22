@@ -21,7 +21,7 @@
       "modules/object_counting/src/data.py": "63a0324ff3289a3063e3bebcb88f97d7e7704b4f",
       "modules/object_counting/src/metrics.py": "cce6bdab29a81152aa86bfd98447571f325e09d1",
       "modules/object_counting/src/model.py": "6a30ff80d05080eb993c506adde8c75a4e8b7e72",
-      "modules/object_counting/src/training.py": "234e74aab7e957afc36d0c6dad72653577c9d6df",
+      "modules/object_counting/src/training.py": "5136b5f8e374b5c771b392a0bfc099d71589c182",
       "modules/object_counting/src/utils.py": "c660b2d8bd43676f4f28c1ded2ca17910db53a78"
     },
     "forbidden_git_commands": ["commit", "push", "merge", "rebase", "reset", "checkout", "switch"]

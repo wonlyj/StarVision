@@ -1209,7 +1209,7 @@ def _load_resume_checkpoint(
     expected_run_identity: Mapping[str, Any],
 ) -> tuple[int, Optional[Dict[str, Any]], int]:
     """Load a resume checkpoint and return starting epoch and best metrics."""
-    payload = _torch_load(checkpoint, map_location=device)
+    payload = _torch_load(checkpoint, map_location="cpu")
     if not isinstance(payload, dict):
         raise ValueError("Resume checkpoint must be a dictionary")
     state_dict = payload.get("state_dict", payload.get("model_state_dict"))
