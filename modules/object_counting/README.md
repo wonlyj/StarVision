@@ -17,8 +17,10 @@
 
 ## 第二轮训练状态
 
-第二轮工程改进和 Linux RTX 4090 受控训练执行包已经合并到 `main`，但正式搜索、3-seed
-复现、完整 val 与最终生产权重尚未开始或产生。本模块当前不能宣称第二轮指标达标。
+第二轮工程改进和 Linux RTX 4090 受控训练执行包已经合并到 `main`。当前受控输出已完成
+监督候选搜索、监督 3-seed 和 train-dev 阈值校准；teacher-audit 正等待独立
+LAE-DINO 教师输入。蒸馏 3-seed、完整 val×6、部署选择、MME 与最终生产权重尚未完成，
+本模块当前不能宣称第二轮指标达标。
 
 第二轮采用轻量多尺度学生检测器，并已实现：
 
@@ -30,6 +32,9 @@
 4090 正式训练的唯一入口是
 `docs/training-execution/object-counting-round2/README.md`。先完成阶段 A 的受控筛选，
 人工依次提供执行包规定的六个只读 selection JSON 后，才允许后续复现、完整 val 和部署选择。
+
+第二轮独立 LAE-DINO 教师导出、finalize 和后续训练机 agent 提示词见
+[`LAE_DINO_EXPORTER.md`](LAE_DINO_EXPORTER.md)。教师生成与受控训练 agent 必须权限隔离。
 
 教师模型只在训练阶段使用。教师权重、伪标签、训练输出和最终 `.pth` 权重都不提交
 Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
@@ -63,7 +68,7 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 生成 VRSBench detection manifest：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/prepare_data.py `
   --data-root datasets/VRSBench
 ```
@@ -72,10 +77,11 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 bbox、类别和分数完全一致，转换器会稳定折叠重复记录并保留源 JSON 路径及 SHA256；
 若检测目标不一致则立即失败。原始 VRSBench 文件不会被修改。
 
-可选：使用 Ultralytics OBB 教师生成伪标签。该依赖只在显式启用时需要安装：
+以下 Ultralytics OBB 命令仅保留作第一轮历史链路复现，不得作为第二轮教师输入。该依赖
+只在显式复现旧链路时需要安装：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/prepare_data.py `
   --data-root datasets/VRSBench `
   --teacher-backend ultralytics_obb `
@@ -95,7 +101,7 @@ modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.json
 小样本 smoke 训练：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/train.py `
   --max-train-samples 16 `
   --max-val-samples 8 `
@@ -107,7 +113,7 @@ modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.json
 监督基线训练：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/train.py `
   --data-root datasets/VRSBench
 ```
@@ -115,7 +121,7 @@ modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.json
 蒸馏训练：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/train.py `
   --data-root datasets/VRSBench `
   --teacher-pseudo-manifest `
@@ -127,7 +133,7 @@ modules/object_counting/outputs/teacher_pseudo_labels/train_ultralytics_obb.json
 ## 评估
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' `
+& '<STARVISION_PYTHON>' `
   modules/object_counting/scripts/evaluate.py `
   --checkpoint modules/object_counting/outputs/object_detector_best.pth `
   --data-root datasets/VRSBench
@@ -179,13 +185,13 @@ checkpoint 路径解析规则：
 ## 验证
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m pytest `
+& '<STARVISION_PYTHON>' -m pytest `
   modules/object_counting/tests -v --import-mode=importlib
 
-& 'D:\anaconda3\envs\starvision\python.exe' scripts/accept_module.py `
+& '<STARVISION_PYTHON>' scripts/accept_module.py `
   --module object_counting
 
-& 'D:\anaconda3\envs\starvision\python.exe' scripts/accept_module.py `
+& '<STARVISION_PYTHON>' scripts/accept_module.py `
   --module object_counting --smoke --mock `
   --input '{"image":"modules/object_counting/tests/fixtures/scene.png","object_type":"building"}'
 ```
