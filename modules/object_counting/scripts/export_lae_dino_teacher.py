@@ -11,6 +11,7 @@ metadata consumed by ``run_round2.sh teacher-audit``.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Sequence
 import argparse
@@ -570,7 +571,9 @@ def _create_inferencer(
     if str(source_root) not in sys.path:
         sys.path.insert(0, str(source_root))
     try:
+        from mmengine import Config
         from mmdet.apis import DetInferencer
+        from mmdet.utils.misc import get_test_pipeline_cfg
     except ImportError as error:
         raise RuntimeError(
             "LAE-DINO dependencies are unavailable; run infer in the isolated "
@@ -579,8 +582,20 @@ def _create_inferencer(
     previous_working_directory = Path.cwd()
     try:
         os.chdir(source_root)
+        model_config = Config.fromfile(str(config))
+        pipeline_config = deepcopy(get_test_pipeline_cfg(model_config))
+        if not isinstance(pipeline_config, (list, tuple)):
+            raise TypeError("LAE-DINO test pipeline must be a sequence")
+        inference_pipeline = [
+            transform
+            for transform in pipeline_config
+            if transform.get("type") != "LoadAnnotations"
+        ]
+        if not inference_pipeline:
+            raise ValueError("LAE-DINO inference pipeline is empty")
+        model_config.test_dataloader.dataset.pipeline = inference_pipeline
         return DetInferencer(
-            model=str(config),
+            model=model_config,
             weights=str(checkpoint),
             device=device,
             palette="random",
