@@ -102,6 +102,12 @@ smoke 后人工检查：
 任何 import、CUDA、BERT、shape、标签越界或路径错误都必须停止，不得修改 StarVision
 源码后继续。
 
+当前 exporter 会在内存中递归读取 `ConcatDataset` 子数据集的测试 pipeline，并移除仅
+评测标注所需的 `LoadAnnotations`，再交给 `DetInferencer`。不得为解决
+`dataset.pipeline` 错误而修改 LAE-DINO 仓库或原始配置。若该适配代码通过新 PR
+合并，旧失败 smoke 的代码身份已经失效：保留旧目录作为失败证据，拉取最新 `main`
+后使用新的空 smoke 输出目录重试，不得对旧目录执行 `--resume`。
+
 ## 5. 完整教师导出
 
 使用新的空目录，不带 `--max-images`：

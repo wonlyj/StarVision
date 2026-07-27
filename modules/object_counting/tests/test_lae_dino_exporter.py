@@ -6,6 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 import sys
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -207,15 +208,34 @@ def test_create_inferencer_initializes_from_official_working_directory(
     checkpoint.write_bytes(b"checkpoint")
     observed: dict[str, str] = {}
 
+    class _Config:
+        @classmethod
+        def fromfile(cls, _path: str) -> SimpleNamespace:
+            return SimpleNamespace(
+                test_dataloader=SimpleNamespace(
+                    dataset=SimpleNamespace(
+                        pipeline=[{"type": "LoadImageFromFile"}],
+                    )
+                )
+            )
+
     class _DetInferencer:
         def __init__(self, **_kwargs) -> None:
             observed["cwd"] = str(Path.cwd())
 
+    mmengine_module = ModuleType("mmengine")
+    mmengine_module.Config = _Config
+    misc_module = ModuleType("mmdet.utils.misc")
+    misc_module.get_test_pipeline_cfg = (
+        lambda cfg: cfg.test_dataloader.dataset.pipeline
+    )
+    monkeypatch.setitem(sys.modules, "mmengine", mmengine_module)
     monkeypatch.setitem(
         sys.modules,
         "mmdet.apis",
         type("_Apis", (), {"DetInferencer": _DetInferencer}),
     )
+    monkeypatch.setitem(sys.modules, "mmdet.utils.misc", misc_module)
 
     _create_inferencer(
         repository=repository,
@@ -225,6 +245,76 @@ def test_create_inferencer_initializes_from_official_working_directory(
     )
 
     assert Path(observed["cwd"]) == source_root
+
+
+def test_create_inferencer_adapts_concat_dataset_for_annotation_free_inference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = tmp_path / "LAE-DINO"
+    source_root = repository / "mmdetection_lae"
+    source_root.mkdir(parents=True)
+    config = source_root / "configs" / "lae.py"
+    checkpoint = tmp_path / "teacher.pth"
+    config.parent.mkdir()
+    config.write_text("model = {}\n", encoding="utf-8")
+    checkpoint.write_bytes(b"checkpoint")
+    observed: dict[str, object] = {}
+
+    def _new_config() -> SimpleNamespace:
+        child_pipeline = [
+            {"type": "LoadImageFromFile"},
+            {"type": "LoadAnnotations", "with_bbox": True},
+            {"type": "PackDetInputs"},
+        ]
+        return SimpleNamespace(
+            test_dataloader=SimpleNamespace(
+                dataset=SimpleNamespace(
+                    type="ConcatDataset",
+                    datasets=[SimpleNamespace(pipeline=child_pipeline)],
+                )
+            )
+        )
+
+    class _Config:
+        @classmethod
+        def fromfile(cls, path: str) -> SimpleNamespace:
+            observed["config_path"] = path
+            return _new_config()
+
+    def _get_test_pipeline_cfg(cfg: SimpleNamespace) -> list[dict]:
+        return cfg.test_dataloader.dataset.datasets[0].pipeline
+
+    class _DetInferencer:
+        def __init__(self, *, model, **_kwargs) -> None:
+            cfg = _Config.fromfile(model) if isinstance(model, str) else model
+            observed["model"] = model
+            observed["pipeline"] = cfg.test_dataloader.dataset.pipeline
+
+    mmengine_module = ModuleType("mmengine")
+    mmengine_module.Config = _Config
+    apis_module = ModuleType("mmdet.apis")
+    apis_module.DetInferencer = _DetInferencer
+    utils_module = ModuleType("mmdet.utils")
+    misc_module = ModuleType("mmdet.utils.misc")
+    misc_module.get_test_pipeline_cfg = _get_test_pipeline_cfg
+    monkeypatch.setitem(sys.modules, "mmengine", mmengine_module)
+    monkeypatch.setitem(sys.modules, "mmdet.apis", apis_module)
+    monkeypatch.setitem(sys.modules, "mmdet.utils", utils_module)
+    monkeypatch.setitem(sys.modules, "mmdet.utils.misc", misc_module)
+
+    _create_inferencer(
+        repository=repository,
+        config=config,
+        checkpoint=checkpoint,
+        device="cuda:0",
+    )
+
+    assert observed["config_path"] == str(config)
+    assert not isinstance(observed["model"], str)
+    assert [
+        transform["type"] for transform in observed["pipeline"]
+    ] == ["LoadImageFromFile", "PackDetInputs"]
 
 
 def test_resume_rejects_changed_export_identity(tmp_path: Path) -> None:
