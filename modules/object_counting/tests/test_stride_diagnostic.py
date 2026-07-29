@@ -118,6 +118,98 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _lifecycle_args(
+    tmp_path: Path,
+) -> tuple[list[str], Path, Path]:
+    args, diagnostic_root, _ = _base_args(tmp_path)
+    manifest = Path(args[args.index("--train-manifest") + 1])
+    source_train_manifest = tmp_path / "source_train.jsonl"
+    source_train_manifest.write_bytes(manifest.read_bytes())
+    source_val_manifest = tmp_path / "source_val.jsonl"
+    source_val_manifest.write_bytes(manifest.read_bytes())
+    config_path = Path(args[args.index("--config") + 1])
+    resolved_config = diagnostic._load_config(config_path)
+    resolved_config["training"]["dev_fraction"] = 0.0
+    config_path.write_text(
+        json.dumps(resolved_config),
+        encoding="utf-8",
+    )
+    data_identity = {
+        "source_train_manifest_sha256": _sha256(source_train_manifest),
+        "source_val_manifest_sha256": _sha256(source_val_manifest),
+        "fixed_train_manifest_sha256": _sha256(manifest),
+        "fixed_dev_manifest_sha256": _sha256(source_val_manifest),
+    }
+    run_identity = {
+        "recipe": "supervised",
+        "seed": 73,
+        "learning_rate": "0.001",
+        "model_width": 4,
+        "count_loss_weight": "0.1",
+        "batch_size": 16,
+        "augmentation_seed": 42,
+        "epochs": 120,
+        "data_artifact_sha256": data_identity,
+    }
+    run_identity_file = tmp_path / "run_identity.json"
+    run_identity_file.write_text(
+        json.dumps(run_identity),
+        encoding="utf-8",
+    )
+    checkpoint = tmp_path / "checkpoint-copy.pth"
+    model = build_detector(
+        architecture="tiny_multiscale",
+        class_names=["vehicle"],
+        width=4,
+    )
+    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    scheduler = diagnostic._build_learning_rate_scheduler(
+        optimizer,
+        training_config=resolved_config["training"],
+        total_epochs=120,
+    )
+    for _ in range(11):
+        optimizer.step()
+        scheduler.step()
+    scaler = torch.amp.GradScaler("cuda", enabled=False)
+    torch.save({
+        "state_dict": model.state_dict(),
+        "optimizer_state_dict": optimizer.state_dict(),
+        "scheduler_state_dict": scheduler.state_dict(),
+        "scaler_state_dict": scaler.state_dict(),
+        "class_names": ["vehicle"],
+        "model_config": {
+            "width": 4,
+            "architecture": "tiny_multiscale",
+        },
+        "epoch": 11,
+        "run_identity": run_identity,
+        "training_config": resolved_config,
+        "python_random_state": __import__("random").getstate(),
+        "torch_random_state": torch.get_rng_state(),
+    }, checkpoint)
+    return [
+        *args,
+        "--probe",
+        "lifecycle",
+        "--source-train-manifest",
+        str(source_train_manifest),
+        "--source-val-manifest",
+        str(source_val_manifest),
+        "--checkpoint",
+        str(checkpoint),
+        "--run-identity-file",
+        str(run_identity_file),
+        "--expected-manifest-sha256",
+        _sha256(manifest),
+        "--expected-checkpoint-sha256",
+        _sha256(checkpoint),
+        "--expected-checkpoint-epoch",
+        "11",
+        "--diagnostic-only",
+    ], diagnostic_root, checkpoint
+
+
 def test_dry_run_reports_plan_without_creating_output(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
@@ -484,6 +576,144 @@ def test_model_failure_records_stage_and_batch_context(
     assert result["failure_stage"] == "forward"
     assert result["current_batch"]["images"]["shape"] == [1, 3, 64, 64]
     assert result["current_batch"]["targets"][0]["sample_id"] == "fixture/sample"
+
+
+def test_lifecycle_probe_records_validation_stride_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    args, diagnostic_root, _ = _lifecycle_args(tmp_path)
+
+    def fail_validation(**_: object) -> dict[str, object]:
+        raise ValueError("mismatch in length of strides and shape")
+
+    monkeypatch.setattr(
+        diagnostic,
+        "_lifecycle_evaluate_detector",
+        fail_validation,
+        raising=False,
+    )
+
+    exit_code = diagnostic.main(args)
+
+    assert exit_code == 2
+    summary = json.loads(
+        (diagnostic_root / "summary.json").read_text(encoding="utf-8")
+    )
+    result = summary["experiments"][0]
+    assert result["name"] == "formal_training_lifecycle"
+    assert result["failure_stage"] == "validation"
+    traceback_text = (
+        diagnostic_root
+        / "experiments"
+        / "formal_training_lifecycle"
+        / "traceback.txt"
+    ).read_text(encoding="utf-8")
+    assert "mismatch in length of strides and shape" in traceback_text
+    lifecycle_root = (
+        diagnostic_root
+        / "experiments"
+        / "formal_training_lifecycle"
+        / "lifecycle_output"
+    )
+    assert not (lifecycle_root / "object_detector_last.pth").exists()
+
+
+def test_lifecycle_dry_run_reports_locked_source_manifests(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    args, diagnostic_root, _ = _lifecycle_args(tmp_path)
+    args.remove("--diagnostic-only")
+    args.append("--dry-run")
+
+    exit_code = diagnostic.main(args)
+
+    assert exit_code == 0
+    assert not diagnostic_root.exists()
+    plan = json.loads(capsys.readouterr().out)
+    assert [item["name"] for item in plan["experiments"]] == [
+        "formal_training_lifecycle"
+    ]
+    assert plan["inputs"]["source_train_manifest_sha256"]
+    assert plan["inputs"]["source_val_manifest_sha256"]
+
+
+def test_lifecycle_probe_writes_valid_disposable_checkpoint(
+    tmp_path: Path,
+) -> None:
+    args, diagnostic_root, checkpoint = _lifecycle_args(tmp_path)
+    checkpoint_digest = _sha256(checkpoint)
+
+    exit_code = diagnostic.main(args)
+
+    assert exit_code == 0
+    assert _sha256(checkpoint) == checkpoint_digest
+    summary = json.loads(
+        (diagnostic_root / "summary.json").read_text(encoding="utf-8")
+    )
+    result = summary["experiments"][0]
+    assert result["status"] == "passed"
+    assert result["completed_epochs"] == 1
+    assert result["completed_epoch"] == 12
+    assert result["history_records"] == 1
+    assert result["source_data_identity_validated"] is True
+    assert result["input_checkpoint_sha256_before"] == checkpoint_digest
+    assert result["input_checkpoint_sha256_after"] == checkpoint_digest
+    artifacts = result["checkpoint_artifacts"]
+    assert artifacts
+    assert all(item["load_back_validated"] is True for item in artifacts)
+    last_checkpoint = (
+        diagnostic_root
+        / "experiments"
+        / "formal_training_lifecycle"
+        / "lifecycle_output"
+        / "object_detector_last.pth"
+    )
+    payload = diagnostic._torch_load_cpu(last_checkpoint)
+    assert payload["epoch"] == 12
+    assert payload["run_identity"] == summary["run_identity"]
+    events_path = (
+        diagnostic_root
+        / "experiments"
+        / "formal_training_lifecycle"
+        / "events.jsonl"
+    )
+    events = [
+        json.loads(line)
+        for line in events_path.read_text(encoding="utf-8").splitlines()
+    ]
+    completed_stages = {
+        item.get("stage")
+        for item in events
+        if item["event"] == "lifecycle_stage_completed"
+    }
+    assert {
+        "training",
+        "scheduler",
+        "validation",
+        "history_write",
+        "checkpoint_save",
+        "checkpoint_load_back",
+    } <= completed_stages
+
+
+def test_lifecycle_rejects_source_manifest_identity_mismatch(
+    tmp_path: Path,
+) -> None:
+    args, diagnostic_root, _ = _lifecycle_args(tmp_path)
+    source_train_manifest = Path(
+        args[args.index("--source-train-manifest") + 1]
+    )
+    source_train_manifest.write_text(
+        source_train_manifest.read_text(encoding="utf-8") + "\n",
+        encoding="utf-8",
+    )
+
+    exit_code = diagnostic.main(args)
+
+    assert exit_code == 2
+    assert not diagnostic_root.exists()
 
 
 def test_model_probe_rejects_run_parameter_mismatch(tmp_path: Path) -> None:

@@ -2,7 +2,9 @@
 
 This entry point is intentionally separate from controlled training. It reads
 manifests and an optional checkpoint copy, writes only to a new diagnostic
-directory, and never saves model or optimizer state.
+directory, and never modifies formal outputs. The lifecycle probe writes
+disposable checkpoints only below its diagnostic evidence directory so that
+formal checkpoint serialization and load-back can be exercised safely.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from modules.object_counting.src.data import (
     load_manifest,
 )
 from modules.object_counting.src.model import load_detector_checkpoint
+from modules.object_counting.src import training as training_runtime
 from modules.object_counting.src.training import (
     DetectionLoss,
     _autocast_context,
@@ -66,6 +69,10 @@ SAMPLE_CONTEXT_PATTERN = re.compile(
     r"sample_id=(?P<sample_id>\S+)\s+"
     r"image=(?P<image>\S+)"
 )
+CHECKPOINT_PROBES = frozenset({"model", "lifecycle", "all"})
+_lifecycle_train_one_epoch = training_runtime._train_one_epoch
+_lifecycle_evaluate_detector = training_runtime.evaluate_detector
+_lifecycle_save_checkpoint = training_runtime._save_checkpoint
 
 
 @dataclass(frozen=True)
@@ -109,6 +116,10 @@ class DiagnosticStageError(RuntimeError):
         super().__init__(message)
         self.failure_stage = failure_stage
         self.current_batch = current_batch
+
+
+class LifecycleProbeComplete(RuntimeError):
+    """Stop the formal loop after the requested diagnostic epoch count."""
 
 
 class DiagnosticDataset(torch.utils.data.Dataset):
@@ -170,6 +181,8 @@ def build_parser() -> argparse.ArgumentParser:
         )
     )
     parser.add_argument("--train-manifest", required=True)
+    parser.add_argument("--source-train-manifest")
+    parser.add_argument("--source-val-manifest")
     parser.add_argument("--teacher-manifest")
     parser.add_argument("--data-root", required=True)
     parser.add_argument("--config", required=True)
@@ -179,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", required=True)
     parser.add_argument(
         "--probe",
-        choices=["image", "loader", "matrix", "model", "all"],
+        choices=["image", "loader", "matrix", "model", "lifecycle", "all"],
         default="all",
     )
     parser.add_argument("--device")
@@ -414,6 +427,16 @@ def _build_experiments(
                 include_model=True,
             )
         ]
+    if probe == "lifecycle":
+        return [
+            Experiment(
+                "formal_training_lifecycle",
+                "lifecycle",
+                requested,
+                pin_memory,
+                include_model=True,
+            )
+        ]
     return [
         Experiment("image_direct", "image", 0, False),
         Experiment("single_process_no_pin", "loader", 0, False),
@@ -444,6 +467,27 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
             "diagnostics require a clean Git worktree; local changes are forbidden"
         )
     train_manifest = _resolve_file(args.train_manifest, "train manifest")
+    source_train_manifest: Optional[Path] = None
+    source_val_manifest: Optional[Path] = None
+    if args.probe == "lifecycle":
+        if not args.source_train_manifest or not args.source_val_manifest:
+            raise ValueError(
+                "--probe lifecycle requires --source-train-manifest and "
+                "--source-val-manifest"
+            )
+        source_train_manifest = _resolve_file(
+            args.source_train_manifest,
+            "prepared source train manifest",
+        )
+        source_val_manifest = _resolve_file(
+            args.source_val_manifest,
+            "prepared source val manifest",
+        )
+    elif args.source_train_manifest or args.source_val_manifest:
+        raise ValueError(
+            "--source-train-manifest and --source-val-manifest are only "
+            "valid with --probe lifecycle"
+        )
     data_root = _resolve_directory(args.data_root, "dataset root")
     config_path = _resolve_file(args.config, "config snapshot")
     formal_output_root = _resolve_directory(
@@ -474,9 +518,9 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
         if args.checkpoint
         else None
     )
-    if args.probe in {"model", "all"} and checkpoint is None:
+    if args.probe in CHECKPOINT_PROBES and checkpoint is None:
         raise ValueError(f"--probe {args.probe} requires --checkpoint")
-    if args.probe in {"model", "all"}:
+    if args.probe in CHECKPOINT_PROBES:
         if not args.expected_manifest_sha256:
             raise ValueError(
                 f"--probe {args.probe} requires --expected-manifest-sha256"
@@ -546,6 +590,12 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
     teacher_manifest_sha256 = (
         _sha256(teacher_manifest) if teacher_manifest else None
     )
+    source_train_manifest_sha256 = (
+        _sha256(source_train_manifest) if source_train_manifest else None
+    )
+    source_val_manifest_sha256 = (
+        _sha256(source_val_manifest) if source_val_manifest else None
+    )
     if run_identity is not None:
         data_identity = run_identity.get("data_artifact_sha256", {})
         if not isinstance(data_identity, dict):
@@ -562,6 +612,34 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
             raise ValueError(
                 "train manifest does not match the controlled run identity"
             )
+        if args.probe == "lifecycle":
+            expected_source_train_sha256 = data_identity.get(
+                "source_train_manifest_sha256"
+            )
+            expected_source_val_sha256 = data_identity.get(
+                "source_val_manifest_sha256"
+            )
+            if (
+                expected_source_train_sha256 is None
+                or expected_source_train_sha256
+                != source_train_manifest_sha256
+            ):
+                raise ValueError(
+                    "prepared source train manifest does not match the "
+                    "controlled run identity"
+                )
+            if (
+                expected_source_val_sha256 is None
+                or expected_source_val_sha256 != source_val_manifest_sha256
+            ):
+                raise ValueError(
+                    "prepared source val manifest does not match the "
+                    "controlled run identity"
+                )
+            if not data_identity.get("fixed_dev_manifest_sha256"):
+                raise ValueError(
+                    "controlled run identity lacks fixed_dev_manifest_sha256"
+                )
         expected_teacher_sha256 = data_identity.get("teacher_manifest_sha256")
         if teacher_manifest_sha256 is not None and (
             expected_teacher_sha256 != teacher_manifest_sha256
@@ -571,13 +649,13 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
             )
         if (
             run_identity.get("recipe") == "distill"
-            and args.probe in {"model", "all"}
+            and args.probe in CHECKPOINT_PROBES
             and teacher_manifest is None
         ):
             raise ValueError(
                 "distillation model diagnostics require --teacher-manifest"
             )
-        if args.probe in {"model", "all"}:
+        if args.probe in CHECKPOINT_PROBES:
             _validate_controlled_identity(
                 run_identity=run_identity,
                 config=config,
@@ -595,7 +673,7 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
                 "checkpoint copy run identity does not match "
                 "--run-identity-file"
             )
-        if args.probe in {"model", "all"}:
+        if args.probe in CHECKPOINT_PROBES:
             required_checkpoint_keys = (
                 "state_dict",
                 "optimizer_state_dict",
@@ -627,7 +705,7 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
     )
     if start_epoch < 0:
         raise ValueError("checkpoint epoch must not be negative")
-    if checkpoint_payload is not None and args.probe in {"model", "all"}:
+    if checkpoint_payload is not None and args.probe in CHECKPOINT_PROBES:
         if start_epoch != int(args.expected_checkpoint_epoch):
             raise ValueError(
                 "checkpoint epoch does not match --expected-checkpoint-epoch"
@@ -638,6 +716,13 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
             raise ValueError(
                 "checkpoint scheduler epoch does not match checkpoint epoch"
             )
+        if args.probe == "lifecycle":
+            total_epochs = int(run_identity["epochs"]) if run_identity else 0
+            if start_epoch + int(args.epochs) > total_epochs:
+                raise ValueError(
+                    "lifecycle diagnostic epochs exceed the controlled run "
+                    "epoch budget"
+                )
 
     experiments = _build_experiments(
         probe=args.probe,
@@ -647,6 +732,14 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
     inputs = {
         "train_manifest": str(train_manifest),
         "train_manifest_sha256": manifest_sha256,
+        "source_train_manifest": (
+            str(source_train_manifest) if source_train_manifest else None
+        ),
+        "source_train_manifest_sha256": source_train_manifest_sha256,
+        "source_val_manifest": (
+            str(source_val_manifest) if source_val_manifest else None
+        ),
+        "source_val_manifest_sha256": source_val_manifest_sha256,
         "teacher_manifest": str(teacher_manifest) if teacher_manifest else None,
         "teacher_manifest_sha256": teacher_manifest_sha256,
         "checkpoint": str(checkpoint) if checkpoint else None,
@@ -683,6 +776,8 @@ def _prepare_plan(args: argparse.Namespace) -> tuple[Dict[str, Any], Dict[str, A
     runtime = {
         "config": config,
         "train_manifest": train_manifest,
+        "source_train_manifest": source_train_manifest,
+        "source_val_manifest": source_val_manifest,
         "teacher_manifest": teacher_manifest,
         "checkpoint": checkpoint,
         "output_dir": output_dir,
@@ -1223,6 +1318,374 @@ def _run_model_probe(
     }
 
 
+class _LifecycleTrackedLoader:
+    """Record sparse batch evidence while preserving the formal loader."""
+
+    def __init__(
+        self,
+        loader: DataLoader,
+        *,
+        state: Dict[str, Any],
+        events: EventWriter,
+        stage: str,
+        epoch: int,
+    ) -> None:
+        self.loader = loader
+        self.state = state
+        self.events = events
+        self.stage = stage
+        self.epoch = epoch
+
+    def __len__(self) -> int:
+        """Return the underlying loader length."""
+        return len(self.loader)
+
+    def __getattr__(self, name: str) -> Any:
+        """Delegate non-iteration attributes to the formal loader."""
+        return getattr(self.loader, name)
+
+    def __iter__(self):
+        """Yield unchanged batches and retain the current failure context."""
+        iterator = iter(self.loader)
+        batch_index = 0
+        while True:
+            self.state["current_batch"] = None
+            try:
+                batch = next(iterator)
+            except StopIteration:
+                break
+            except Exception as error:
+                self.events.emit(
+                    "lifecycle_batch_failed",
+                    stage=self.stage,
+                    epoch=self.epoch,
+                    batch_index=batch_index,
+                    error_type=type(error).__name__,
+                    error=str(error),
+                )
+                raise
+            metadata = _batch_metadata(batch)
+            self.state["current_batch"] = metadata
+            if batch_index == 0 or (batch_index + 1) % 50 == 0:
+                self.events.emit(
+                    "lifecycle_batch_loaded",
+                    stage=self.stage,
+                    epoch=self.epoch,
+                    batch_index=batch_index,
+                    batch=metadata,
+                )
+            yield batch
+            batch_index += 1
+
+
+def _lifecycle_sample_limit(
+    *,
+    batch_size: int,
+    max_batches_per_epoch: Optional[int],
+    max_records: Optional[int],
+) -> Optional[int]:
+    """Translate diagnostic limits to the formal loader sample limit."""
+    limits = []
+    if max_batches_per_epoch is not None:
+        limits.append(int(batch_size) * int(max_batches_per_epoch))
+    if max_records is not None:
+        limits.append(int(max_records))
+    return min(limits) if limits else None
+
+
+def _run_lifecycle_probe(
+    *,
+    checkpoint: Path,
+    lifecycle_output: Path,
+    source_train_manifest: Path,
+    source_val_manifest: Path,
+    teacher_manifest: Optional[Path],
+    data_root: Path,
+    config: Mapping[str, Any],
+    run_identity: Mapping[str, Any],
+    device: torch.device,
+    precision: str,
+    batch_size: int,
+    num_workers: int,
+    start_epoch: int,
+    epochs: int,
+    max_batches_per_epoch: Optional[int],
+    max_records: Optional[int],
+    events: EventWriter,
+) -> Dict[str, Any]:
+    """Exercise the exact formal train/val/history/checkpoint lifecycle."""
+    checkpoint_digest_before = _sha256(checkpoint)
+    expected_completed_epoch = start_epoch + epochs
+    total_epochs = int(run_identity["epochs"])
+    sample_limit = _lifecycle_sample_limit(
+        batch_size=batch_size,
+        max_batches_per_epoch=max_batches_per_epoch,
+        max_records=max_records,
+    )
+    state: Dict[str, Any] = {
+        "stage": "setup",
+        "current_batch": None,
+        "epoch": start_epoch,
+        "completed_epochs": 0,
+    }
+    checkpoint_artifacts: list[Dict[str, Any]] = []
+    original_train_one_epoch = training_runtime._train_one_epoch
+    original_evaluate_detector = training_runtime.evaluate_detector
+    original_save_checkpoint = training_runtime._save_checkpoint
+
+    def fail_stage(stage: str, error: Exception) -> DiagnosticStageError:
+        events.emit(
+            "lifecycle_stage_failed",
+            stage=stage,
+            epoch=state["epoch"],
+            error_type=type(error).__name__,
+            error=str(error),
+            current_batch=state["current_batch"],
+        )
+        return DiagnosticStageError(
+            f"{stage}: {type(error).__name__}: {error}",
+            failure_stage=stage,
+            current_batch=state["current_batch"],
+        )
+
+    def train_one_epoch_wrapper(*args: Any, **kwargs: Any) -> Dict[str, float]:
+        epoch = start_epoch + int(state["completed_epochs"])
+        state.update(stage="training", epoch=epoch, current_batch=None)
+        events.emit("lifecycle_stage_started", stage="training", epoch=epoch)
+        positional = list(args)
+        if len(positional) >= 2:
+            positional[1] = _LifecycleTrackedLoader(
+                positional[1],
+                state=state,
+                events=events,
+                stage="training",
+                epoch=epoch,
+            )
+        elif "data_loader" in kwargs:
+            kwargs["data_loader"] = _LifecycleTrackedLoader(
+                kwargs["data_loader"],
+                state=state,
+                events=events,
+                stage="training",
+                epoch=epoch,
+            )
+        try:
+            metrics = _lifecycle_train_one_epoch(*positional, **kwargs)
+        except DiagnosticStageError:
+            raise
+        except Exception as error:
+            raise fail_stage("training", error) from error
+        events.emit(
+            "lifecycle_stage_completed",
+            stage="training",
+            epoch=epoch,
+            metrics=metrics,
+        )
+        state.update(stage="scheduler", current_batch=None)
+        events.emit("lifecycle_stage_started", stage="scheduler", epoch=epoch)
+        return metrics
+
+    def evaluate_detector_wrapper(*args: Any, **kwargs: Any) -> Dict[str, Any]:
+        epoch = int(state["epoch"])
+        if state["stage"] == "scheduler":
+            events.emit(
+                "lifecycle_stage_completed",
+                stage="scheduler",
+                epoch=epoch,
+            )
+        state.update(stage="validation", current_batch=None)
+        events.emit("lifecycle_stage_started", stage="validation", epoch=epoch)
+        positional = list(args)
+        if "data_loader" in kwargs:
+            kwargs["data_loader"] = _LifecycleTrackedLoader(
+                kwargs["data_loader"],
+                state=state,
+                events=events,
+                stage="validation",
+                epoch=epoch,
+            )
+        elif len(positional) >= 2:
+            positional[1] = _LifecycleTrackedLoader(
+                positional[1],
+                state=state,
+                events=events,
+                stage="validation",
+                epoch=epoch,
+            )
+        try:
+            metrics = _lifecycle_evaluate_detector(*positional, **kwargs)
+        except DiagnosticStageError:
+            raise
+        except Exception as error:
+            raise fail_stage("validation", error) from error
+        events.emit(
+            "lifecycle_stage_completed",
+            stage="validation",
+            epoch=epoch,
+            metrics=metrics,
+        )
+        state.update(stage="history_write", current_batch=None)
+        events.emit(
+            "lifecycle_stage_started",
+            stage="history_write",
+            epoch=epoch,
+        )
+        return metrics
+
+    def save_checkpoint_wrapper(
+        path: Path,
+        *args: Any,
+        **kwargs: Any,
+    ) -> None:
+        epoch = int(kwargs.get("epoch", state["epoch"] + 1))
+        if state["stage"] == "history_write":
+            events.emit(
+                "lifecycle_stage_completed",
+                stage="history_write",
+                epoch=state["epoch"],
+            )
+        state.update(stage="checkpoint_save", current_batch=None)
+        events.emit(
+            "lifecycle_stage_started",
+            stage="checkpoint_save",
+            epoch=epoch,
+            path=str(path),
+        )
+        try:
+            _lifecycle_save_checkpoint(path, *args, **kwargs)
+        except Exception as error:
+            raise fail_stage("checkpoint_save", error) from error
+        digest = _sha256(path)
+        saved_artifact = {
+            "path": str(path),
+            "sha256": digest,
+            "bytes": path.stat().st_size,
+            "epoch": epoch,
+        }
+        events.emit(
+            "lifecycle_stage_completed",
+            stage="checkpoint_save",
+            epoch=epoch,
+            artifact=saved_artifact,
+        )
+        state["stage"] = "checkpoint_load_back"
+        events.emit(
+            "lifecycle_stage_started",
+            stage="checkpoint_load_back",
+            epoch=epoch,
+            path=str(path),
+        )
+        try:
+            payload = _torch_load_cpu(path)
+            if not isinstance(payload, dict):
+                raise ValueError("saved diagnostic checkpoint is not a dictionary")
+            if int(payload.get("epoch", -1)) != epoch:
+                raise ValueError(
+                    "saved diagnostic checkpoint epoch does not match"
+                )
+            if payload.get("run_identity") != dict(run_identity):
+                raise ValueError(
+                    "saved diagnostic checkpoint run identity does not match"
+                )
+        except Exception as error:
+            raise fail_stage("checkpoint_load_back", error) from error
+        artifact = {
+            **saved_artifact,
+            "load_back_validated": True,
+        }
+        checkpoint_artifacts.append(artifact)
+        events.emit(
+            "lifecycle_stage_completed",
+            stage="checkpoint_load_back",
+            epoch=epoch,
+            artifact=artifact,
+        )
+        if path.name == "object_detector_last.pth":
+            state["completed_epochs"] = int(state["completed_epochs"]) + 1
+            if int(state["completed_epochs"]) >= epochs:
+                raise LifecycleProbeComplete(
+                    f"completed {epochs} formal lifecycle epoch(s)"
+                )
+
+    training_runtime._train_one_epoch = train_one_epoch_wrapper
+    training_runtime.evaluate_detector = evaluate_detector_wrapper
+    training_runtime._save_checkpoint = save_checkpoint_wrapper
+    completed = False
+    try:
+        try:
+            training_runtime.train_detector(
+                config=dict(config),
+                data_root=data_root,
+                output_dir=lifecycle_output,
+                epochs=total_epochs,
+                batch_size=batch_size,
+                num_workers=num_workers,
+                learning_rate=_as_float(
+                    run_identity["learning_rate"],
+                    "learning_rate",
+                ),
+                precision=precision,
+                device=str(device),
+                max_train_samples=sample_limit,
+                max_val_samples=sample_limit,
+                train_manifest=source_train_manifest,
+                val_manifest=source_val_manifest,
+                teacher_pseudo_manifest=teacher_manifest,
+                resume=checkpoint,
+                rebuild_manifests=False,
+                run_identity=run_identity,
+            )
+        except LifecycleProbeComplete:
+            completed = True
+    except DiagnosticStageError:
+        raise
+    except Exception as error:
+        stage = str(state.get("stage", "formal_lifecycle"))
+        raise fail_stage(stage, error) from error
+    finally:
+        training_runtime._train_one_epoch = original_train_one_epoch
+        training_runtime.evaluate_detector = original_evaluate_detector
+        training_runtime._save_checkpoint = original_save_checkpoint
+
+    if not completed:
+        raise RuntimeError(
+            "formal training ended before the requested lifecycle epochs"
+        )
+    checkpoint_digest_after = _sha256(checkpoint)
+    if checkpoint_digest_after != checkpoint_digest_before:
+        raise RuntimeError("lifecycle probe modified the checkpoint copy")
+    history_path = lifecycle_output / "training_history.jsonl"
+    history_records = [
+        json.loads(line)
+        for line in history_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if len(history_records) != epochs:
+        raise RuntimeError(
+            "lifecycle history record count does not match requested epochs"
+        )
+    last_checkpoint = lifecycle_output / "object_detector_last.pth"
+    last_payload = _torch_load_cpu(last_checkpoint)
+    if int(last_payload.get("epoch", -1)) != expected_completed_epoch:
+        raise RuntimeError(
+            "lifecycle last checkpoint did not reach the expected epoch"
+        )
+    return {
+        "start_epoch": start_epoch,
+        "completed_epochs": epochs,
+        "completed_epoch": expected_completed_epoch,
+        "history_records": len(history_records),
+        "lifecycle_output": str(lifecycle_output),
+        "checkpoint_artifacts": checkpoint_artifacts,
+        "input_checkpoint_sha256_before": checkpoint_digest_before,
+        "input_checkpoint_sha256_after": checkpoint_digest_after,
+        "restored_optimizer_state": True,
+        "restored_scheduler_state": True,
+        "restored_rng_state": True,
+        "source_data_identity_validated": True,
+    }
+
+
 def _failure_context(error: BaseException) -> Dict[str, Any]:
     """Extract stable sample identity from direct or worker-wrapped errors."""
     context: Dict[str, Any] = {}
@@ -1251,12 +1714,16 @@ def _run_experiment(
     config: Mapping[str, Any],
     run_identity: Mapping[str, Any],
     checkpoint: Optional[Path],
+    source_train_manifest: Optional[Path],
+    source_val_manifest: Optional[Path],
+    teacher_manifest: Optional[Path],
     device: torch.device,
     precision: str,
     batch_size: int,
     start_epoch: int,
     epochs: int,
     max_batches_per_epoch: Optional[int],
+    max_records: Optional[int],
     augmentation_seed: int,
     class_balanced_sampling: bool,
 ) -> Dict[str, Any]:
@@ -1272,12 +1739,39 @@ def _run_experiment(
         torch.cuda.reset_peak_memory_stats(device)
     events.emit("experiment_started", experiment=asdict(experiment))
     try:
-        dataset = _make_dataset(
-            records=records,
-            data_root=data_root,
-            config=config,
-            augmentation_seed=augmentation_seed,
-        )
+        if experiment.kind == "lifecycle":
+            if checkpoint is None:
+                raise ValueError("lifecycle probe requires a checkpoint copy")
+            if source_train_manifest is None or source_val_manifest is None:
+                raise ValueError(
+                    "lifecycle probe requires prepared source manifests"
+                )
+            details = _run_lifecycle_probe(
+                checkpoint=checkpoint,
+                lifecycle_output=experiment_root / "lifecycle_output",
+                source_train_manifest=source_train_manifest,
+                source_val_manifest=source_val_manifest,
+                teacher_manifest=teacher_manifest,
+                data_root=data_root,
+                config=config,
+                run_identity=run_identity,
+                device=device,
+                precision=precision,
+                batch_size=batch_size,
+                num_workers=experiment.num_workers,
+                start_epoch=start_epoch,
+                epochs=epochs,
+                max_batches_per_epoch=max_batches_per_epoch,
+                max_records=max_records,
+                events=events,
+            )
+        else:
+            dataset = _make_dataset(
+                records=records,
+                data_root=data_root,
+                config=config,
+                augmentation_seed=augmentation_seed,
+            )
         if experiment.kind == "image":
             max_samples = (
                 max_batches_per_epoch * batch_size
@@ -1291,7 +1785,7 @@ def _run_experiment(
                 max_samples_per_epoch=max_samples,
                 events=events,
             )
-        else:
+        elif experiment.kind != "lifecycle":
             loader = _make_loader(
                 dataset=dataset,
                 batch_size=batch_size,
@@ -1431,12 +1925,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 config=config,
                 run_identity=run_identity,
                 checkpoint=runtime["checkpoint"],
+                source_train_manifest=runtime["source_train_manifest"],
+                source_val_manifest=runtime["source_val_manifest"],
+                teacher_manifest=runtime["teacher_manifest"],
                 device=device,
                 precision=plan["precision"],
                 batch_size=plan["batch_size"],
                 start_epoch=plan["start_epoch"],
                 epochs=plan["epochs"],
                 max_batches_per_epoch=plan["max_batches_per_epoch"],
+                max_records=plan["max_records"],
                 augmentation_seed=plan["augmentation_seed"],
                 class_balanced_sampling=plan["class_balanced_sampling"],
             )
