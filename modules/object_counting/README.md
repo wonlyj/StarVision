@@ -33,6 +33,11 @@ LAE-DINO 教师输入。蒸馏 3-seed、完整 val×6、部署选择、MME 与�
 `docs/training-execution/object-counting-round2/README.md`。先完成阶段 A 的受控筛选，
 人工依次提供执行包规定的六个只读 selection JSON 后，才允许后续复现、完整 val 和部署选择。
 
+训练中出现间歇性 shape/stride 故障时，正式训练必须保持暂停。只读 checkpoint 副本、
+外置诊断目录和单变量探针的使用方法见
+[`STRIDE_DIAGNOSTIC.md`](STRIDE_DIAGNOSTIC.md)；该入口不属于正式训练协议，诊断产物
+不得作为训练指标或恢复授权。
+
 第二轮独立 LAE-DINO 教师导出、finalize 和后续训练机 agent 提示词见
 [`LAE_DINO_EXPORTER.md`](LAE_DINO_EXPORTER.md)。教师生成与受控训练 agent 必须权限隔离。
 
