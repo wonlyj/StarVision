@@ -19,8 +19,12 @@ mismatch in length of strides and shape
    - 正式 `OUTPUT_ROOT`；
    - VRSBench 数据目录；
    - 整个 StarVision 项目目录（包括 `.git/`、`docs/` 和其他模块）。
-5. 诊断入口不会保存模型、optimizer 或 checkpoint，也不会追加正式
-   `training_history.jsonl`。
+5. `image`、`loader`、`matrix` 和 `model` 探针不会保存模型、optimizer
+   或 checkpoint，也不会追加正式 `training_history.jsonl`。`lifecycle`
+   探针为了覆盖正式序列化路径，只在新外置诊断目录的
+   `experiments/formal_training_lifecycle/lifecycle_output/` 下写入 disposable
+   best/last checkpoint 和独立 history；这些文件仅是诊断证据，不得复制回正式
+   `OUTPUT_ROOT`、不得作为恢复点或训练产物。
 6. 诊断失败后停止，不得自行调整训练参数或直接恢复正式训练。
 7. 模型探针会硬校验 run identity、manifest、配置快照、batch size、
    augmentation seed、precision 和 checkpoint 恢复状态；任一不一致都在创建
@@ -174,3 +178,84 @@ shape/stride/contiguous/pinned/device 信息。模型路径还会记录
 
 训练机 agent 只负责回传整个诊断输出目录及其 SHA256 清单，不得自行判断根因、
 修改代码、修改依赖、批准 checkpoint 或恢复正式训练。
+
+## 第三级：正式训练生命周期探针
+
+只有在 `image_direct`、DataLoader matrix 和连续 `model_training_step`
+均未复现故障后，负责人才能批准 `lifecycle`。`--probe all` 保持原有五项核心
+探针语义，不包含 lifecycle；训练机 agent 不得自行追加该阶段。
+
+### 额外固定输入
+
+生命周期探针必须读取失败 run 所属 `OUTPUT_ROOT/prepared/` 中已经通过 prepare
+审计的源 manifest：
+
+```bash
+SOURCE_TRAIN_MANIFEST="$FORMAL_OUTPUT_ROOT/prepared/manifests/vrsbench_train_detection.jsonl"
+SOURCE_VAL_MANIFEST="$FORMAL_OUTPUT_ROOT/prepared/manifests/vrsbench_val_detection.jsonl"
+```
+
+入口会在创建输出目录前同时校验：
+
+- prepared source train SHA256；
+- prepared source val SHA256；
+- 失败 run 的 fixed train SHA256；
+- run identity 中的 fixed dev SHA256；
+- teacher manifest SHA256（distill）；
+- checkpoint、配置快照和 run identity。
+
+真实 `train_detector` 会在诊断目录重新执行与正式训练相同的固定切分，并再次要求
+生成的四项数据身份与 run identity 完全一致。不一致时硬失败。
+
+### dry-run 与正式诊断
+
+在成功的 model 探针命令基础上，只允许：
+
+```text
+--probe lifecycle
+--source-train-manifest "$SOURCE_TRAIN_MANIFEST"
+--source-val-manifest "$SOURCE_VAL_MANIFEST"
+--output-dir <新的外置目录>
+--epochs <负责人批准的连续生命周期 epoch 数>
+```
+
+先使用 `--dry-run`，确认计划中只能包含：
+
+```text
+formal_training_lifecycle
+```
+
+核对后把 `--dry-run` 替换为 `--diagnostic-only`，并通过 detached `tmux`
+执行。不得改变 checkpoint、manifest、teacher manifest、配置、run identity、
+batch size、workers、precision、device 或 expected SHA256。
+
+生命周期探针调用真实 `train_detector`，保持 run identity 中的正式总 epoch
+数量，从 checkpoint 恢复 optimizer、scheduler、scaler 和 RNG；它只在负责人批准的
+诊断 epoch 数完成后通过受控哨兵停止，因此不会改变 warmup/cosine scheduler 语义。
+
+### 生命周期证据
+
+`events.jsonl` 会记录以下阶段的 started/completed/failed 边界：
+
+```text
+training
+scheduler
+validation
+history_write
+checkpoint_save
+checkpoint_load_back
+```
+
+train/validation 每 50 个 batch 记录一次张量 shape、stride、contiguous、pinned、
+device 和 sample ID；失败时 `result.json` 记录 `failure_stage` 和最近 batch，
+`traceback.txt` 保留完整调用栈。
+
+成功时还必须满足：
+
+- 输入 checkpoint 前后 SHA256 完全相同；
+- 独立 history 行数等于批准的 lifecycle epoch 数；
+- disposable last checkpoint 到达预期 epoch；
+- 每个 disposable checkpoint 均完成 SHA256 和 CPU load-back；
+- checkpoint 内 run identity 与失败 run 完全相同。
+
+即使 lifecycle 全部通过，也只能说明本次未复现，不得据此自行恢复正式训练。
