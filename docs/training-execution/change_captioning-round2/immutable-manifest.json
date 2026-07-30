@@ -33,11 +33,11 @@
       "modules/change_captioning/configs/default.yaml": "d1211f9244a120f0d83512ad6b53c9cf1ae374e4",
       "modules/change_captioning/configs/eval.yaml": "94bd6125bd577124c81ca1664e5663008fd8cbfc",
       "modules/change_captioning/README.md": "3622888065243d7f8a524fdb3a005a2d1f286f01",
-      "modules/change_captioning/tests/test_round2.py": "ec04dc0821de9ea21187204e2f010813d4efbdf2",
+      "modules/change_captioning/tests/test_round2.py": "c26e8d5c53ceefe4695905e56d5a13c7302edcdc",
       "modules/change_captioning/tests/test_scripts.py": "c4b378ffe33b4cb189ccf95c882b3291947d96a1",
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
-      "configs/default.yaml": "d7ec0caa093938db0e1dd9391be8cebc9d13c38d",
+      "configs/default.yaml": "95083847001a2b57bcbb5d158510e5ba248358df",
       "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328"
     },
     "regeneration_rule": "Any change to a locked Git object requires manifest review, new locked object IDs, and a new SHA256SUMS before execution"

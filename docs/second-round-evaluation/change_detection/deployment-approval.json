@@ -1,0 +1,45 @@
+{
+  "module": "change_detection",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-07-30T19:18:33.2572920+08:00",
+  "selected": {
+    "recipe": "supervised",
+    "seed": 42,
+    "source_checkpoint": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\change_detection-round2-delivery\\models\\baseline\\seed-42\\best.pth",
+    "checkpoint_sha256": "445641841d0dfa504e05bcc6ab96ee2d5f17cea1e6083b190f49434785ed6ede",
+    "planned_project_path": "modules/change_detection/weights/change_detector.pth"
+  },
+  "fallback": {
+    "recipe": "distill",
+    "seed": 17,
+    "source_checkpoint": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\change_detection-round2-delivery\\models\\distill\\seed-17\\best.pth",
+    "checkpoint_sha256": "6519f67d51ff9cf9fa937dabab8cada04517726814d3327d24586391837df9e2"
+  },
+  "evaluation": {
+    "dataset": "LEVIR-MCI",
+    "split": "val",
+    "evaluated_samples": 1333,
+    "coverage": 1.0,
+    "repetitions": 2,
+    "timed_samples_per_candidate": 2666,
+    "manifest_sha256": "3b7dad8db9fd5ece0579bd46c50f65207f533841e27e1532492021a47a45fa9e",
+    "selected_metrics": {
+      "miou": 0.63312,
+      "iou_background": 0.912569,
+      "iou_change": 0.353671,
+      "precision_change": 0.481107,
+      "recall_change": 0.571773,
+      "f1_change": 0.522536
+    }
+  },
+  "rationale": "The supervised seed-42 candidate has higher MIoU, IoU-change, recall-change, and F1-change than distill seed-17, with equivalent architecture, latency, and CUDA peak allocation. This follows the repository rule to prefer the validation-better supervised checkpoint when distillation underperforms.",
+  "replacement_status": "copied_and_default_path_accepted",
+  "replacement": {
+    "completed_at": "2026-07-30T22:01:59.6773315+08:00",
+    "project_path": "modules/change_detection/weights/change_detector.pth",
+    "config_path": "modules/change_detection/weights/change_detector.pth",
+    "acceptance_status": "pass",
+    "acceptance_report": "docs/second-round-evaluation/change_detection/post-replacement-acceptance.json"
+  }
+}

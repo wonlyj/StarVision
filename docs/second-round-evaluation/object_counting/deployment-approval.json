@@ -1,0 +1,72 @@
+{
+  "module": "object_counting",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-07-30T21:42:40.0443861+08:00",
+  "selection_rule": {
+    "source": [
+      "docs/second-round-improvement/object-counting.md",
+      "modules/object_counting/src/training.py::_is_better"
+    ],
+    "ordering": [
+      "accuracy_desc",
+      "mae_asc",
+      "rmse_asc"
+    ],
+    "selection_dataset": "fixed_dev",
+    "post_selection_only": [
+      "official_val",
+      "MME-RealWorld"
+    ]
+  },
+  "selected": {
+    "recipe": "distill",
+    "seed": 17,
+    "source_checkpoint": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\object_counting\\weights\\object_detector.pth",
+    "checkpoint_sha256": "da05d710e5e0b523bf51257aa140f4a1ab6578259e41acc013cb503f63840776",
+    "planned_project_path": "modules/object_counting/weights/object_detector.pth",
+    "fixed_dev_accuracy": 0.2963
+  },
+  "fallback": {
+    "recipe": "distill",
+    "seed": 73,
+    "source_checkpoint": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\object_counting\\weights\\object_detector_distill_seed73.pth",
+    "checkpoint_sha256": "81a54a67acb0942dbc0d9694d6ef0a2848b8398e53fc9ff2ccf5ba78bf84c850",
+    "fixed_dev_accuracy": 0.2798
+  },
+  "local_deployment_evaluation": {
+    "environment": "NVIDIA GeForce RTX 5060",
+    "sample_selection_seed": 20260710,
+    "evaluated_samples_per_candidate": 200,
+    "selected": {
+      "failed_samples": 0,
+      "accuracy": 0.265,
+      "mae": 1.855,
+      "rmse": 3.022416,
+      "report": "docs/second-round-evaluation/object_counting/evaluation-selected-seed17.json"
+    },
+    "fallback": {
+      "failed_samples": 0,
+      "accuracy": 0.235,
+      "mae": 1.755,
+      "rmse": 2.950424,
+      "report": "docs/second-round-evaluation/object_counting/evaluation-fallback-seed73.json"
+    }
+  },
+  "corrected_rationale": "Distill seed 17 is selected because it has the higher fixed-dev Accuracy and the higher Accuracy on the identical 200-sample local deployment set. This follows the repository's Accuracy-first checkpoint ordering. MME-RealWorld is post-selection stress evidence and is explicitly not used as the selection basis.",
+  "superseded_rationale": "MME stress testing showed seed 17 was best on all three metrics.",
+  "replacement_status": "copied_and_default_path_accepted",
+  "replacement": {
+    "completed_at": "2026-07-30T22:01:59.6773315+08:00",
+    "project_path": "modules/object_counting/weights/object_detector.pth",
+    "config_path": "modules/object_counting/weights/object_detector.pth",
+    "acceptance_status": "pass",
+    "acceptance_report": "docs/second-round-evaluation/object_counting/post-replacement-acceptance.json"
+  },
+  "default_path_action": {
+    "canonical_path": "modules/object_counting/weights/object_detector.pth",
+    "previous_top_level_config_path": "modules/object_counting/weights/object_detector_best.pth",
+    "status": "completed",
+    "completed_action": "Copied the selected checkpoint to the canonical path, updated configs/default.yaml to the same relative path, and passed default-path real acceptance."
+  }
+}

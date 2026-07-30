@@ -42,6 +42,8 @@
 - 评测指标: Accuracy, MAE, RMSE
 
 【关键约束】
+0. visual_grounding seed3407 best-mean-IoU 和 object_counting distill seed17 已获批准并部署，
+   seed73 是 object_counting fallback；先读 docs/second-round-evaluation/ 对应模块目录
 1. 必须继承 modules/base_module.py 中的 BaseModule
 2. 输入/输出必须严格遵守 docs/schemas/ 中对应模块的 JSON Schema
 3. 不得修改 orchestrator/ 和其他 modules/ 目录下的文件

@@ -5,7 +5,7 @@
 | 模块 | 类型 | 训练方式 | 预估时间 |
 |------|------|---------|---------|
 | image_captioning | MLLM LoRA | 8-bit QLoRA | ~4h GPU |
-| visual_qa | MLLM LoRA | 第二轮受控 8-bit QLoRA | 受控 4090 阶段尚未开始 |
+| visual_qa | MLLM LoRA | clean_weak_rebalance_v1 seed42 | 第二轮已部署并通过默认路径验收 |
 
 ## 开发前必读
 
@@ -78,11 +78,14 @@ python scripts/accept_module.py --module image_captioning
 python scripts/accept_module.py --module visual_qa
 ```
 
-## visual_qa 第二轮受控训练
+## 第二轮结果与重新训练
 
-截至 2026-07-13，第二轮 answer-only 标签遮罩和题型口径修正、固定图像级划分及 Linux 4090
-执行包已合并到 `main`。正式筛选、3-seed、完整官方 val、资源测量和最终 adapter 选定均未开始。
-策略文档回答“为什么这样训练”，执行包回答“如何执行”；不得用泛用训练命令替代执行包。
+`visual_qa` 已选择 clean_weak_rebalance_v1 seed42，完成默认路径替换和真实验收；当前证据见
+`docs/second-round-evaluation/visual_qa/`。`image_captioning` 未参加本次五模块第二轮，
+继续使用第一轮 adapter。
+
+如需重新训练，策略文档回答“为什么这样训练”，冻结执行包回答“如何执行”；不得用泛用训练
+命令替代执行包。
 
 4090 训练机 agent 必须只读挂载仓库、数据和基座模型，只向外部 `OUTPUT_ROOT` 写入；仅通过
 `run_round2.sh` 执行，先运行 preflight。两个 screen 结束后必须停止，等待人工

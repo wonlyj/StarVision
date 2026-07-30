@@ -22,6 +22,12 @@
 
 ## 2. 接口契约
 
+### 当前部署状态
+
+队长已批准第二轮 seed3407 best-mean-IoU checkpoint，默认路径为
+`modules/visual_grounding/weights/grounding_head.pth`。训练交付完整 val、本机固定 100 条
+部署测评和默认路径真实验收均已归档到 `docs/second-round-evaluation/visual_grounding/`。
+
 输入/输出字段的唯一事实源是
 [`docs/schemas/visual-grounding.md`](../schemas/visual-grounding.md)。模块不得复制或扩展
 Schema，也不得覆写 `BaseModule.__call__`。

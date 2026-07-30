@@ -5,7 +5,7 @@
 | 模块 | 类型 | 训练方式 | 预估时间 |
 |------|------|---------|---------|
 | change_detection | 独立CNN | FP16 + 知识蒸馏 | ~10h GPU |
-| change_captioning | MLLM LoRA | 第二轮 English-first 紧凑 LoRA | 受控 4090 阶段尚未开始 |
+| change_captioning | MLLM LoRA | seed17 rank32 attention-only | 第二轮已部署并通过默认路径验收 |
 
 ## 开发前必读
 
@@ -77,11 +77,14 @@ python scripts/run.py --list-tools
 python scripts/accept_module.py --module change_captioning
 ```
 
-## change_captioning 第二轮受控训练
+## 第二轮结果与重新训练
 
-截至 2026-07-13，第二轮工程和 Linux 4090 执行包已合并到 `main`，但正式基线、容量/学习率筛选、
-3-seed、完整官方 val、资源测量和最终 adapter 选定均未开始。策略说明回答“为什么这样训练”，
-执行包回答“如何执行”；不得用泛用训练命令替代执行包。
+`change_detection` 已选择 supervised seed42，`change_captioning` 已选择 seed17 rank32
+attention-only；两者均完成默认路径替换和真实验收。当前证据见
+`docs/second-round-evaluation/change_detection/` 和 `change_captioning/`。
+
+如需重新训练，策略文档回答“为什么这样训练”，冻结执行包回答“如何执行”；不得用泛用训练
+命令替代执行包，也不得覆盖本轮审批和未选候选证据。
 
 4090 训练机 agent 必须只读挂载仓库、数据和基座模型，只向外部 `OUTPUT_ROOT` 写入；仅通过
 `run_round2.sh` 执行，先运行 preflight。每个阶段结束后回传完整证据，未经人工审批不得进入下一门禁后的阶段，也不得修改 Git、代码、数据、参数或 seed。

@@ -1,5 +1,8 @@
 # change_detection 第二轮改进说明
 
+> 状态（2026-07-31）：**已执行的历史策略**。supervised seed42 已获批准并部署，distill
+> seed17 保留为对比证据；当前结果见 `docs/second-round-evaluation/change_detection/`。
+
 ## 模块口径
 
 学生 TinyCD-Lite 只做二分类：`background/change`。LEVIR-MCI 原始标签 `0/128/255` 映射为 `0/1/1`。道路和建筑类别只存在于 Change-Agent 教师内部，不作为学生部署输出。

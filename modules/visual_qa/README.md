@@ -84,16 +84,17 @@ round-two screening matrix.
 
 ### Round-two status
 
-As of 2026-07-13, the round-two implementation and controlled Linux RTX 4090
-execution package are merged into `main`. Real training, candidate selection,
-three-seed replication, full official evaluation, resource measurement, and a
-final production adapter have not started.
+The approved round-two deployment is `clean_weak_rebalance_v1 seed=42`. Its
+adapter is installed at the default repository-relative path
+`modules/visual_qa/weights/lora_adapter` and passed the fixed-sample and
+default-path real acceptance checks. Selection, samples, and acceptance
+evidence are indexed in
+[`docs/second-round-evaluation/visual_qa/README.md`](../../docs/second-round-evaluation/visual_qa/README.md).
 
 The command below is for local development and compatibility checks only.
 Formal round-two execution must use
-`docs/training-execution/visual_qa-round2/README.md` as the sole entry point;
-the training operator must stop after the two screens until a human provides
-`final_selection.json`.
+`docs/training-execution/visual_qa-round2/README.md` as the sole entry point.
+Its screening and human-selection gates remain mandatory for any future rerun.
 
 Run QLoRA training only after dry-run and init-only validation:
 

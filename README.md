@@ -5,25 +5,27 @@
 
 ---
 
-## 当前状态（2026-07-13）
+## 当前状态（2026-07-31）
 
-队长口径：当前 6 个任务模块均已回传第一轮训练结果产物，统一视为“第一轮训练结束”。这只是训练阶段闭环标志，不代表最终效果达标、默认生产路径已全部落位或比赛提交可用。后续工作进入真实验收、默认路径对齐和第二轮质量改进。
+六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
+队长候选审批、RTX 5060 本机部署测评、默认路径替换和默认路径真实验收；`image_captioning`
+未参加本次五模块第二轮，继续使用第一轮 adapter。
 
-| 模块 | 第一轮结束标志 | 第二轮提醒 |
+| 模块 | 当前生产候选 | 当前状态 |
 |------|----------|--------|
-| `change_detection` | 监督基线和 Change-Agent 蒸馏产物均已交付。 | 优先使用 `change_detector_ca_best_distill.pth`；默认配置需显式指向或重命名，并继续冲刺 MIoU 目标。 |
-| `change_captioning` | LoRA adapter 已放入默认本机路径。 | 仍需归档默认路径 `--real` 验收；第二轮 English-first 紧凑 LoRA 工程与受控 4090 执行包已合并，正式基线、筛选、3-seed、完整 val、资源测量和最终 adapter 尚未开始。 |
-| `image_captioning` | LoRA adapter 已放入默认路径并已有真实验收报告。 | 继续整理展示样例、复查指标口径并优化真实推理耗时。 |
-| `visual_qa` | LoRA adapter 已放入默认路径，已有交付包路径真实验收。 | 仍需归档默认 adapter 路径复验；第二轮 answer-only 修正、题型口径修正与受控 4090 执行包已合并，正式筛选、3-seed、完整 val、资源测量和最终 adapter 尚未开始。 |
-| `visual_grounding` | `grounding_head.pth` 已放入默认路径，训练链路已跑通。 | 第二轮 VG-Head v2 与受控 4090 执行包已合并；正式筛选、3-seed、完整 val 和最终权重尚未开始。 |
-| `object_counting` | 监督基线与 yolov8x-obb 蒸馏对比产物均已交付，监督候选已放入模块 `weights/`。 | 第二轮工程与受控 4090 执行包已合并；默认 `object_detector.pth` 尚未对齐，正式搜索、3-seed、完整 val 尚未开始。 |
+| `change_detection` | supervised seed42 → `change_detector.pth` | 1,333 条 LEVIR-MCI val 重复复测完成，默认路径验收通过；distill seed17 保留为对比证据。 |
+| `change_captioning` | seed17 rank32 attention-only → `weights/lora_adapter` | 第二轮 adapter 已替换，30 条本机部署测评和默认路径验收通过。 |
+| `image_captioning` | 第一轮 adapter → `weights/lora_adapter` | 不属于本次第二轮；保留第一轮真实验收，继续复查指标口径、样例和耗时。 |
+| `visual_qa` | clean_weak_rebalance_v1 seed42 → `weights/lora_adapter` | 第二轮 adapter 已替换，48 条本机部署测评和默认路径验收通过。 |
+| `visual_grounding` | seed3407 best-mean-IoU → `grounding_head.pth` | 第二轮权重已替换，100 条本机部署测评和默认路径验收通过。 |
+| `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重已替换，200 条本机部署测评和默认路径验收通过；seed73 保留为 fallback。 |
 
-训练结果和真实验收记录见 `docs/training-results/`。资源口径见
-`系统资源估算与可行性分析.md`：当前本机训练产物不等同于最终 INT4 部署包，比赛报告前必须重新测量文件大小、真实推理耗时和峰值显存。
+当前证据总入口是 `docs/second-round-evaluation/README.md`，六模块训练记录位于
+`docs/training-results/`。本机固定样本结果主要证明部署兼容性；除变化检测的 1,333 条复测外，
+不得将其写成队长本机官方全量质量测评。训练机完整 val 与本机部署验收应分栏引用。
 
-`change_captioning`、`visual_qa`、`visual_grounding` 与 `object_counting` 的第二轮正式训练必须从各自的
-`docs/training-execution/<module>-round2/README.md` 启动。执行包均要求按固定阶段回传完整证据并通过人工
-选型门禁；不得把小样本 smoke、开发机 dry-run 或 init-only 当作正式结果。
+当前权重目录不等于最终 INT4 发布包。比赛报告前仍需重新测量最终发布介质、系统级常驻显存、
+复合请求峰值和端到端延迟，详见 `系统资源估算与可行性分析.md`。
 
 ## 快速开始
 
@@ -48,13 +50,8 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 # 方式B: 团队成员互传（U盘/移动硬盘）
 ```
 
-队长 Windows 本机已验证的解释器为：
-
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m pip check
-```
-
-其他队员应使用自己机器上的项目环境，不要把队长电脑绝对路径写入共享配置或训练命令。
+Windows 队员可先激活各自的 `starvision` 环境，再使用 `python -m pip check`。不要把任一
+队员电脑的绝对解释器、数据集或权重路径写入共享配置和复现命令。
 
 ## 统一入口
 
@@ -77,8 +74,8 @@ python scripts/run.py \
 python scripts/train_module.py --module change_detection --precision fp16
 python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
 
-# 四个已有受控执行包的模块不使用上述泛用分发命令；
-# 以 docs/training-execution/<module>-round2/README.md 的受控执行包为唯一入口。
+# 五个第二轮模块的重新训练不得使用上述泛用分发命令；
+# 以 docs/training-execution/<module>-round2/ 的冻结受控执行包为入口。
 
 # 仅检查分发计划，不实际执行
 python scripts/train_module.py --module change_detection --dry-run
@@ -99,7 +96,7 @@ python scripts/accept_module.py \
   --module image_captioning \
   --real \
   --input-file modules/image_captioning/tests/fixtures/smoke_input.json \
-  --output docs/training-results/image_captioning_real_acceptance.json
+  --output docs/first-round-evaluation/acceptance/image_captioning.json
 ```
 
 配置默认从 `configs/default.yaml` 加载。命令行可通过
@@ -117,8 +114,8 @@ python scripts/accept_module.py \
 `--mock` 只用于接口联调。模块必须显式读取 `mock_mode`，在内存中
 构造确定性的轻量测试替身；生产模式下缺少权重或 adapter 必须返回明确错误。
 
-训练产物交付后必须补 `accept_module.py --real` 真实权重/adapter 验收，报告保存在
-`docs/training-results/`。`--smoke --mock` 只能证明接口闭环，不能替代真实模型路径。
+训练产物交付后必须补 `accept_module.py --real` 真实权重/adapter 验收，报告保存在对应轮次
+评测目录。`--smoke --mock` 只能证明接口闭环，不能替代真实模型路径。
 蒸馏模块必须交付 teacher 使用记录和 baseline 对比；如果蒸馏低于监督基线，应采用验证集上更优的权重并记录原因。teacher 权重、teacher logits、
 soft masks、pseudo labels、训练输出和中间 checkpoint 不进入普通 Git。未达标模块必须进入重训、调参或代码修复闭环，并在训练结果文档中记录。
 
@@ -136,13 +133,18 @@ StarVision/
 ├── requirements.txt
 │
 ├── docs/                      # 项目文档
+│   ├── README.md              # 文档总索引
 │   ├── interface-spec.md      # BaseModule 接口规范
 │   ├── coding-standards.md    # 编码规范
 │   ├── compliance-checklist.md
 │   ├── training-guide.md      # 8-bit QLoRA 训练指南
 │   ├── training-execution/    # 受控 4090 训练执行包
 │   ├── git-management.md      # Git 仓库管理约束
-│   ├── training-results/      # 训练摘要、真实验收报告和未达标闭环
+│   ├── training-results/      # 六模块训练摘要和轮次口径
+│   ├── first-round-evaluation/
+│   ├── second-round-evaluation/
+│   ├── second-round-improvement/
+│   ├── archive/               # 已执行历史计划
 │   ├── schemas/               # 模块 JSON Schema
 │   └── modules/               # 模块详细设计
 │
@@ -182,9 +184,10 @@ StarVision/
 
 1. `CLAUDE.md` — 了解项目治理规则
 2. `README.md` 本节和“统一入口” — 了解运行、训练与评测命令
-3. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
-4. `configs/loader.py` — 理解配置覆盖规则
-5. `约束文档.md` — 查看文档索引，按需跳转
-6. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
-7. `docs/git-management.md` — 阅读 Git 仓库管理约束
-8. `members/<你的角色>/README.md` — 查看你的专属开发指南
+3. `docs/README.md` — 区分当前结论、历史计划和评测证据
+4. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
+5. `configs/loader.py` — 理解配置覆盖规则
+6. `约束文档.md` — 查看约束索引
+7. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
+8. `docs/git-management.md` — 阅读 Git 仓库管理约束
+9. `members/<你的角色>/README.md` — 查看你的专属开发指南

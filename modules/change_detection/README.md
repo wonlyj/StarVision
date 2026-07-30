@@ -42,10 +42,13 @@ Output schema:
 - Missing production weights fail clearly. Use `mock_mode: true` only for smoke
   tests and center-dispatch integration.
 
-First-round supervised and pseudo-label artifacts remain historical evidence,
-but the old `change_detector_ca_best_distill.pth` is not accepted as proof of
-real knowledge distillation. The default path is `change_detector.pth` and must
-only be updated after the controlled second-round selection.
+The approved deployment is the second-round supervised `seed=42` checkpoint,
+installed as `change_detector.pth`. It passed the default-path real acceptance
+after evaluation on all 1,333 fixed validation pairs. The second-round distill
+`seed=17` candidate and all first-round artifacts remain audit evidence; they
+are not the default checkpoint. Selection, filename mapping, metrics, and
+acceptance evidence are indexed in
+[`docs/second-round-evaluation/change_detection/README.md`](../../docs/second-round-evaluation/change_detection/README.md).
 
 ## Data Preparation
 

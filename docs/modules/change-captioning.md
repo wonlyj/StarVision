@@ -22,13 +22,12 @@
 
 ## 2. 实现方案与接口契约
 
-### 第二轮训练状态
+### 当前部署状态
 
-第二轮保持双图输入、Schema 和共享 MLLM 运行时不变，已加入 English-first 训练、pair 级
-`changeflag` 分层、独立三类 seed、训练期 dev 和 changed/no-change 分层评测。正式 4090
-训练只能按 `docs/training-execution/change_captioning-round2/README.md` 执行；策略依据见
-`docs/second-round-improvement/change_captioning.md`。截至 2026-07-13，工程与执行包已合并，
-正式基线、筛选、3-seed、完整 val 与最终 adapter 尚未开始。
+第二轮保持双图输入、Schema 和共享 MLLM 运行时不变。队长已批准 seed17 rank32
+attention-only adapter，默认目录为 `modules/change_captioning/weights/lora_adapter`，本机固定
+30 条和默认路径真实验收通过。训练策略与冻结执行包继续作为复现依据，当前结果见
+`docs/second-round-evaluation/change_captioning/`。
 
 输入/输出字段的唯一事实源是
 [`docs/schemas/change-captioning.md`](../schemas/change-captioning.md)。本设计文档不复制

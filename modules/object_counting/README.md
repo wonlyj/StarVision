@@ -17,10 +17,11 @@
 
 ## 第二轮训练状态
 
-第二轮工程改进和 Linux RTX 4090 受控训练执行包已经合并到 `main`。当前受控输出已完成
-监督候选搜索、监督 3-seed 和 train-dev 阈值校准；teacher-audit 正等待独立
-LAE-DINO 教师输入。蒸馏 3-seed、完整 val×6、部署选择、MME 与最终生产权重尚未完成，
-本模块当前不能宣称第二轮指标达标。
+队长已批准第二轮 `distill seed=17` 作为默认部署权重，部署文件统一命名为
+`modules/object_counting/weights/object_detector.pth`；`distill seed=73` 保留为 fallback，
+但不会被默认配置自动加载。`seed=17` 已完成 200 条固定样本测评并通过默认路径真实验收。
+选型、fallback 逻辑、样例、文件名映射和验收证据统一见
+[`docs/second-round-evaluation/object_counting/README.md`](../../docs/second-round-evaluation/object_counting/README.md)。
 
 第二轮采用轻量多尺度学生检测器，并已实现：
 
@@ -45,7 +46,7 @@ LAE-DINO 教师输入。蒸馏 3-seed、完整 val×6、部署选择、MME 与�
 Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 `modules/object_counting/weights/`。
 
-## 当前交付结论
+## 第一轮历史记录
 
 队长本机 2026-07-09 扫描到的交付包包含两套权重:
 
@@ -54,7 +55,7 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 
 队长已将这两套训练结果产物统一确认为本模块第一轮训练结束标志。该结论不代表最终指标达标。
 
-当前对比结果为监督基线优于蒸馏方案:
+以下对比仅是第一轮结果，当时监督基线优于蒸馏方案：
 
 | 指标 | 监督基线 best | 蒸馏 best |
 | --- | ---: | ---: |
@@ -62,11 +63,9 @@ Git，放在本地或 AutoDL 服务器的 `modules/object_counting/outputs/` 或
 | MAE | 1.09 | 2.21 |
 | RMSE | 1.42 | 4.12 |
 
-因此近期集成展示应优先使用监督基线权重。当前项目内已有第一轮监督候选
-`modules/object_counting/weights/object_detector_best.pth`，但默认配置仍解析
-`modules/object_counting/weights/object_detector.pth`。两者尚未对齐，因此默认生产路径仍未落位；
-直接按默认配置运行仍会明确失败。若要启用默认生产路径，应由队长完成候选权重的选择和复制/重命名。
-第一轮 Accuracy 偏低；第二轮策略已实现，正式训练结果待回填。
+第一轮阶段曾建议近期展示优先使用监督基线；该建议已被第二轮批准结果取代。第一轮
+`object_detector_best.pth` 与蒸馏交付继续作为历史证据保留，不改变当前默认路径及
+`seed=73` fallback 逻辑。
 
 ## 数据准备
 

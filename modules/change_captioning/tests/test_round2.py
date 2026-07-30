@@ -406,13 +406,14 @@ def test_legacy_training_keeps_changed_weight_disabled_by_default():
 
 def test_execution_package_never_hashes_test_images_and_checks_dev_size():
     repository_root = Path(__file__).resolve().parents[3]
-    script = (
-        repository_root
-        / "docs/training-execution/change_captioning-round2/run_round2.sh"
-    ).read_text(encoding="utf-8")
+    package = repository_root / "docs/training-execution/change_captioning-round2"
+    script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    control_utils = (package / "control_utils.py").read_text(encoding="utf-8")
 
-    assert '"$DATA_ROOT/images/train"' in script
-    assert '"$DATA_ROOT/images/val"' in script
+    assert '"$CONTROL_UTILS" verify-image-tree "$MANIFEST" "$DATA_ROOT"' in script
+    assert 'data_root / "images" / "train"' in control_utils
+    assert 'data_root / "images" / "val"' in control_utils
+    assert 'data_root / "images" / "test"' not in control_utils
     assert 'find "$DATA_ROOT/images" -type f' not in script
     assert "--expected-samples 682" in script
 
@@ -487,6 +488,7 @@ def test_base_model_distribution_metadata_is_evidence_only():
         / "docs/training-execution/change_captioning-round2"
     )
     script = (package / "run_round2.sh").read_text(encoding="utf-8")
+    control_utils = (package / "control_utils.py").read_text(encoding="utf-8")
     manifest = json.loads(
         (package / "immutable-manifest.json").read_text(encoding="utf-8")
     )
@@ -500,8 +502,12 @@ def test_base_model_distribution_metadata_is_evidence_only():
         "configuration.json",
     }
     assert base_model["distribution_metadata_policy"]["record_inventory"] is True
-    assert "verify_base_model_inventory_policy" in script
-    assert "unexpected base-model file not covered by identity policy" in script
+    assert '"$CONTROL_UTILS" verify-base-model-inventory "$MANIFEST" "$BASE_MODEL"' in script
+    assert "def verify_base_model_inventory" in control_utils
+    assert (
+        "unexpected base-model file not covered by identity policy"
+        in control_utils
+    )
     assert "base_model_inventory.tsv" in script
     assert "full base-model tree" not in script
 

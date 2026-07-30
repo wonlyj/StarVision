@@ -1,7 +1,8 @@
 # visual_grounding 第二轮改进策略报告
 
 > 日期：2026-07-11
-> 状态：前五项代码已实现并通过模块回归；真实小样本训练已通过，完整第二轮参数筛选与正式评测待执行
+> 状态：**已执行的历史策略**。seed3407 best-mean-IoU 已获批准并部署；当前结果见
+> `docs/second-round-evaluation/visual_grounding/`。
 > 适用范围：`modules/visual_grounding/**`
 
 ## 1. 结论摘要

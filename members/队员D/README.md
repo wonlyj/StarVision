@@ -4,13 +4,15 @@
 
 | 模块 | 类型 | 当前第二轮状态 |
 |------|------|---------|
-| visual_grounding | MLLM 特征 + VG-Head v2 | 工程和受控 4090 执行包已合并；正式筛选、3-seed、完整 val 未开始 |
-| object_counting | 多尺度独立检测器 | 工程和受控 4090 执行包已合并；默认生产路径、正式搜索、3-seed、完整 val 未完成 |
+| visual_grounding | MLLM 特征 + VG-Head v2 | seed3407 best-mean-IoU 已部署并通过默认路径验收 |
+| object_counting | 多尺度独立检测器 | distill seed17 已部署并通过验收；seed73 fallback |
 
-## 当前阶段：受控第二轮训练
+## 当前阶段：第二轮部署完成
 
-本节优先于本文后续的通用开发/小样本命令。两个模块的第二轮工程已经完成，但没有正式指标或
-最终生产权重可报告。4090 训练机只能使用以下入口：
+两个模块的第二轮候选已经队长批准、替换到默认路径并通过真实验收。当前证据分别见
+`docs/second-round-evaluation/visual_grounding/` 和 `object_counting/`。
+
+如需重新训练，4090 训练机只能使用以下冻结入口：
 
 - `docs/training-execution/visual-grounding-round2/README.md`
 - `docs/training-execution/object-counting-round2/README.md`
@@ -38,8 +40,8 @@ git fetch origin
 git rebase origin/main
 ```
 
-> 注意：本文中的通用开发命令只用于代码维护与小样本验证。正式第二轮参数、精度和阶段门禁以两个
-> 受控执行包为准，不得自行变更。
+> 注意：本文中的通用开发命令只用于代码维护与小样本验证。重新训练的参数、精度和阶段门禁以
+> 两个冻结受控执行包为准，不得自行变更。
 
 ## 模块文档
 

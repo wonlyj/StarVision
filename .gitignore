@@ -36,6 +36,7 @@ outputs/
 runs/
 wandb/
 checkpoints/
+.evaluation-artifacts/
 *.log
 
 # ──── 环境变量 ────

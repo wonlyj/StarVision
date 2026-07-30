@@ -1,12 +1,14 @@
 # image_captioning 训练结果记录
 
-> 记录日期: 2026-07-04
+> 首轮记录日期: 2026-07-04
+> 最近复核日期: 2026-07-31
 > 模块负责人: 队员C
-> 训练产物来源: `C:\Users\Administrator\Desktop\模块训练结果\image_captioning_delivery`
+> 第一轮产物标识: `<FIRST_ROUND_DELIVERY_ROOT>/image_captioning_delivery`
 
 ## 队长口径
 
-当前交付 LoRA adapter 和真实验收报告视为 `image_captioning` 第一轮训练结束标志。该结论不等于最终效果达标；后续仍需复查 BLEU/CIDEr/CHAIR 等指标口径、整理展示样例，并优化真实推理耗时。
+当前 LoRA adapter 和真实验收报告继续作为 `image_captioning` 第一轮部署证据。本模块未参加
+本次五模块第二轮；后续仍需复查 BLEU/CIDEr/CHAIR 指标口径、整理展示样例并优化耗时。
 
 ## 产物放置
 
@@ -94,7 +96,7 @@ ca53354 fix(image_captioning): clean generation kwargs (#14)
 队长侧真实权重验收报告:
 
 ```text
-docs/training-results/image_captioning_real_acceptance.json
+docs/first-round-evaluation/acceptance/image_captioning.json
 ```
 
 本次验收使用 `accept_module.py --module image_captioning --real` 加载本地 Qwen2-VL-2B-Instruct 与 `modules/image_captioning/weights/lora_adapter/`，确认真实 `module.__call__` 输出符合 Schema。
@@ -102,14 +104,14 @@ docs/training-results/image_captioning_real_acceptance.json
 队长侧 2026-07-04 复验命令:
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' scripts\accept_module.py `
+python scripts\accept_module.py `
   --module image_captioning `
   --real `
   --input-file modules\image_captioning\tests\fixtures\smoke_input.json `
   --set orchestrator.mllm_model=models/Qwen2-VL-2B-Instruct `
   --set orchestrator.mllm_local_files_only=true `
   --json `
-  --output docs\training-results\image_captioning_real_acceptance.json
+  --output docs\first-round-evaluation\acceptance\image_captioning.json
 ```
 
 复验结果:
@@ -126,5 +128,5 @@ docs/training-results/image_captioning_real_acceptance.json
 
 1. 在本地保留 `modules/image_captioning/weights/lora_adapter/` 用于真实推理和评测。
 2. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
-3. 当前第一轮训练已结束，但第二轮仍需围绕指标口径、样例质量和真实推理耗时继续改进。
+3. 本模块未参加本次五模块第二轮；后续改进仍围绕指标口径、样例质量和真实推理耗时。
 4. 所有模块训练产物收齐后，统一决定 Git LFS、Release 附件或外部分发策略。

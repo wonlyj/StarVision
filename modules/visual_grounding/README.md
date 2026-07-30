@@ -43,11 +43,11 @@ Mock 输出确定且 CPU 可运行，仅用于验证接口和 Schema，不代表
 modules/visual_grounding/weights/grounding_head.pth
 ```
 
-队长本机当前已经存在该默认权重文件。它来自第一轮 VRSBench Referring 训练，可用于默认
-路径验收；但该轮 Acc@0.5、Acc@0.7 和 Mean IoU 均未达到目标，因此只能作为可运行基线，
-不能作为最终效果结论。队长已将当前 `grounding_head.pth` 确认为本模块第一轮训练结束标志；
-第二轮代码和 Linux RTX 4090 受控训练执行包已经合并，但正式筛选、3-seed 复现和完整 val
-尚未开始；默认路径在替换为验证集更优权重前仍保留第一轮生产基线。
+当前默认文件是队长批准的第二轮 `seed=3407 best-mean-IoU` 权重，部署时统一重命名为
+`grounding_head.pth`。该权重已完成 100 条固定样本测评并通过默认路径真实验收。第一轮权重
+及第二轮未选候选继续保留为审计证据，不作为默认部署文件。选型、样例、文件名映射和验收
+证据统一见
+[`docs/second-round-evaluation/visual_grounding/README.md`](../../docs/second-round-evaluation/visual_grounding/README.md)。
 
 生产模式要求：
 
