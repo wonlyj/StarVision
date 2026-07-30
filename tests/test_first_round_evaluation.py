@@ -21,10 +21,10 @@ def test_real_weight_defaults_resolve_to_delivered_artifacts() -> None:
     config = build_module_configs(load_config())
 
     assert config["change_detection"]["checkpoint"].endswith(
-        "change_detector_ca_best_distill.pth"
+        "change_detector.pth"
     )
     assert config["object_counting"]["checkpoint"].endswith(
-        "object_detector_best.pth"
+        "object_detector.pth"
     )
 
 

@@ -26,7 +26,7 @@ modules:
     enabled: true
     mock_mode: false
     model: "tinycd"              # tinycd | mcinet | changeformer_lite
-    checkpoint: "modules/change_detection/weights/change_detector_ca_best_distill.pth"
+    checkpoint: "modules/change_detection/weights/change_detector.pth"
     device: "cuda:0"
     precision: "fp16"
     confidence_threshold: 0.5
@@ -79,7 +79,7 @@ modules:
     enabled: true
     mock_mode: false
     detector: "yolo_nano"
-    checkpoint: "modules/object_counting/weights/object_detector_best.pth"
+    checkpoint: "modules/object_counting/weights/object_detector.pth"
     min_confidence: 0.3
 
 # ──── 数据集路径（根据实际情况修改）────
