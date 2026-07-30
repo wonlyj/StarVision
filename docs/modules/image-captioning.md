@@ -21,6 +21,12 @@
 
 ## 2. 接口契约
 
+### 当前部署状态
+
+`image_captioning` 未参加 2026-07 的五模块第二轮训练，继续使用
+`modules/image_captioning/weights/lora_adapter` 下的第一轮 adapter。第一轮默认路径真实验收
+保存在 `docs/first-round-evaluation/acceptance/image_captioning.json`。
+
 输入/输出字段的唯一事实源是
 [`docs/schemas/image-captioning.md`](../schemas/image-captioning.md)。模块不得复制或扩展
 Schema，也不得覆写 `BaseModule.__call__`。

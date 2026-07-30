@@ -1,0 +1,64 @@
+{
+  "module": "change_captioning",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-07-30T21:48:31.9511111+08:00",
+  "selected": {
+    "selection_name": "seed17_rank32_attention_only",
+    "model_seed": 17,
+    "lora_rank": 32,
+    "lora_alpha": 64,
+    "target_modules": "attention_only",
+    "learning_rate": 0.0002,
+    "source_adapter": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\change_captioning-round2-delivery\\models\\seed-17",
+    "adapter_model_sha256": "19210bcae586431aa7e1cefeb60160cd26843ab6d5450ba6f266b3e8e935289c",
+    "planned_project_path": "modules/change_captioning/weights/lora_adapter"
+  },
+  "delivery_selection": {
+    "decision": "approved",
+    "selection_file": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\change_captioning-round2-delivery\\approvals\\checkpoint-selection.json",
+    "delivery_immutable_manifest_sha256": "1f5769e2f27719786cfbb17b026f3fd5abd56ef3a85e923b8ae88dcf25744139",
+    "dev_bleu_4": 0.6116,
+    "dev_changed_bleu_4": 0.3024
+  },
+  "delivery_full_val": {
+    "dataset": "LEVIR-MCI",
+    "evaluated_pairs": 1333,
+    "bleu_4": 0.603542,
+    "meteor": 0.759116,
+    "rouge_l": 0.742339,
+    "cider_d": 0.65919,
+    "changed_bleu_4": 0.2527,
+    "changed_meteor": 0.5524,
+    "change_state_accuracy": 0.9092
+  },
+  "local_deployment_evaluation": {
+    "environment": "NVIDIA GeForce RTX 5060",
+    "evaluated_samples": 30,
+    "failed_samples": 0,
+    "bleu_4": 0.578883,
+    "meteor": 0.723238,
+    "rouge_l": 0.711188,
+    "cider_d": 0.632316,
+    "p95_inference_ms": 1705.53,
+    "cuda_peak_allocated_mib": 1559.217,
+    "report": "docs/second-round-evaluation/change_captioning/evaluation-seed17.json"
+  },
+  "test_disposition": {
+    "status": "closed",
+    "change_captioning_tests": "45 passed",
+    "full_repository_tests": "382 passed, 22 warnings",
+    "package_checksums": "7/7 OK",
+    "report": "docs/second-round-evaluation/change_captioning/test-disposition.md"
+  },
+  "rationale": "The training delivery formally selected seed 17, it leads the three-seed dev BLEU-4 and changed BLEU-4 comparison, it completed 30 of 30 local RTX 5060 deployment samples, and the two stale execution-package tests have been corrected without weakening the runtime gates.",
+  "replacement_status": "copied_and_default_path_accepted",
+  "replacement": {
+    "completed_at": "2026-07-30T22:01:59.6773315+08:00",
+    "project_path": "modules/change_captioning/weights/lora_adapter",
+    "config_path": "modules/change_captioning/weights/lora_adapter",
+    "acceptance_status": "pass",
+    "acceptance_report": "docs/second-round-evaluation/change_captioning/post-replacement-acceptance.json",
+    "backup_path": ".evaluation-artifacts/second-round/pre-replacement-backup-20260730-2152/modules/change_captioning/weights/lora_adapter"
+  }
+}

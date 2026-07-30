@@ -1,0 +1,192 @@
+{
+  "status": "pass",
+  "reports": [
+    {
+      "module": "change_detection",
+      "status": "pass",
+      "passed": true,
+      "checks": [
+        {
+          "name": "train_script",
+          "status": "pass",
+          "message": "main(['--dry-run']) completed successfully",
+          "details": {}
+        },
+        {
+          "name": "evaluate_script",
+          "status": "pass",
+          "message": "main(['--dry-run']) completed successfully",
+          "details": {}
+        },
+        {
+          "name": "module_import",
+          "status": "pass",
+          "message": "Imported modules.change_detection.src.module.ChangeDetectionModule",
+          "details": {}
+        },
+        {
+          "name": "base_module",
+          "status": "pass",
+          "message": "ChangeDetectionModule inherits BaseModule",
+          "details": {}
+        },
+        {
+          "name": "abstract_methods",
+          "status": "pass",
+          "message": "All BaseModule abstract methods are implemented",
+          "details": {}
+        },
+        {
+          "name": "module_name",
+          "status": "pass",
+          "message": "module_name is 'change_detection'",
+          "details": {}
+        },
+        {
+          "name": "description",
+          "status": "pass",
+          "message": "description is present",
+          "details": {}
+        },
+        {
+          "name": "version",
+          "status": "pass",
+          "message": "version is 0.1.0",
+          "details": {}
+        },
+        {
+          "name": "base_call",
+          "status": "pass",
+          "message": "BaseModule.__call__ is preserved",
+          "details": {}
+        },
+        {
+          "name": "input_schema",
+          "status": "pass",
+          "message": "input_schema is valid JSON Schema Draft-07",
+          "details": {}
+        },
+        {
+          "name": "output_schema",
+          "status": "pass",
+          "message": "output_schema is valid JSON Schema Draft-07",
+          "details": {}
+        },
+        {
+          "name": "input_additional_properties",
+          "status": "pass",
+          "message": "Schema rejects undeclared input fields",
+          "details": {}
+        },
+        {
+          "name": "input_required_fields",
+          "status": "pass",
+          "message": "All required inputs are declared in properties",
+          "details": {}
+        },
+        {
+          "name": "common_output_fields",
+          "status": "pass",
+          "message": "output_schema contains all common fields",
+          "details": {}
+        },
+        {
+          "name": "common_output_required",
+          "status": "pass",
+          "message": "All common output fields are required",
+          "details": {}
+        },
+        {
+          "name": "canonical_input_schema",
+          "status": "pass",
+          "message": "input_schema matches change-detection.md",
+          "details": {}
+        },
+        {
+          "name": "canonical_output_schema",
+          "status": "pass",
+          "message": "output_schema matches change-detection.md",
+          "details": {}
+        },
+        {
+          "name": "smoke_instantiation",
+          "status": "pass",
+          "message": "Module instantiated successfully",
+          "details": {}
+        },
+        {
+          "name": "smoke_registration",
+          "status": "pass",
+          "message": "Module registered in ToolRegistry",
+          "details": {}
+        },
+        {
+          "name": "smoke_input",
+          "status": "pass",
+          "message": "Smoke input matches input_schema",
+          "details": {}
+        },
+        {
+          "name": "smoke_common_output",
+          "status": "pass",
+          "message": "Smoke output contains common fields",
+          "details": {}
+        },
+        {
+          "name": "smoke_output_schema",
+          "status": "pass",
+          "message": "Smoke output matches output_schema",
+          "details": {}
+        },
+        {
+          "name": "real_instantiation",
+          "status": "pass",
+          "message": "Module instantiated successfully",
+          "details": {}
+        },
+        {
+          "name": "real_registration",
+          "status": "pass",
+          "message": "Module registered in ToolRegistry",
+          "details": {}
+        },
+        {
+          "name": "real_input",
+          "status": "pass",
+          "message": "Real input matches input_schema",
+          "details": {}
+        },
+        {
+          "name": "real_common_output",
+          "status": "pass",
+          "message": "Real output contains common fields",
+          "details": {}
+        },
+        {
+          "name": "real_output_schema",
+          "status": "pass",
+          "message": "Real output matches output_schema",
+          "details": {}
+        },
+        {
+          "name": "real_performance",
+          "status": "pass",
+          "message": "Real module call completed",
+          "details": {
+            "inference_time_ms": 4.71,
+            "cuda_peak_allocated_mib": 49.59,
+            "output_keys": [
+              "change_mask_data",
+              "changed_objects",
+              "estimated_miou",
+              "inference_time_ms",
+              "module",
+              "module_version",
+              "status"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

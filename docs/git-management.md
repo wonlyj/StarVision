@@ -2,7 +2,7 @@
 
 > **适用对象**: 全体队员 + 所有 AI 编程 Agent  
 > **强制执行**: 违反以下规则将导致 PR 被拒绝合并  
-> **版本**: v1.0 | 2026年6月
+> **版本**: v1.1 | 2026年7月31日
 
 ---
 
@@ -103,7 +103,7 @@ git push origin feat/change-detection
 |------|------|------|
 | **日常训练** | ❌ 不上传 | 训练中间产物（.pth/.safetensors）放本地，重训即变，无需版本管理 |
 | **队内共享** | U盘/群文件 | 队友之间互相拷贝 `modules/<模块>/weights/` 目录 |
-| **最终提交** | ✅ Git LFS | 所有模块训练完毕、评测通过后，最终版权重通过 Git LFS 上传 |
+| **最终发布** | 队长决定 | Git LFS、Release、模型 Hub 或离线包均需在最终发布前审批 |
 
 #### 训练阶段（不上传）
 
@@ -111,34 +111,58 @@ git push origin feat/change-detection
 
 ```
 modules/<模块>/weights/
-├── lora_adapter/              ← LoRA 模块产物 (~40MB)
+├── lora_adapter/              ← LoRA 模块产物（大小以实测为准）
 │   ├── adapter_config.json
 │   └── adapter_model.safetensors
-├── change_detector.pth        ← 独立模块产物 (~10MB)
+├── change_detector.pth        ← 独立模块产物
 └── ...
 ```
 
 这些文件**不提交**，因为：
 - 每次重训都会变化，没有版本管理意义
-- 累计 ~180MB，频繁 push 浪费 Git LFS 带宽
+- 权重和 sidecar 体积随模块变化，频繁 push 会污染代码审查和发布身份
 - `.gitignore` 已排除 `*.pth` `*.pt` `*.safetensors` `*.ckpt`
 
-#### 最终提交阶段（上传）
+#### 最终发布阶段
 
-所有模块评测通过后，队长统一收集**最终版权重**，放入各模块 `weights/` 目录，通过 Git LFS 上传：
-
-```bash
-# 最终版本提交（仅队长执行）
-git lfs track "modules/*/weights/*.pth"
-git lfs track "modules/*/weights/*.safetensors"
-git add modules/*/weights/
-git commit -m "release: final model weights for all modules"
-git push origin main
-```
+所有模块评测通过后，队长统一冻结最终权重 SHA256、默认文件名、发布介质和下载说明。普通
+Git 继续不提交权重。只有队长明确选择 Git LFS 并完成仓库容量、带宽和许可证评估后，才可
+建立单独发布分支和 PR；不得直接在 `main` 上执行 `git add modules/*/weights/`。
 
 #### 基座模型（永远不上传）
 
 Qwen2-VL-2B-Instruct（4.2GB）**永远不进入仓库**。队员从 ModelScope 下载或 U盘互传。
+
+### 2.6 文件删除与团队同步
+
+Git 通过提交记录“已跟踪文件被删除”。删除共享文件时：
+
+```bash
+git switch -c docs/<topic>
+git rm path/to/tracked-file
+git commit -m "docs(scope): remove obsolete file"
+git push origin docs/<topic>
+# 通过 PR 合入 main
+```
+
+队员在本地 `main` 工作区干净时同步：
+
+```bash
+git fetch origin
+git switch main
+git pull --ff-only origin main
+```
+
+新 `main` 中已经删除的**已跟踪文件**会在本地自动移除。以下情况不会被 pull 静默清理：
+
+- 队员已修改该文件但未提交：Git 通常拒绝 pull 或产生 modify/delete 冲突，应先提交、stash
+  或另存；
+- 文件是 untracked 或 ignored：Git 不负责删除；
+- 目录为空：Git 不跟踪空目录，其他电脑上的自建空目录可以继续存在。
+
+需要检查未跟踪文件时先运行 `git clean -nd` 预览；未经逐项确认不得运行破坏性的 clean。
+是否与远端提交同步可用 `git rev-list --left-right --count main...origin/main` 验证，但该命令
+不代表本地工作区没有未提交或未跟踪文件，仍须同时检查 `git status --short`。
 
 ---
 

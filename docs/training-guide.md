@@ -1,6 +1,6 @@
 # 训练指南 — QLoRA 量化微调
 
-> **版本**: v1.2
+> **版本**: v1.3
 > **创建日期**: 2026年6月  
 > **适用范围**: 队员B/C/D 的 MLLM 模块训练（变化描述、图像描述、视觉问答）
 
@@ -8,17 +8,18 @@
 
 ## 受控训练入口
 
-本指南的 QLoRA 内容适用于 MLLM/LoRA 模块及开发期参考。`visual_grounding` 和
-`change_captioning`、`visual_qa`、`visual_grounding` 与 `object_counting` 的第二轮正式 4090 训练
-不使用本文的泛化脚本或参数建议，必须分别执行：
+本指南的 QLoRA 内容适用于 MLLM/LoRA 模块及开发期参考。五个模块的第二轮训练已经完成；
+如需重新训练，不得使用本文的泛化脚本或参数建议，必须从
+[`training-execution/README.md`](training-execution/README.md) 进入对应冻结执行包：
 
+- `docs/training-execution/change_detection-round2/README.md`
 - `docs/training-execution/change_captioning-round2/README.md`
 - `docs/training-execution/visual_qa-round2/README.md`
 - `docs/training-execution/visual-grounding-round2/README.md`
 - `docs/training-execution/object-counting-round2/README.md`
 
-这些执行包固定数据划分、训练矩阵、只读源码/仅输出可写边界和人工最终选型门禁。小样本 smoke、
-开发期训练或本指南中的示例不能替代阶段 A 筛选、3-seed 复现或完整 val。
+这些执行包固定数据划分、训练矩阵、只读源码/仅输出可写边界和人工最终选型门禁。当前结果见
+`docs/second-round-evaluation/`；小样本 smoke 或本指南示例不能替代冻结流程。
 
 ---
 
@@ -136,20 +137,15 @@ conda create -n starvision python=3.11 -y
 conda activate starvision
 ```
 
-项目负责人本机统一解释器：
-
-```text
-D:\anaconda3\envs\starvision\python.exe
-```
-
-所有 `pip`、训练和评测命令必须通过目标环境的 `python -m ...` 执行，避免把依赖
+所有队员先激活自己机器上的 `starvision` 环境。所有 `pip`、训练和评测命令必须通过目标
+环境的 `python -m ...` 执行，避免把依赖
 安装到系统 Python。
 
 ### 3.2 安装依赖
 
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m pip install -r requirements.txt
-& 'D:\anaconda3\envs\starvision\python.exe' -m pip check
+```bash
+python -m pip install -r requirements.txt
+python -m pip check
 ```
 
 负责人环境已验证的核心运行栈（2026-06-24）：
@@ -589,7 +585,7 @@ python scripts/accept_module.py \
   --module <module> \
   --real \
   --input-file modules/<module>/tests/fixtures/smoke_input.json \
-  --output docs/training-results/<module>_real_acceptance.json
+  --output docs/<round>-evaluation/<module>/post-replacement-acceptance.json
 ```
 
 验收标准:
@@ -597,7 +593,7 @@ python scripts/accept_module.py \
 - `generate()` 不接收 `prompt`、`language`、`style`、`question` 等辅助字段。
 - processor 输出的 tensor 必须移动到真实模型设备。
 - `mock_mode=false` 时缺权重/adapter 必须明确失败，不能静默回退 mock。
-- 验收报告必须写入 `docs/training-results/`，与训练摘要一起提交。
+- 验收报告必须写入对应轮次评测目录，并由训练结果文档引用。
 
 ### 8.3 蒸馏模块交付要求
 

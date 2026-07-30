@@ -1,0 +1,207 @@
+{
+  "module": "visual_grounding",
+  "status": "pass",
+  "dataset": "VRSBench",
+  "split": "val",
+  "data": {
+    "evaluated_samples": 100,
+    "requested_samples": 100,
+    "failed_samples": 0
+  },
+  "weights": {
+    "configured_path": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_grounding\\weights\\replicate\\grounding_head_best_mean_iou_seed3407.pth",
+    "files": [
+      {
+        "path": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_grounding\\weights\\replicate\\grounding_head_best_mean_iou_seed3407.pth",
+        "bytes": 41642520,
+        "sha256": "ffe3a6d662a775e0bedeaa6360a24381d6276e6a1f2968e2bf4de22808e8df17"
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.11.15",
+    "torch": "2.11.0+cu128",
+    "cuda": "12.8",
+    "gpu": "NVIDIA GeForce RTX 5060"
+  },
+  "metrics": {
+    "acc_at_0.5": 0.58,
+    "acc_at_0.7": 0.44,
+    "mean_iou": 0.544276,
+    "uniqueness_accuracy": 0.95
+  },
+  "performance": {
+    "samples": 100,
+    "total_inference_s": 18.942,
+    "mean_inference_ms": 189.417,
+    "median_inference_ms": 134.438,
+    "p95_inference_ms": 140.406,
+    "throughput_samples_per_s": 5.279346
+  },
+  "resources": {
+    "cuda_peak_allocated_mib": 1574.463,
+    "cuda_peak_reserved_mib": 1646.0,
+    "nvidia_smi_samples": 35,
+    "nvidia_smi_max_utilization_percent": 92.0,
+    "nvidia_smi_max_memory_used_mib": 2932.0,
+    "nvidia_smi_max_power_draw_w": 109.49
+  },
+  "failures": [],
+  "sample_pairs": [
+    {
+      "id": "grounding:05872_0000:0",
+      "inference_time_ms": 5543.262,
+      "image": "datasets/VRSBench/Images_val/05872_0000.png",
+      "referring_expression": "The expressway toll station is located at the bottom edge of the image.",
+      "ground_truth_bbox": [
+        0.501953125,
+        0.80078125,
+        0.8203125,
+        1.0
+      ],
+      "prediction_bbox": [
+        0.5004648566246033,
+        0.807169497013092,
+        0.8075684905052185,
+        1.0
+      ],
+      "iou": 0.925001
+    },
+    {
+      "id": "grounding:06148_0000:0",
+      "inference_time_ms": 139.58,
+      "image": "datasets/VRSBench/Images_val/06148_0000.png",
+      "referring_expression": "The tennis court located on the left side of the image.",
+      "ground_truth_bbox": [
+        0.271484375,
+        0.533203125,
+        0.50390625,
+        1.0
+      ],
+      "prediction_bbox": [
+        0.2676830291748047,
+        0.5107365846633911,
+        0.4981738328933716,
+        1.0
+      ],
+      "iou": 0.916596
+    },
+    {
+      "id": "grounding:06195_0000:0",
+      "inference_time_ms": 133.822,
+      "image": "datasets/VRSBench/Images_val/06195_0000.png",
+      "referring_expression": "The stadium with a running track is located in the bottom right quadrant of the image.",
+      "ground_truth_bbox": [
+        0.419921875,
+        0.498046875,
+        1.0,
+        0.953125
+      ],
+      "prediction_bbox": [
+        0.43716996908187866,
+        0.49900585412979126,
+        1.0,
+        0.971195638179779
+      ],
+      "iou": 0.932301
+    },
+    {
+      "id": "grounding:06353_0000:0",
+      "inference_time_ms": 138.382,
+      "image": "datasets/VRSBench/Images_val/06353_0000.png",
+      "referring_expression": "The expressway service area in the image is located to the left of a straight highway.",
+      "ground_truth_bbox": [
+        0.205078125,
+        0.482421875,
+        0.708984375,
+        1.0
+      ],
+      "prediction_bbox": [
+        0.24636076390743256,
+        0.41273313760757446,
+        0.7138659358024597,
+        1.0
+      ],
+      "iou": 0.809158
+    },
+    {
+      "id": "grounding:06583_0000:0",
+      "inference_time_ms": 135.016,
+      "image": "datasets/VRSBench/Images_val/06583_0000.png",
+      "referring_expression": "The train station is visible as a vertical structure with parallel lines in the center of the image.",
+      "ground_truth_bbox": [
+        0.443359375,
+        0.404296875,
+        0.74609375,
+        1.0
+      ],
+      "prediction_bbox": [
+        0.4694996476173401,
+        0.33298006653785706,
+        0.6950226426124573,
+        1.0
+      ],
+      "iou": 0.683955
+    },
+    {
+      "id": "grounding:06694_0000:1",
+      "inference_time_ms": 134.41,
+      "image": "datasets/VRSBench/Images_val/06694_0000.png",
+      "referring_expression": "The slightly smaller tennis court is located below and to the right of the larger court.",
+      "ground_truth_bbox": [
+        0.869140625,
+        0.529296875,
+        1.0,
+        0.896484375
+      ],
+      "prediction_bbox": [
+        0.8710182905197144,
+        0.5796399116516113,
+        1.0,
+        0.8938992023468018
+      ],
+      "iou": 0.843575
+    },
+    {
+      "id": "grounding:06774_0000:1",
+      "inference_time_ms": 135.956,
+      "image": "datasets/VRSBench/Images_val/06774_0000.png",
+      "referring_expression": "The vehicle is located at the lower right corner of the image.",
+      "ground_truth_bbox": [
+        0.73828125,
+        0.87109375,
+        0.8125,
+        0.943359375
+      ],
+      "prediction_bbox": [
+        0.7298842072486877,
+        0.8705577850341797,
+        0.8171811699867249,
+        0.9535064697265625
+      ],
+      "iou": 0.74069
+    },
+    {
+      "id": "grounding:06853_0000:2",
+      "inference_time_ms": 134.581,
+      "image": "datasets/VRSBench/Images_val/06853_0000.png",
+      "referring_expression": "The vehicle located on the middle-right side of the road.",
+      "ground_truth_bbox": [
+        0.75,
+        0.431640625,
+        0.8125,
+        0.58984375
+      ],
+      "prediction_bbox": [
+        0.7507047653198242,
+        0.43982136249542236,
+        0.8150014877319336,
+        0.5746641159057617
+      ],
+      "iou": 0.814928
+    }
+  ],
+  "wall_time_s": 19.26,
+  "evaluation_round": "second",
+  "candidate": "best_mean_iou_seed3407"
+}

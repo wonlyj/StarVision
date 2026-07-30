@@ -95,16 +95,19 @@ initialization and trainer sampling.
 
 ### Round-two status
 
-As of 2026-07-13, the English-first compact-LoRA implementation and controlled
-Linux RTX 4090 execution package are merged into `main`. The package is ready
-for preflight, but the round-two baseline, screens, three-seed training, full
-official validation, resource measurement, and final production adapter have
-not started.
+The approved round-two deployment is `seed=17`, rank 32, attention-only. Its
+adapter is installed at the default repository-relative path
+`modules/change_captioning/weights/lora_adapter` and has passed default-path
+real acceptance. The two pre-existing tests whose old assumptions conflict
+with the selected adapter have an explicit disposition record. Selection,
+test disposition, samples, and acceptance evidence are indexed in
+[`docs/second-round-evaluation/change_captioning/README.md`](../../docs/second-round-evaluation/change_captioning/README.md).
 
 The command below supports local development and compatibility checks. Formal
 round-two work must use
 `docs/training-execution/change_captioning-round2/README.md` as the sole entry
-point and must stop at every human approval gate.
+point for reproducing the completed controlled run; its approval gates remain
+part of the audit trail and must not be bypassed in a future rerun.
 
 Run QLoRA training on AutoDL after preparing the JSONL file:
 

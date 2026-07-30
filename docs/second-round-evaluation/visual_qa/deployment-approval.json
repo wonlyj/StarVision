@@ -1,0 +1,43 @@
+{
+  "module": "visual_qa",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-07-30T21:50:05.8730641+08:00",
+  "selected": {
+    "selection_name": "clean_weak_rebalance_v1_seed42",
+    "candidate": "clean_weak_rebalance_v1",
+    "model_seed": 42,
+    "source_adapter": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_qa\\weights\\selected\\adapter",
+    "adapter_model_sha256": "4ccb07719df1d5b0647f30dcf7d240da25581c66b685f60da27142b2c268b93a",
+    "planned_project_path": "modules/visual_qa/weights/lora_adapter"
+  },
+  "delivery_selection": {
+    "decision": "approved",
+    "selection_file": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_qa\\approvals\\final_selection.json",
+    "immutable_manifest_sha256": "dd5cf7e54ff4c8e77d314ccc9eb5e1d9784dad3985b8358be73a9c8d6a473990",
+    "strict_dev_accuracy": 0.672218,
+    "equivalent_dev_accuracy": 0.686525,
+    "dev_samples": 8527,
+    "selection_tradeoff": "Reasoning improved by 4.3 percentage points versus uniform, while direction regressed by 4.0 percentage points; the delivery approval accepted this weak-type tradeoff."
+  },
+  "local_deployment_evaluation": {
+    "environment": "NVIDIA GeForce RTX 5060",
+    "evaluated_samples": 48,
+    "failed_samples": 0,
+    "accuracy": 0.708333,
+    "p95_inference_ms": 624.482,
+    "cuda_peak_allocated_mib": 2023.135,
+    "report": "docs/second-round-evaluation/visual_qa/evaluation-seed42.json",
+    "scope_note": "This fixed-sample deployment evaluation is not an official full-val evaluation."
+  },
+  "rationale": "The training delivery formally selected clean_weak_rebalance_v1 seed 42, the complete adapter directory is present, and it completed 48 of 48 local RTX 5060 deployment samples through the current project module.",
+  "replacement_status": "copied_and_default_path_accepted",
+  "replacement": {
+    "completed_at": "2026-07-30T22:01:59.6773315+08:00",
+    "project_path": "modules/visual_qa/weights/lora_adapter",
+    "config_path": "modules/visual_qa/weights/lora_adapter",
+    "acceptance_status": "pass",
+    "acceptance_report": "docs/second-round-evaluation/visual_qa/post-replacement-acceptance.json",
+    "backup_path": ".evaluation-artifacts/second-round/pre-replacement-backup-20260730-2152/modules/visual_qa/weights/lora_adapter"
+  }
+}

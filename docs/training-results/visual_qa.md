@@ -1,12 +1,18 @@
 # visual_qa 训练结果记录
 
-> 记录日期: 2026-07-04
+> 首轮记录日期: 2026-07-04
+> 最近复核日期: 2026-07-31
 > 模块负责人: 队员C
-> 训练产物来源: `C:\Users\Administrator\Desktop\模块训练结果\visual_qa_delivery`
+> 第一轮产物标识: `<FIRST_ROUND_DELIVERY_ROOT>/visual_qa_delivery`
+> 第二轮产物标识: `<ROUND2_DELIVERY_ROOT>/visual_qa`
 
-## 队长口径
+## 当前口径
 
-当前交付 LoRA adapter 和交付包路径真实验收视为 `visual_qa` 第一轮训练结束标志。该结论不等于最终效果达标；后续需要补默认 adapter 路径复验，并重点关注 direction、size、position、object_category 等弱项。
+队长已批准第二轮 clean_weak_rebalance_v1 seed42 adapter。权重已替换到
+`modules/visual_qa/weights/lora_adapter`，48 条固定题型样本和默认路径真实验收通过。
+固定样本中 reasoning 仅 4 条，结果不得外推为官方完整 val。
+
+## 第一轮历史产物
 
 ## 产物放置
 
@@ -35,8 +41,8 @@ modules/visual_qa/weights/lora_adapter/
 modules/visual_qa/weights/lora_adapter/
 ```
 
-此前 2026-07-04 的真实验收命令使用交付包绝对路径覆盖 `modules.visual_qa.adapter_path`；若要证明
-默认配置也可运行，应再用默认路径复验一次。权重、tokenizer sidecar 和训练产物仍不提交普通 Git。
+2026-07-04 的第一轮真实验收曾使用交付包绝对路径覆盖 adapter；第二轮替换后已完成不覆盖
+adapter 的默认路径复验。权重、tokenizer sidecar 和训练产物仍不提交普通 Git。
 
 ## 训练摘要
 
@@ -96,27 +102,13 @@ python3 -u -m modules.visual_qa.scripts.train \
 
 ## 推理路径验收
 
-队长侧真实权重验收报告:
+第一轮队长侧真实权重验收已由第二轮默认路径报告取代。当前报告：
 
 ```text
-docs/training-results/visual_qa_real_acceptance.json
+docs/second-round-evaluation/visual_qa/post-replacement-acceptance.json
 ```
 
-队长侧 2026-07-04 验收命令:
-
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' scripts\accept_module.py `
-  --module visual_qa `
-  --real `
-  --input-file modules\visual_qa\tests\fixtures\smoke_input.json `
-  --set orchestrator.mllm_model=models/Qwen2-VL-2B-Instruct `
-  --set orchestrator.mllm_local_files_only=true `
-  --set modules.visual_qa.adapter_path='C:\Users\Administrator\Desktop\模块训练结果\visual_qa_delivery\lora_adapter' `
-  --json `
-  --output docs\training-results\visual_qa_real_acceptance.json
-```
-
-验收结果:
+第一轮验收结果（历史）:
 
 | 项目 | 结果 |
 | --- | --- |
@@ -126,16 +118,16 @@ docs/training-results/visual_qa_real_acceptance.json
 | 输出 Schema | PASS |
 | 产物是否进入普通 Git | 否 |
 
-## 后续动作
+## 第一轮结束时的后续动作（历史）
 
 1. 保留 `modules/visual_qa/weights/lora_adapter/` 作为队长本机默认生产路径。
-2. 补一次不覆盖 `adapter_path` 的默认配置真实验收。
+2. 补一次不覆盖 `adapter_path` 的默认配置真实验收（第二轮替换后已完成）。
 3. 不提交 adapter 权重和 tokenizer/processor sidecar 到普通 Git。
 4. 二轮从基座重新初始化 LoRA，不续训受污染的第一轮 adapter。
 5. 按 `docs/second-round-improvement/visual_qa.md` 与受控执行包完成两候选筛选；
    在人工 selection 前不运行其余 seed 或完整官方 eval。
 
-## 第二轮开发阶段状态（2026-07-13）
+## 第二轮工程历史阶段（截至 2026-07-13）
 
 - 第二轮工程和 `docs/training-execution/visual_qa-round2/` 受控执行包已合并到 `main`；
   训练机只能从该执行包的 preflight 开始。
@@ -148,5 +140,20 @@ docs/training-results/visual_qa_real_acceptance.json
   refusal 可计算状态。
 - 已核验 MME Remote Sensing 子集 3,738 条，但其只覆盖 position/color/quantity，
   E/refusal 仅 14 条，因此不进入本轮主筛选矩阵。
-- 本机 dry-run 与真实 8-bit init-only 成功；尚未执行正式训练 step、4090 搜索、
+- 当时本机 dry-run 与真实 8-bit init-only 成功；当时尚未执行正式训练 step、4090 搜索、
   三 seed、完整 val、正式资源测量或最终生产权重。
+
+## 第二轮本机部署审计（2026-07-30）
+
+队长本机使用 `clean_weak_rebalance_v1_seed42` adapter，按第一轮固定样本口径完成 VRSBench
+`eval_vqa` 48 条真实推理，48/48 成功。固定样本 Accuracy 为 0.708333，P95 为
+624.482 ms，CUDA 峰值分配为 2023.135 MiB。
+
+本结果证明 adapter 与当前项目推理路径兼容，不替代官方全量 val；尤其 reasoning 仅抽到 4 条，
+不能据此判断完整弱项质量。候选 `adapter_model.safetensors` SHA256 为
+`4ccb07719df1d5b0647f30dcf7d240da25581c66b685f60da27142b2c268b93a`。
+原始报告见 `docs/second-round-evaluation/visual_qa/evaluation-seed42.json`。
+
+队长已于 2026-07-30 批准 clean_weak_rebalance_v1 seed42 adapter，现已替换到
+`modules/visual_qa/weights/lora_adapter` 并通过默认路径真实验收。
+审批记录见 `docs/second-round-evaluation/visual_qa/deployment-approval.json`。

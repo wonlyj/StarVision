@@ -1,7 +1,8 @@
 # visual_qa 第二轮改进策略
 
 > 日期：2026-07-13
-> 状态：工程与受控执行包已合并到 `main`，并完成本机 dry-run、真实数据准备和真实 8-bit init-only；尚未开始 4090 正式筛选。
+> 状态：**已执行的历史策略**。clean_weak_rebalance_v1 seed42 已获批准并部署；当前结果见
+> `docs/second-round-evaluation/visual_qa/`。
 > 范围：modules/visual_qa/** 与 docs/training-execution/visual_qa-round2/**。
 
 ## 第一轮指标与问题

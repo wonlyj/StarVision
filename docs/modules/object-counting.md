@@ -43,12 +43,10 @@ class ObjectCountingModule(BaseModule):
 [`docs/schemas/object-counting.md`](../schemas/object-counting.md)。模块不得复制或扩展
 Schema，也不得覆写 `BaseModule.__call__`。
 
-当前队长本机的 2026-07-09 训练交付中，`object_counting_delivery` 同时包含监督基线和
-蒸馏两套产物，队长已将其确认为本模块第一轮训练结束标志。对比结果显示监督基线在
-Accuracy、MAE、RMSE 上均优于 yolov8x-obb 蒸馏结果；若近期要集成展示，应优先采用监督基线
-`supervised_baseline/weights/object_detector_best.pth`。项目默认生产路径仍是
-`modules/object_counting/weights/object_detector.pth`，当前该默认路径尚未放入权重。第一轮
-Accuracy 偏低，第二轮改进方向由队长和模块负责人后续确定。
+队长已批准第二轮 distill seed17，distill seed73 保留为 fallback。默认 checkpoint 为
+`modules/object_counting/weights/object_detector.pth`，与 `configs/default.yaml` 一致；本机
+固定 200 条和默认路径真实验收通过。第一轮监督/蒸馏候选继续保留为历史证据。候选选择按
+固定 dev Accuracy 优先，MAE、RMSE 依次打破平局；post-selection MME 不用于反向选型。
 
 ---
 

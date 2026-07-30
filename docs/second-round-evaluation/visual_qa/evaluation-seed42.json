@@ -1,0 +1,140 @@
+{
+  "module": "visual_qa",
+  "status": "pass",
+  "dataset": "VRSBench",
+  "split": "eval_vqa",
+  "data": {
+    "evaluated_samples": 48,
+    "requested_samples": 48,
+    "failed_samples": 0
+  },
+  "weights": {
+    "configured_path": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_qa\\weights\\selected\\adapter",
+    "files": [
+      {
+        "path": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_qa\\weights\\selected\\adapter\\adapter_model.safetensors",
+        "bytes": 295494816,
+        "sha256": "4ccb07719df1d5b0647f30dcf7d240da25581c66b685f60da27142b2c268b93a"
+      }
+    ]
+  },
+  "environment": {
+    "python": "3.11.15",
+    "torch": "2.11.0+cu128",
+    "cuda": "12.8",
+    "gpu": "NVIDIA GeForce RTX 5060"
+  },
+  "metrics": {
+    "accuracy": 0.708333,
+    "accuracy_by_type": {
+      "image": 1.0,
+      "object category": 0.5,
+      "object color": 0.5,
+      "object direction": 0.5,
+      "object existence": 1.0,
+      "object position": 0.75,
+      "object quantity": 0.5,
+      "object shape": 0.75,
+      "object size": 0.75,
+      "reasoning": 0.25,
+      "rural or urban": 1.0,
+      "scene type": 1.0
+    },
+    "refusal_accuracy": null,
+    "refusal_status": "not_computable: VRSBench_EVAL_vqa.json has no refusal labels"
+  },
+  "performance": {
+    "samples": 48,
+    "total_inference_s": 28.745,
+    "mean_inference_ms": 598.848,
+    "median_inference_ms": 429.531,
+    "p95_inference_ms": 624.482,
+    "throughput_samples_per_s": 1.669874
+  },
+  "resources": {
+    "cuda_peak_allocated_mib": 2023.135,
+    "cuda_peak_reserved_mib": 2102.0,
+    "nvidia_smi_samples": 53,
+    "nvidia_smi_max_utilization_percent": 93.0,
+    "nvidia_smi_max_memory_used_mib": 3416.0,
+    "nvidia_smi_max_power_draw_w": 90.65
+  },
+  "failures": [],
+  "sample_pairs": [
+    {
+      "id": "vqa:6927:P1356_0044.png",
+      "inference_time_ms": 6869.359,
+      "image": "datasets/VRSBench/Images_val/P1356_0044.png",
+      "question": "Is the image grayscale or color?",
+      "ground_truth": "grayscale",
+      "prediction": "grayscale",
+      "question_type": "image"
+    },
+    {
+      "id": "vqa:36114:11318_0000.png",
+      "inference_time_ms": 408.092,
+      "image": "datasets/VRSBench/Images_val/11318_0000.png",
+      "question": "Is the image taken from an overhead perspective?",
+      "ground_truth": "Yes",
+      "prediction": "Yes",
+      "question_type": "image"
+    },
+    {
+      "id": "vqa:11039:P1809_0129.png",
+      "inference_time_ms": 398.996,
+      "image": "datasets/VRSBench/Images_val/P1809_0129.png",
+      "question": "Is the image taken from satellite imagery?",
+      "ground_truth": "Yes",
+      "prediction": "Yes",
+      "question_type": "image"
+    },
+    {
+      "id": "vqa:17316:P5789_2244.png",
+      "inference_time_ms": 523.53,
+      "image": "datasets/VRSBench/Images_val/P5789_2244.png",
+      "question": "Is the image in color or grayscale?",
+      "ground_truth": "grayscale",
+      "prediction": "grayscale",
+      "question_type": "image"
+    },
+    {
+      "id": "vqa:13198:P2429_0009.png",
+      "inference_time_ms": 433.814,
+      "image": "datasets/VRSBench/Images_val/P2429_0009.png",
+      "question": "What type of infrastructure is located at the top of the image?",
+      "ground_truth": "bridge",
+      "prediction": "Bridge",
+      "question_type": "object category"
+    },
+    {
+      "id": "vqa:8450:P1398_0006.png",
+      "inference_time_ms": 509.936,
+      "image": "datasets/VRSBench/Images_val/P1398_0006.png",
+      "question": "What is the main object visible in the image?",
+      "ground_truth": "plane",
+      "prediction": "airplane",
+      "question_type": "object category"
+    },
+    {
+      "id": "vqa:4333:P1029_0007.png",
+      "inference_time_ms": 384.524,
+      "image": "datasets/VRSBench/Images_val/P1029_0007.png",
+      "question": "What is the main residential area next to?",
+      "ground_truth": "water",
+      "prediction": "Water",
+      "question_type": "object category"
+    },
+    {
+      "id": "vqa:35728:11203_0000.png",
+      "inference_time_ms": 534.93,
+      "image": "datasets/VRSBench/Images_val/11203_0000.png",
+      "question": "What is the main object category visible in the image?",
+      "ground_truth": "storagetank",
+      "prediction": "storage-tank",
+      "question_type": "object category"
+    }
+  ],
+  "wall_time_s": 29.225,
+  "evaluation_round": "second",
+  "candidate": "clean_weak_rebalance_v1_seed42"
+}

@@ -39,13 +39,11 @@ class ChangeDetectionModule(BaseModule):
     weight_files = {"detector": "weights/change_detector.pth"}
 ```
 
-当前队长本机的 2026-07-09 训练交付中，实际落位文件为
-`modules/change_detection/weights/change_detector_best.pth` 和
-`modules/change_detection/weights/change_detector_ca_best_distill.pth`。其中
-`change_detector_ca_best_distill.pth` 是当前推荐的 Change-Agent 蒸馏 best checkpoint。队长已将
-这组监督/蒸馏产物确认为本模块第一轮训练结束标志，但 Macro MIoU 距训练方案目标仍有距离。
-若要按默认 `weight_files` 或 `configs/default.yaml` 直接运行，需要复制/重命名推荐权重为
-`change_detector.pth`，或显式设置 `modules.change_detection.checkpoint`。
+2026-07-30 队长批准第二轮 supervised seed42，已将其映射为
+`modules/change_detection/weights/change_detector.pth`；`weight_files` 与
+`configs/default.yaml` 使用同一仓库相对路径，1,333 条 val 重复复测和默认路径真实验收通过。
+第一轮 `change_detector_best.pth`、`change_detector_ca_best_distill.pth` 以及第二轮未选
+distill seed17 均保留为历史/对比证据，不再作为生产默认。
 
 ---
 

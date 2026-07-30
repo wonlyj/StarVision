@@ -1,7 +1,8 @@
 # object_counting 第二轮最佳有效改进策略报告
 
 > 日期：2026-07-12
-> 状态：工程改进已完成，尚未启动 4090 第二轮正式训练
+> 状态：**已执行的历史策略**。distill seed17 已获批准并部署，distill seed73 保留为
+> fallback；当前结果见 `docs/second-round-evaluation/object_counting/`。
 > 适用范围：`modules/object_counting/**`
 > 核心原则：监督主线与教师蒸馏均进入第二轮；先确定学生结构和监督配方，再进行同结构、同划分、同种子的蒸馏对照；最终部署只选择固定验证协议下指标更优的 checkpoint。
 
@@ -34,7 +35,9 @@ MME-RealWorld 的论文 Counting 分数和 VRSBench 的 Quantity 分数属于 ML
 - 200 样本是真实推理子集，不能替代完整 val。
 - 第一轮训练日志中的完整 val 按“图像-存在类别”计数，共 11,226 个样本；默认 checkpoint 元数据对应 epoch 68，Accuracy 约 22.83%。
 - 交付摘要曾把不同 epoch 的 Accuracy、MAE、RMSE混合写入同一对比表。第二轮必须按同一个 checkpoint 报告全部指标。
-- 当前默认 checkpoint `modules/object_counting/weights/object_detector_best.pth` 已真实存在；模型 state dict 约 0.48M 参数，5.5 MiB checkpoint 还包含优化器等训练状态，不能把 checkpoint 文件大小直接当部署参数大小。
+- 方案编写时的第一轮 checkpoint `modules/object_counting/weights/object_detector_best.pth`
+  已真实存在；模型 state dict 约 0.48M 参数，5.5 MiB checkpoint 还包含优化器等训练状态，
+  不能把 checkpoint 文件大小直接当部署参数大小。
 
 ### 2.2 已核验的结构与数据问题
 
@@ -317,4 +320,6 @@ VRSBench 基于 DOTA-v2 与 DIOR。若未来加入这两个来源的额外训练
 
 真实 VRSBench 16-train/8-val、1 epoch BF16 smoke 已在本地 RTX 5060 跑通。修复计数损失初始尺度并统一训练/部署计数口径后，训练总 loss 从 424.85 降至 5.84，count loss 从 2101.56 降至 7.13；模型参数量 1,350,264，checkpoint 16,283,639 字节，峰值 CUDA 显存 245.17 MiB。该 smoke 只证明链路和数值尺度，不是第二轮指标。
 
-当前默认生产路径 `modules/object_counting/weights/object_detector.pth` 仍未落位；本机仅有第一轮 `object_detector_best.pth`。因此仍不得宣称默认生产推理可用。4090 上的受控搜索、监督三种子、教师正式审计、蒸馏三种子、完整官方 val 和最终 checkpoint 交付均尚未执行，必须按 `docs/training-execution/object-counting-round2/README.md` 完成。
+方案冻结时默认生产路径 `modules/object_counting/weights/object_detector.pth` 尚未落位，本机仅有
+第一轮 `object_detector_best.pth`，因此当时不得宣称默认生产推理可用。随后受控训练、候选审批、
+默认路径替换和真实验收已经完成；当前结论以本文顶部链接为准。

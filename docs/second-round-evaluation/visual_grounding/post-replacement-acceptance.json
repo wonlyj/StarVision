@@ -2,7 +2,7 @@
   "status": "pass",
   "reports": [
     {
-      "module": "visual_qa",
+      "module": "visual_grounding",
       "status": "pass",
       "passed": true,
       "checks": [
@@ -21,13 +21,13 @@
         {
           "name": "module_import",
           "status": "pass",
-          "message": "Imported modules.visual_qa.src.module.VisualQAModule",
+          "message": "Imported modules.visual_grounding.src.module.VisualGroundingModule",
           "details": {}
         },
         {
           "name": "base_module",
           "status": "pass",
-          "message": "VisualQAModule inherits BaseModule",
+          "message": "VisualGroundingModule inherits BaseModule",
           "details": {}
         },
         {
@@ -39,7 +39,7 @@
         {
           "name": "module_name",
           "status": "pass",
-          "message": "module_name is 'visual_qa'",
+          "message": "module_name is 'visual_grounding'",
           "details": {}
         },
         {
@@ -51,7 +51,7 @@
         {
           "name": "version",
           "status": "pass",
-          "message": "version is 0.1.0",
+          "message": "version is 0.2.0",
           "details": {}
         },
         {
@@ -99,13 +99,43 @@
         {
           "name": "canonical_input_schema",
           "status": "pass",
-          "message": "input_schema matches visual-qa.md",
+          "message": "input_schema matches visual-grounding.md",
           "details": {}
         },
         {
           "name": "canonical_output_schema",
           "status": "pass",
-          "message": "output_schema matches visual-qa.md",
+          "message": "output_schema matches visual-grounding.md",
+          "details": {}
+        },
+        {
+          "name": "smoke_instantiation",
+          "status": "pass",
+          "message": "Module instantiated successfully",
+          "details": {}
+        },
+        {
+          "name": "smoke_registration",
+          "status": "pass",
+          "message": "Module registered in ToolRegistry",
+          "details": {}
+        },
+        {
+          "name": "smoke_input",
+          "status": "pass",
+          "message": "Smoke input matches input_schema",
+          "details": {}
+        },
+        {
+          "name": "smoke_common_output",
+          "status": "pass",
+          "message": "Smoke output contains common fields",
+          "details": {}
+        },
+        {
+          "name": "smoke_output_schema",
+          "status": "pass",
+          "message": "Smoke output matches output_schema",
           "details": {}
         },
         {
@@ -143,16 +173,16 @@
           "status": "pass",
           "message": "Real module call completed",
           "details": {
-            "inference_time_ms": 8415.84,
-            "cuda_peak_allocated_mib": 2023.13,
+            "inference_time_ms": 77.75,
+            "cuda_peak_allocated_mib": 1558.24,
             "output_keys": [
-              "answer",
-              "confidence",
+              "bbox",
+              "bbox_type",
               "inference_time_ms",
+              "iou_confidence",
+              "is_unique_target",
               "module",
               "module_version",
-              "question_type",
-              "refusal",
               "status"
             ]
           }

@@ -1,0 +1,43 @@
+{
+  "module": "visual_grounding",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-07-30T21:39:25.1085822+08:00",
+  "selected": {
+    "selection_name": "seed3407_best_mean_iou",
+    "seed": 3407,
+    "source_checkpoint": "C:\\Users\\Administrator\\Desktop\\round2_training_results\\visual_grounding\\weights\\replicate\\grounding_head_best_mean_iou_seed3407.pth",
+    "checkpoint_sha256": "ffe3a6d662a775e0bedeaa6360a24381d6276e6a1f2968e2bf4de22808e8df17",
+    "planned_project_path": "modules/visual_grounding/weights/grounding_head.pth"
+  },
+  "delivery_full_val": {
+    "dataset": "VRSBench",
+    "split": "val",
+    "evaluated_samples": 16152,
+    "acc_at_0.5": 0.5995542347696879,
+    "acc_at_0.7": 0.4026126795443289,
+    "mean_iou": 0.5295465333242414,
+    "uniqueness_accuracy": 0.9299777117384844
+  },
+  "local_deployment_evaluation": {
+    "environment": "NVIDIA GeForce RTX 5060",
+    "evaluated_samples": 100,
+    "failed_samples": 0,
+    "acc_at_0.5": 0.58,
+    "acc_at_0.7": 0.44,
+    "mean_iou": 0.544276,
+    "p95_inference_ms": 140.406,
+    "cuda_peak_allocated_mib": 1574.463,
+    "report": "docs/second-round-evaluation/visual_grounding/evaluation-seed3407.json"
+  },
+  "rationale": "Seed 3407 best-mean-IoU has the highest full-val Acc@0.5 and mean IoU among the three delivered seeds, while remaining within 0.000619 Acc@0.7 of seed 42. It also passed 100 of 100 local deployment samples on RTX 5060.",
+  "replacement_status": "copied_and_default_path_accepted",
+  "replacement": {
+    "completed_at": "2026-07-30T22:01:59.6773315+08:00",
+    "project_path": "modules/visual_grounding/weights/grounding_head.pth",
+    "config_path": "modules/visual_grounding/weights/grounding_head.pth",
+    "acceptance_status": "pass",
+    "acceptance_report": "docs/second-round-evaluation/visual_grounding/post-replacement-acceptance.json",
+    "backup_path": ".evaluation-artifacts/second-round/pre-replacement-backup-20260730-2152/modules/visual_grounding/weights/grounding_head.pth"
+  }
+}
