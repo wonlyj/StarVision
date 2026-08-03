@@ -5,9 +5,9 @@
 
 ---
 
-## 当前状态（2026-07-31）
+## 当前状态（2026-08-03）
 
-六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
+原有六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
 队长候选审批、RTX 5060 本机部署测评、默认路径替换和默认路径真实验收；`image_captioning`
 未参加本次五模块第二轮，继续使用第一轮 adapter。
 
@@ -19,8 +19,13 @@
 | `visual_qa` | clean_weak_rebalance_v1 seed42 → `weights/lora_adapter` | 第二轮 adapter 已替换，48 条本机部署测评和默认路径验收通过。 |
 | `visual_grounding` | seed3407 best-mean-IoU → `grounding_head.pth` | 第二轮权重已替换，100 条本机部署测评和默认路径验收通过。 |
 | `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重已替换，200 条本机部署测评和默认路径验收通过；seed73 保留为 fallback。 |
+| `scene_classification` | 共享 EO encoder + 分类头 | 代码、NWPU 分层清单、训练/评测和 mock 闭环已实现；尚无正式 4090 权重或真实 Accuracy。 |
+| `semantic_segmentation` | 共享 EO encoder + 多尺度分割头 | LOGCAN++ Potsdam 非破坏性修复、tile 隔离划分、训练/评测和滑窗推理已实现；尚无正式 mIoU。 |
 
-当前证据总入口是 `docs/second-round-evaluation/README.md`，六模块训练记录位于
+两个新增模块在正式权重审批前使用 `configs/scene-segmentation.yaml` 开发 overlay；历史
+`configs/default.yaml` 继续对应已冻结的六模块部署身份。
+
+当前证据总入口是 `docs/second-round-evaluation/README.md`，原六模块训练记录位于
 `docs/training-results/`。本机固定样本结果主要证明部署兼容性；除变化检测的 1,333 条复测外，
 不得将其写成队长本机官方全量质量测评。训练机完整 val 与本机部署验收应分栏引用。
 
@@ -160,7 +165,9 @@ StarVision/
 │   ├── image_captioning/
 │   ├── visual_qa/
 │   ├── visual_grounding/
-│   └── object_counting/
+│   ├── object_counting/
+│   ├── scene_classification/
+│   └── semantic_segmentation/
 │
 ├── orchestrator/              # 调度中心
 ├── shared/                    # 共享组件

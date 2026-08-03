@@ -9,7 +9,7 @@
 | --- | --- |
 | [`../README.md`](../README.md) | 项目总览、快速开始和当前模块状态 |
 | [`second-round-evaluation/README.md`](second-round-evaluation/README.md) | 五个第二轮模块的候选、审批、样例和默认路径验收 |
-| [`training-results/`](training-results/) | 六模块训练结果与第一轮/第二轮口径 |
+| [`training-results/`](training-results/) | 原六模块训练结果与第一轮/第二轮口径；两个新增模块尚待正式训练 |
 | [`../系统资源估算与可行性分析.md`](../系统资源估算与可行性分析.md) | 当前权重体积、实测资源和最终打包风险 |
 
 ## 规范与接口
@@ -20,8 +20,8 @@
 | [`coding-standards.md`](coding-standards.md) | 编码、测试、路径和提交规范 |
 | [`compliance-checklist.md`](compliance-checklist.md) | 提交与交付前检查 |
 | [`git-management.md`](git-management.md) | 分支、权重发布、删除同步和审查规则 |
-| [`schemas/`](schemas/) | 六模块 JSON Schema |
-| [`modules/`](modules/) | 六模块实现设计与当前部署状态 |
+| [`schemas/`](schemas/) | 八个任务模块的 JSON Schema |
+| [`modules/`](modules/) | 八个任务模块的实现设计与当前部署状态 |
 
 ## 训练、评测与历史
 

@@ -1,0 +1,15 @@
+device: cuda:0
+precision: bf16
+input_size: [256, 256]
+encoder_width: 24
+data:
+  nwpu_path: datasets/NWPU-RESISC45
+training:
+  manifest_dir: datasets/manifests/scene_classification
+  output_dir: modules/scene_classification/outputs
+  epochs: 30
+  batch_size: 64
+  num_workers: 4
+  learning_rate: 0.0003
+  weight_decay: 0.01
+  seed: 42

@@ -47,6 +47,8 @@ def build_agent():
         "visual_qa": ["image", "question"],
         "visual_grounding": ["image", "referring_expression"],
         "object_counting": ["image", "object_type"],
+        "scene_classification": ["image"],
+        "semantic_segmentation": ["image"],
     }
     registry = ToolRegistry()
     tools = {}
@@ -120,6 +122,19 @@ def test_counting_has_priority_over_generic_visual_qa():
         intent = agent._parse_intent(query)
         assert intent["tasks"][0]["tool"] == "object_counting"
         assert intent["original_language"] == language
+
+
+def test_new_remote_sensing_tasks_route_before_generic_qa_and_captioning():
+    agent, _ = build_agent()
+    cases = {
+        "请判断这张遥感图像是什么场景": "scene_classification",
+        "Classify the scene in this image": "scene_classification",
+        "请对这张图进行逐像素地物分类": "semantic_segmentation",
+        "Run semantic segmentation on the image": "semantic_segmentation",
+    }
+    for query, expected in cases.items():
+        intent = agent._parse_intent(query)
+        assert intent["tasks"][0]["tool"] == expected
 
 
 def test_chinese_presence_question_routes_to_visual_qa():

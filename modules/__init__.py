@@ -36,6 +36,14 @@ MODULE_SPECS: Dict[str, Tuple[str, str]] = {
         "modules.object_counting.src.module",
         "ObjectCountingModule",
     ),
+    "scene_classification": (
+        "modules.scene_classification.src.module",
+        "SceneClassificationModule",
+    ),
+    "semantic_segmentation": (
+        "modules.semantic_segmentation.src.module",
+        "SemanticSegmentationModule",
+    ),
 }
 
 
@@ -62,6 +70,8 @@ def register_all_modules(
     errors = []
 
     for module_name, (module_path, class_name) in MODULE_SPECS.items():
+        if configs and module_name not in configs:
+            continue
         module_config = dict(configs.get(module_name, {}))
         if not module_config.get("enabled", True):
             continue

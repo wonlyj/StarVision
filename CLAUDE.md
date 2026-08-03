@@ -93,14 +93,18 @@ StarVision/
 │   │   ├── image-captioning.md
 │   │   ├── visual-qa.md
 │   │   ├── visual-grounding.md
-│   │   └── object-counting.md
+│   │   ├── object-counting.md
+│   │   ├── scene-classification.md
+│   │   └── semantic-segmentation.md
 │   └── modules/                  # 各模块详细设计（每人看自己的）
 │       ├── change-detection.md
 │       ├── change-captioning.md
 │       ├── image-captioning.md
 │       ├── visual-qa.md
 │       ├── visual-grounding.md
-│       └── object-counting.md
+│       ├── object-counting.md
+│       ├── scene-classification.md
+│       └── semantic-segmentation.md
 │
 ├── members/                      # 👥 队员定制化文档
 │   ├── 队员B/
@@ -120,7 +124,7 @@ StarVision/
 │   ├── configs/
 │   └── tests/
 │
-├── modules/                      # 🧩 任务模块（队员B/C/D 负责）
+├── modules/                      # 🧩 任务模块
 │   ├── base_module.py            # ⚠️ 模块基类，所有模块必须继承
 │   ├── __init__.py               # 模块注册入口
 │   │
@@ -129,11 +133,14 @@ StarVision/
 │   ├── image_captioning/         # 图像描述模块（队员C）
 │   ├── visual_qa/                # 视觉问答模块（队员C）
 │   ├── visual_grounding/         # 视觉定位模块（队员D）
-│   └── object_counting/          # 目标计数模块（队员D）
+│   ├── object_counting/          # 目标计数模块（队员D）
+│   ├── scene_classification/     # 场景分类模块
+│   └── semantic_segmentation/    # 语义分割模块
 │
 ├── shared/                       # 🔗 共享组件
 │   ├── __init__.py
 │   ├── vision_encoder.py
+│   ├── eo_encoder.py             # 场景分类/语义分割共享轻量编码器
 │   ├── data_utils.py
 │   └── metrics/
 │
@@ -211,7 +218,8 @@ class BaseModule(ABC):
 
 - 动态注册类名固定为：`ChangeDetectionModule`、`ChangeCaptioningModule`、
   `ImageCaptioningModule`、`VisualQAModule`、`VisualGroundingModule`、
-  `ObjectCountingModule`。
+  `ObjectCountingModule`、`SceneClassificationModule`、
+  `SemanticSegmentationModule`。
 - 模块不得覆写 `BaseModule.__call__`。
 - 配置优先级为：默认 `configs/default.yaml` < 自定义 YAML < 环境变量
   `STARVISION__...` < CLI `--set`。
