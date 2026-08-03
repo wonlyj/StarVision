@@ -13,6 +13,12 @@ import torch
 from PIL import Image, ImageOps
 from torch.utils.data import Dataset
 
+from shared.manifest_utils import (
+    file_sha256 as _file_sha256,
+    load_jsonl as load_manifest,
+    write_jsonl as _write_jsonl,
+)
+
 
 ISPRS_CLASS_NAMES = (
     "impervious_surface",
@@ -50,12 +56,14 @@ def legacy_logcan_windows(
     patch_size: int = 1024,
     stride: int = 512,
 ) -> list[tuple[int, int, int, int]]:
+    """Return row-major legacy windows matching LOGCAN patch indices."""
     xs = legacy_logcan_starts(width, patch_size=patch_size, stride=stride)
     ys = legacy_logcan_starts(height, patch_size=patch_size, stride=stride)
     return [(x, y, x + patch_size, y + patch_size) for y in ys for x in xs]
 
 
 def rgb_mask_to_index(mask: np.ndarray, *, allow_black_ignore: bool = False) -> np.ndarray:
+    """Convert the official ISPRS RGB palette to class indices."""
     array = np.asarray(mask)
     if array.ndim != 3 or array.shape[2] < 3:
         raise ValueError("RGB label mask must have shape [height, width, 3]")
@@ -74,16 +82,6 @@ def rgb_mask_to_index(mask: np.ndarray, *, allow_black_ignore: bool = False) -> 
         preview = [tuple(int(value) for value in row) for row in unknown[:10]]
         raise ValueError(f"Label mask contains unknown RGB colors: {preview}")
     return result
-
-
-def index_mask_to_rgb(mask: np.ndarray) -> np.ndarray:
-    indices = np.asarray(mask)
-    if indices.ndim != 2:
-        raise ValueError("class-index mask must be two-dimensional")
-    if indices.size and (int(indices.min()) < 0 or int(indices.max()) >= len(ISPRS_PALETTE)):
-        raise ValueError("class-index mask contains an out-of-range value")
-    palette = np.asarray(ISPRS_PALETTE, dtype=np.uint8)
-    return palette[indices]
 
 
 def _discover_processed_patches(processed_root: Path) -> dict[str, list[tuple[int, Path]]]:
@@ -120,6 +118,32 @@ def build_potsdam_manifests(
     target = Path(output_root).expanduser().resolve()
     by_tile = _discover_processed_patches(processed)
     available_tiles = list(by_tile)
+    source_metadata: dict[str, dict[str, Any]] = {}
+    windows_by_tile: dict[str, list[tuple[int, int, int, int]]] = {}
+    for tile_id in available_tiles:
+        source_label = labels / f"top_potsdam_{tile_id}_label.tif"
+        if not source_label.is_file():
+            raise FileNotFoundError(f"Participant label not found: {source_label}")
+        with Image.open(source_label) as source:
+            width, height = source.size
+        windows = legacy_logcan_windows(
+            width,
+            height,
+            patch_size=patch_size,
+            stride=stride,
+        )
+        expected = [index for index, _ in by_tile[tile_id]]
+        if expected != list(range(len(windows))):
+            raise ValueError(
+                f"Patch indices for tile {tile_id} do not match the legacy window sequence"
+            )
+        windows_by_tile[tile_id] = windows
+        source_metadata[tile_id] = {
+            "label_file": source_label.name,
+            "label_sha256": _file_sha256(source_label),
+            "source_width": width,
+            "source_height": height,
+        }
     repair_set = {str(tile) for tile in repair_tiles}
     missing_repair = sorted(repair_set - set(available_tiles))
     if missing_repair:
@@ -147,17 +171,7 @@ def build_potsdam_manifests(
         with Image.open(source_label) as source:
             label = source.convert("RGB")
             rgb_mask_to_index(np.asarray(label))
-            windows = legacy_logcan_windows(
-                label.width,
-                label.height,
-                patch_size=patch_size,
-                stride=stride,
-            )
-            expected = [index for index, _ in by_tile[tile_id]]
-            if expected != list(range(len(windows))):
-                raise ValueError(
-                    f"Patch indices for tile {tile_id} do not match the legacy window sequence"
-                )
+            windows = windows_by_tile[tile_id]
             for index, window in enumerate(windows):
                 patch = label.crop(window)
                 rgb_mask_to_index(np.asarray(patch))
@@ -168,7 +182,11 @@ def build_potsdam_manifests(
     records: dict[str, list[dict[str, Any]]] = {"train": [], "val": []}
     for tile_id, patches in by_tile.items():
         split = "val" if tile_id in val_set else "train"
+        coordinate_counts: dict[tuple[int, int, int, int], int] = {}
         for patch_index, image_path in patches:
+            window = windows_by_tile[tile_id][patch_index]
+            occurrence = coordinate_counts.get(window, 0)
+            coordinate_counts[window] = occurrence + 1
             default_mask = processed / "train" / "masks_1024" / f"top_potsdam_{tile_id}_RGB_{patch_index}.png"
             if (tile_id, patch_index) in repaired_paths:
                 mask_path = repaired_paths[(tile_id, patch_index)]
@@ -177,9 +195,26 @@ def build_potsdam_manifests(
             else:
                 if not default_mask.is_file():
                     raise FileNotFoundError(f"Processed mask not found: {default_mask}")
-                rgb_mask_to_index(np.asarray(Image.open(default_mask).convert("RGB")))
+                with Image.open(default_mask) as source:
+                    mask_image = source.convert("RGB")
+                rgb_mask_to_index(np.asarray(mask_image))
                 mask_source = "processed_original"
                 mask_relative = default_mask.relative_to(processed).as_posix()
+                mask_path = default_mask
+            try:
+                with Image.open(image_path) as source:
+                    image_size = source.size
+                    source.load()
+                with Image.open(mask_path) as source:
+                    mask_size = source.size
+                    source.load()
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Cannot decode Potsdam patch {image_path}: {error}") from error
+            if image_size != mask_size or image_size != (patch_size, patch_size):
+                raise ValueError(
+                    f"Potsdam image/mask size mismatch for {image_path.name}: "
+                    f"image={image_size}, mask={mask_size}, expected={(patch_size, patch_size)}"
+                )
             records[split].append({
                 "id": f"potsdam:{tile_id}:{patch_index}",
                 "image": image_path.relative_to(processed).as_posix(),
@@ -189,6 +224,19 @@ def build_potsdam_manifests(
                 "patch_index": patch_index,
                 "split": split,
                 "label_map_id": POTSDAM_LABEL_MAP_ID,
+                "image_sha256": _file_sha256(image_path),
+                "mask_sha256": _file_sha256(mask_path),
+                "source_label_sha256": source_metadata[tile_id]["label_sha256"],
+                "window": {"x0": window[0], "y0": window[1], "x1": window[2], "y1": window[3]},
+                "source_width": source_metadata[tile_id]["source_width"],
+                "source_height": source_metadata[tile_id]["source_height"],
+                "patch_size": patch_size,
+                "stride": stride,
+                "overlap": patch_size - stride,
+                "padding": [0, 0, 0, 0],
+                "ignore_index": None,
+                "preprocessing_id": "logcan-rgb-1024-stride512-v1",
+                "legacy_duplicate_occurrence": occurrence,
             })
     outputs: dict[str, Path] = {}
     for split, rows in records.items():
@@ -197,8 +245,9 @@ def build_potsdam_manifests(
         _write_jsonl(path, rows)
         outputs[split] = path
     metadata = manifests_dir / "dataset_identity.json"
-    metadata.write_text(json.dumps({
+    metadata_payload = {
         "dataset": "ISPRS Potsdam",
+        "manifest_version": 1,
         "label_map_id": POTSDAM_LABEL_MAP_ID,
         "repair_tiles": sorted(repair_set),
         "validation_tiles": sorted(val_set),
@@ -206,32 +255,23 @@ def build_potsdam_manifests(
         "stride": stride,
         "legacy_edge_duplicates_preserved": True,
         "source_mutated": False,
-    }, ensure_ascii=False, indent=2), encoding="utf-8")
+        "repair_sources": {
+            tile: source_metadata[tile] for tile in sorted(repair_set)
+        },
+        "manifest_sha256": {
+            split: _file_sha256(outputs[split]) for split in ("train", "val")
+        },
+    }
+    metadata.write_text(
+        json.dumps(metadata_payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
     outputs["identity"] = metadata
     return outputs
 
 
-def load_manifest(path: str | Path) -> list[dict[str, Any]]:
-    rows = []
-    with Path(path).open("r", encoding="utf-8") as handle:
-        for line_number, line in enumerate(handle, 1):
-            if line.strip():
-                row = json.loads(line)
-                if not isinstance(row, dict):
-                    raise ValueError(f"Manifest line {line_number} must be an object")
-                rows.append(row)
-    if not rows:
-        raise ValueError(f"Manifest is empty: {path}")
-    return rows
-
-
-def _write_jsonl(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
-    with path.open("w", encoding="utf-8", newline="\n") as handle:
-        for row in rows:
-            handle.write(json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n")
-
-
 def image_to_tensor(image: Image.Image) -> torch.Tensor:
+    """Convert an RGB image to an ImageNet-normalized tensor."""
     array = np.asarray(image.convert("RGB"), dtype=np.float32).transpose(2, 0, 1) / 255.0
     mean = torch.tensor((0.485, 0.456, 0.406)).view(3, 1, 1)
     std = torch.tensor((0.229, 0.224, 0.225)).view(3, 1, 1)
@@ -239,6 +279,7 @@ def image_to_tensor(image: Image.Image) -> torch.Tensor:
 
 
 class PotsdamSegmentationDataset(Dataset):
+    """Manifest-backed Potsdam patch dataset with paired transforms."""
     def __init__(
         self,
         records: Sequence[Mapping[str, Any]],
@@ -248,6 +289,7 @@ class PotsdamSegmentationDataset(Dataset):
         crop_size: int = 512,
         augment: bool = False,
     ) -> None:
+        """Store immutable records and paired-crop configuration."""
         self.records = [dict(row) for row in records]
         self.processed_root = Path(processed_root).expanduser().resolve()
         self.prepared_root = Path(prepared_root).expanduser().resolve()
@@ -255,9 +297,11 @@ class PotsdamSegmentationDataset(Dataset):
         self.augment = augment
 
     def __len__(self) -> int:
+        """Return the number of manifest rows."""
         return len(self.records)
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Decode one aligned RGB patch and class-index mask."""
         row = self.records[index]
         image_path = self.processed_root / row["image"]
         mask_root = self.prepared_root if row["mask_source"] == "repaired_overlay" else self.processed_root

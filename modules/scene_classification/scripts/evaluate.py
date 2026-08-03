@@ -22,6 +22,7 @@ from shared.eo_encoder import get_shared_eo_encoder
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the scene-classification evaluation parser."""
     parser = argparse.ArgumentParser(description="Evaluate StarVision scene classification")
     parser.add_argument("--config")
     parser.add_argument("--dataset", default="NWPU-RESISC45")
@@ -39,6 +40,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Evaluate a fixed manifest or print a dry-run plan."""
     args = build_parser().parse_args(argv)
     if args.dataset not in {"all", "NWPU-RESISC45"}:
         print("[scene_classification evaluate] dataset must be NWPU-RESISC45 or all")

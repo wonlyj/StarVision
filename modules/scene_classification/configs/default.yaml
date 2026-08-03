@@ -1,7 +1,12 @@
 device: cuda:0
 precision: bf16
+backend: shared_eo
 input_size: [256, 256]
-encoder_width: 24
+encoder_architecture: segformer_b0
+encoder_width: 32
+pretrained_encoder_path: null
+qwen_model_path: null
+qwen_feature_dim: 1024
 data:
   nwpu_path: datasets/NWPU-RESISC45
 training:

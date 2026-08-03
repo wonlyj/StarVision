@@ -20,12 +20,22 @@ from modules.semantic_segmentation.src.data import (
 )
 from modules.semantic_segmentation.src.model import load_segmentation_head
 from shared.eo_encoder import get_shared_eo_encoder
+from shared.qwen_eo_heads import (
+    QwenSegmentationTokenHead,
+    load_qwen_head_checkpoint,
+)
+from shared.vision_encoder import SharedVisionEncoder
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
+class _LazySegmentationModel:
+    """Marker proving registration completed without loading task weights."""
+
+
 class SemanticSegmentationModule(BaseModule):
+    """Produce original-resolution six-class semantic masks."""
     module_name = "semantic_segmentation"
     description = "对遥感图像逐像素分类，输出与原图同尺寸的无损类别索引掩膜及类别占比"
     version = "0.1.0"
@@ -37,7 +47,7 @@ class SemanticSegmentationModule(BaseModule):
     }
     output_schema = {
         "type": "object",
-        "required": ["status", "module", "module_version", "inference_time_ms", "mask_png_base64", "mask_width", "mask_height", "classes", "label_map_id"],
+        "required": ["status", "module", "module_version", "inference_time_ms"],
         "properties": {
             "status": {"type": "string", "enum": ["success", "error"]},
             "module": {"type": "string"},
@@ -51,18 +61,57 @@ class SemanticSegmentationModule(BaseModule):
             "error": {"type": "string"},
             "error_type": {"type": "string"},
         },
+        "allOf": [{
+            "if": {"properties": {"status": {"const": "success"}}},
+            "then": {"required": ["mask_png_base64", "mask_width", "mask_height", "classes", "label_map_id"]},
+            "else": {"required": ["error", "error_type"]},
+        }],
     }
     supported_datasets = ["ISPRS Potsdam"]
-    weight_files = {"encoder": "shared/weights/eo_encoder.pth", "head": "weights/segmenter_head.pth"}
+    weight_files = {
+        "encoder": "shared/weights/eo_encoder.pth",
+        "head": "weights/segmenter_head.pth",
+        "qwen_head": "weights/qwen_segmenter_head.pth",
+    }
 
     def _load_model(self) -> Any:
+        """Create a lightweight marker; task weights load on first inference."""
         self.mock_mode = bool(self.config.get("mock_mode", False))
+        self.backend = str(self.config.get("backend", "shared_eo")).lower()
+        if self.backend not in {"shared_eo", "qwen_tokens"}:
+            raise ValueError("semantic_segmentation backend must be shared_eo or qwen_tokens")
         self.class_names = list(ISPRS_CLASS_NAMES)
         self.label_map_id = POTSDAM_LABEL_MAP_ID if not self.mock_mode else "segmentation-mock-v1"
-        if self.mock_mode:
-            return object()
-        encoder_path = self._resolve_path(self.config.get("encoder_checkpoint", self.weight_files["encoder"]))
-        head_path = self._resolve_path(self.config.get("checkpoint", self.weight_files["head"]))
+        return _LazySegmentationModel()
+
+    def _ensure_model_loaded(self) -> None:
+        """Load and validate the shared encoder plus segmentation head once."""
+        if self.mock_mode or not isinstance(self.model, _LazySegmentationModel):
+            return
+        if self.backend == "qwen_tokens":
+            vision_config = dict(self.config.get("vision_encoder", {}))
+            shared_mllm = self.config.get("shared_mllm")
+            if shared_mllm is not None:
+                vision_config["shared_mllm"] = dict(shared_mllm)
+            self.qwen_encoder = SharedVisionEncoder(vision_config)
+            head_path = self._resolve_path(
+                self.config.get("qwen_checkpoint", self.weight_files["qwen_head"])
+            )
+            head, metadata = load_qwen_head_checkpoint(
+                head_path,
+                task="segmentation",
+            )
+            self.class_names = list(metadata["class_names"])
+            self.label_map_id = str(metadata["label_map_id"])
+            head.to(device=self.device, dtype=self._runtime_dtype()).eval()
+            self.model = head
+            return
+        encoder_path = self._resolve_path(
+            self.config.get("encoder_checkpoint", self.weight_files["encoder"])
+        )
+        head_path = self._resolve_path(
+            self.config.get("checkpoint", self.weight_files["head"])
+        )
         encoder, _ = get_shared_eo_encoder(
             encoder_path,
             device=self.device,
@@ -73,27 +122,50 @@ class SemanticSegmentationModule(BaseModule):
             raise ValueError("Segmentation checkpoint class count does not match the Potsdam label map")
         self.label_map_id = str(metadata.get("label_map_id", POTSDAM_LABEL_MAP_ID))
         model.to(device=self.device, dtype=self._runtime_dtype()).eval()
-        return model
+        self.model = model
 
     def preprocess(self, inputs: dict[str, Any]) -> dict[str, Any]:
+        """Validate and decode an image without resizing away its boundaries."""
         Draft7Validator(self.input_schema).validate(inputs)
         path = Path(inputs["image"]).expanduser()
         if not path.is_file():
             raise FileNotFoundError(f"Image not found: {path}")
         with Image.open(path) as source:
             image = ImageOps.exif_transpose(source).convert("RGB")
-        return {"image": image_to_tensor(image).unsqueeze(0), "size": image.size}
+        processed: dict[str, Any] = {
+            "image_path": str(path.resolve()),
+            "size": image.size,
+        }
+        if self.backend == "shared_eo" or self.mock_mode:
+            processed["image"] = image_to_tensor(image).unsqueeze(0)
+        return processed
 
     def infer(self, processed_inputs: dict[str, Any]) -> torch.Tensor:
-        image = processed_inputs["image"]
+        """Run mock segmentation or tiled production inference."""
         if self.mock_mode:
+            image = processed_inputs["image"]
             height, width = image.shape[-2:]
             rows = torch.arange(height).view(height, 1)
             cols = torch.arange(width).view(1, width)
             return ((rows // 16 + cols // 16) % len(self.class_names)).to(torch.uint8)
+        self._ensure_model_loaded()
+        if self.backend == "qwen_tokens":
+            encoded = self.qwen_encoder.encode(processed_inputs["image_path"])
+            if not isinstance(self.model, QwenSegmentationTokenHead):
+                raise TypeError("Loaded Route-A segmentation head has the wrong type")
+            width, height = processed_inputs["size"]
+            with torch.inference_mode():
+                logits = self.model(
+                    encoded["features"],
+                    tuple(encoded["grid_size"]),
+                    (height, width),
+                )
+            return logits[0].argmax(dim=0).to(torch.uint8).cpu()
+        image = processed_inputs["image"]
         return self._predict_tiled(image)
 
     def _predict_tiled(self, image: torch.Tensor) -> torch.Tensor:
+        """Blend overlapping tile logits and return one class per input pixel."""
         _, _, height, width = image.shape
         tile_size = int(self.config.get("tile_size", 512))
         stride = int(self.config.get("tile_stride", max(tile_size * 3 // 4, 1)))
@@ -117,6 +189,7 @@ class SemanticSegmentationModule(BaseModule):
 
     @staticmethod
     def _tile_starts(length: int, tile_size: int, stride: int) -> list[int]:
+        """Return unique starts covering both image borders."""
         if length <= tile_size:
             return [0]
         starts = list(range(0, length - tile_size + 1, stride))
@@ -126,6 +199,7 @@ class SemanticSegmentationModule(BaseModule):
 
     @staticmethod
     def _blend_weights(height: int, width: int) -> torch.Tensor:
+        """Create nonzero separable Hann weights for overlap blending."""
         if height < 3 or width < 3:
             return torch.ones((height, width), dtype=torch.float32)
         y = torch.hann_window(height, periodic=False).clamp_min(0.05)
@@ -133,6 +207,7 @@ class SemanticSegmentationModule(BaseModule):
         return y[:, None] * x[None, :]
 
     def postprocess(self, raw_outputs: torch.Tensor, inputs: dict[str, Any]) -> dict[str, Any]:
+        """Encode a lossless class-index PNG and class-area summary."""
         mask = raw_outputs.detach().cpu().numpy().astype(np.uint8)
         image = Image.fromarray(mask, mode="L")
         buffer = io.BytesIO()
@@ -156,10 +231,12 @@ class SemanticSegmentationModule(BaseModule):
         }
 
     def _resolve_path(self, value: Any) -> Path:
+        """Resolve a project-relative deployment artifact path."""
         path = Path(str(value)).expanduser()
         return path.resolve() if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
     def _runtime_dtype(self) -> torch.dtype:
+        """Map the configured precision to a supported torch dtype."""
         precision = str(self.precision).lower()
         if precision == "fp32" or not self.device.startswith("cuda"):
             return torch.float32

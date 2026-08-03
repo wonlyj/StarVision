@@ -14,10 +14,11 @@ from torch.utils.data import DataLoader
 
 from modules.scene_classification.src.data import NWPUSceneDataset
 from modules.scene_classification.src.model import SceneClassificationModel
-from shared.eo_encoder import LightweightEOEncoder, load_encoder_checkpoint
+from shared.eo_encoder import build_eo_encoder, load_encoder_checkpoint
 
 
 def seed_everything(seed: int) -> None:
+    """Seed Python, NumPy, and torch RNGs."""
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -30,11 +31,18 @@ def build_scene_model(
     num_classes: int,
     width: int,
     init_encoder_checkpoint: str | Path | None = None,
+    architecture: str = "lightweight_eo_v1",
+    pretrained_model_path: str | Path | None = None,
 ) -> SceneClassificationModel:
+    """Build a classifier from a fresh or restored shared encoder."""
     if init_encoder_checkpoint:
         encoder, _ = load_encoder_checkpoint(init_encoder_checkpoint)
     else:
-        encoder = LightweightEOEncoder(width=width)
+        encoder = build_eo_encoder(
+            architecture,
+            width=width,
+            pretrained_model_path=pretrained_model_path,
+        )
     return SceneClassificationModel(encoder, num_classes=num_classes)
 
 
@@ -48,6 +56,7 @@ def build_loader(
     augment: bool,
     shuffle: bool,
 ) -> DataLoader:
+    """Build a manifest-backed NWPU data loader."""
     return DataLoader(
         NWPUSceneDataset(records, data_root, input_size=input_size, augment=augment),
         batch_size=batch_size,
@@ -65,6 +74,7 @@ def run_scene_epoch(
     optimizer: torch.optim.Optimizer | None = None,
     precision: str = "fp32",
 ) -> dict[str, float]:
+    """Train or evaluate one classification epoch."""
     training = optimizer is not None
     model.train(training)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1 if training else 0.0)

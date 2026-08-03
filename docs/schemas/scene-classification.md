@@ -23,10 +23,7 @@
 ```json
 {
   "type": "object",
-  "required": [
-    "status", "module", "module_version", "inference_time_ms",
-    "label", "label_index", "confidence", "top_k", "label_map_id"
-  ],
+  "required": ["status", "module", "module_version", "inference_time_ms"],
   "properties": {
     "status": {"type": "string", "enum": ["success", "error"]},
     "module": {"type": "string"},
@@ -51,7 +48,12 @@
     "label_map_id": {"type": "string"},
     "error": {"type": "string"},
     "error_type": {"type": "string"}
-  }
+  },
+  "allOf": [{
+    "if": {"properties": {"status": {"const": "success"}}},
+    "then": {"required": ["label", "label_index", "confidence", "top_k", "label_map_id"]},
+    "else": {"required": ["error", "error_type"]}
+  }]
 }
 ```
 

@@ -6,12 +6,16 @@ import torch
 
 
 class SegmentationConfusionMatrix:
+    """Streaming six-class confusion matrix with IoU summaries."""
+
     def __init__(self, num_classes: int = 6, ignore_index: int = 255) -> None:
+        """Initialize an empty confusion matrix."""
         self.num_classes = int(num_classes)
         self.ignore_index = int(ignore_index)
         self.matrix = torch.zeros((num_classes, num_classes), dtype=torch.int64)
 
     def update(self, prediction: torch.Tensor, target: torch.Tensor) -> None:
+        """Accumulate one prediction/target tensor pair."""
         prediction = prediction.detach().view(-1).cpu().long()
         target = target.detach().view(-1).cpu().long()
         valid = (target != self.ignore_index) & (target >= 0) & (target < self.num_classes)
@@ -21,6 +25,7 @@ class SegmentationConfusionMatrix:
         )
 
     def compute(self) -> dict[str, object]:
+        """Return mIoU, pixel accuracy, and per-class IoU."""
         matrix = self.matrix.double()
         intersection = matrix.diag()
         union = matrix.sum(0) + matrix.sum(1) - intersection

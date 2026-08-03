@@ -34,6 +34,7 @@ class DepthwiseSeparableBlock(nn.Module):
         )
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
+        """Apply one depthwise-separable spatial block."""
         return self.block(inputs)
 
 
@@ -76,6 +77,7 @@ class LightweightEOEncoder(nn.Module):
         )
 
     def forward(self, images: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """Return stride 4, 8, 16, and 32 feature maps."""
         if images.ndim != 4 or images.shape[1] != 3:
             raise ValueError("EO encoder expects [batch, 3, height, width]")
         stem = self.stem(images)
@@ -86,7 +88,81 @@ class LightweightEOEncoder(nn.Module):
         return f1, f2, f3, f4
 
 
+class SegFormerEOEncoder(nn.Module):
+    """SegFormer-B0/MiT-B0 feature pyramid backed by Transformers."""
+
+    architecture = "segformer_b0"
+
+    def __init__(self, model: nn.Module | None = None) -> None:
+        """Build the standard B0 hierarchy or wrap a local pretrained model."""
+        super().__init__()
+        from transformers import SegformerConfig, SegformerModel
+
+        if model is None:
+            config = SegformerConfig(
+                num_encoder_blocks=4,
+                depths=[2, 2, 2, 2],
+                hidden_sizes=[32, 64, 160, 256],
+                num_attention_heads=[1, 2, 5, 8],
+                sr_ratios=[8, 4, 2, 1],
+                patch_sizes=[7, 3, 3, 3],
+                strides=[4, 2, 2, 2],
+                mlp_ratios=[4, 4, 4, 4],
+            )
+            model = SegformerModel(config)
+        self.model = model
+        self.output_channels = tuple(int(value) for value in model.config.hidden_sizes)
+
+    @classmethod
+    def from_local_pretrained(cls, path: str | Path) -> "SegFormerEOEncoder":
+        """Load an offline local SegFormer checkpoint without network access."""
+        from transformers import SegformerModel
+
+        model = SegformerModel.from_pretrained(
+            str(Path(path).expanduser().resolve()),
+            local_files_only=True,
+        )
+        return cls(model)
+
+    def forward(self, images: torch.Tensor) -> tuple[torch.Tensor, ...]:
+        """Return the four spatial MiT feature maps."""
+        outputs = self.model(
+            pixel_values=images,
+            output_hidden_states=True,
+            return_dict=True,
+        )
+        hidden_states = tuple(outputs.hidden_states or ())
+        if len(hidden_states) != 4 or any(state.ndim != 4 for state in hidden_states):
+            raise RuntimeError("SegFormer encoder did not return four spatial feature maps")
+        return hidden_states
+
+
+EOEncoder = LightweightEOEncoder | SegFormerEOEncoder
+
+
+def build_eo_encoder(
+    architecture: str,
+    *,
+    width: int = 24,
+    pretrained_model_path: str | Path | None = None,
+) -> EOEncoder:
+    """Build one supported shared encoder architecture."""
+    normalized = str(architecture).strip().lower()
+    if normalized in {"lightweight_eo_v1", "lightweight", "tiny"}:
+        if pretrained_model_path:
+            raise ValueError("lightweight_eo_v1 does not accept a pretrained model directory")
+        return LightweightEOEncoder(width=width)
+    if normalized in {"segformer_b0", "mit_b0", "segformer-b0"}:
+        return (
+            SegFormerEOEncoder.from_local_pretrained(pretrained_model_path)
+            if pretrained_model_path
+            else SegFormerEOEncoder()
+        )
+    raise ValueError(f"Unsupported shared EO encoder architecture: {architecture}")
+
+
 def file_sha256(path: str | Path) -> str:
+    """Hash one deployment artifact without loading it into memory."""
     digest = sha256()
     with Path(path).open("rb") as handle:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
@@ -96,17 +172,22 @@ def file_sha256(path: str | Path) -> str:
 
 def save_encoder_checkpoint(
     path: str | Path,
-    encoder: LightweightEOEncoder,
+    encoder: EOEncoder,
     *,
     preprocessing_id: str,
     training_metadata: Mapping[str, Any] | None = None,
 ) -> Path:
+    """Serialize a versioned shared-encoder checkpoint."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
         "format_version": 1,
         "architecture": encoder.architecture,
-        "model_config": {"width": encoder.width},
+        "model_config": (
+            {"width": encoder.width}
+            if isinstance(encoder, LightweightEOEncoder)
+            else {"segformer_config": encoder.model.config.to_dict()}
+        ),
         "preprocessing_id": str(preprocessing_id),
         "state_dict": encoder.state_dict(),
         "training_metadata": dict(training_metadata or {}),
@@ -118,25 +199,34 @@ def load_encoder_checkpoint(
     path: str | Path,
     *,
     map_location: str | torch.device = "cpu",
-) -> tuple[LightweightEOEncoder, dict[str, Any]]:
+) -> tuple[EOEncoder, dict[str, Any]]:
+    """Restore and strictly validate a shared-encoder checkpoint."""
     checkpoint_path = Path(path)
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Shared EO encoder checkpoint not found: {checkpoint_path}")
     payload = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
     if not isinstance(payload, Mapping):
         raise ValueError("EO encoder checkpoint must contain an object")
-    if payload.get("architecture") != LightweightEOEncoder.architecture:
-        raise ValueError(f"Unsupported EO encoder architecture: {payload.get('architecture')}")
+    architecture = payload.get("architecture")
     config = payload.get("model_config", {})
-    encoder = LightweightEOEncoder(width=int(config.get("width", 24)))
+    if architecture == LightweightEOEncoder.architecture:
+        encoder: EOEncoder = LightweightEOEncoder(width=int(config.get("width", 24)))
+    elif architecture == SegFormerEOEncoder.architecture:
+        from transformers import SegformerConfig, SegformerModel
+
+        segformer_config = SegformerConfig.from_dict(config["segformer_config"])
+        encoder = SegFormerEOEncoder(SegformerModel(segformer_config))
+    else:
+        raise ValueError(f"Unsupported EO encoder architecture: {architecture}")
     encoder.load_state_dict(payload["state_dict"], strict=True)
     encoder.to(map_location)
     return encoder, dict(payload)
 
 
-_ENCODER_CACHE: weakref.WeakValueDictionary[str, LightweightEOEncoder] = (
+_ENCODER_CACHE: weakref.WeakValueDictionary[str, nn.Module] = (
     weakref.WeakValueDictionary()
 )
+_ENCODER_METADATA: dict[str, dict[str, Any]] = {}
 
 
 def get_shared_eo_encoder(
@@ -144,29 +234,33 @@ def get_shared_eo_encoder(
     *,
     device: str,
     dtype: torch.dtype,
-) -> tuple[LightweightEOEncoder, dict[str, Any]]:
+) -> tuple[EOEncoder, dict[str, Any]]:
     """Return one process-shared encoder instance for an exact deployment identity."""
     path = Path(checkpoint).expanduser().resolve()
     if not path.is_file():
         raise FileNotFoundError(f"Shared EO encoder checkpoint not found: {path}")
     identity = f"{path}|{file_sha256(path)}|{device}|{dtype}"
     cached = _ENCODER_CACHE.get(identity)
-    payload = torch.load(path, map_location="cpu", weights_only=False)
     if cached is not None:
-        return cached, dict(payload)
+        return cached, dict(_ENCODER_METADATA[identity])
     encoder, metadata = load_encoder_checkpoint(path)
     encoder.to(device=device, dtype=dtype)
     encoder.eval()
     _ENCODER_CACHE[identity] = encoder
+    _ENCODER_METADATA[identity] = dict(metadata)
     return encoder, metadata
 
 
 def parameter_count(module: nn.Module) -> int:
+    """Return the number of scalar parameters owned by a module."""
     return sum(parameter.numel() for parameter in module.parameters())
 
 
 __all__: Sequence[str] = (
     "LightweightEOEncoder",
+    "SegFormerEOEncoder",
+    "EOEncoder",
+    "build_eo_encoder",
     "DepthwiseSeparableBlock",
     "file_sha256",
     "get_shared_eo_encoder",

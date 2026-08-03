@@ -8,11 +8,13 @@ from typing import Any, Mapping, Sequence
 import torch
 from torch import nn
 
-from shared.eo_encoder import LightweightEOEncoder, file_sha256
+from shared.eo_encoder import EOEncoder, file_sha256
 
 
 class SceneClassificationModel(nn.Module):
-    def __init__(self, encoder: LightweightEOEncoder, *, num_classes: int, dropout: float = 0.1) -> None:
+    """Global-pooling classification head attached to one shared encoder."""
+
+    def __init__(self, encoder: EOEncoder, *, num_classes: int, dropout: float = 0.1) -> None:
         super().__init__()
         if num_classes <= 1:
             raise ValueError("num_classes must be greater than one")
@@ -25,6 +27,7 @@ class SceneClassificationModel(nn.Module):
         )
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
+        """Return class logits for a batch of normalized images."""
         return self.head(self.encoder(images)[-1])
 
 
@@ -36,6 +39,7 @@ def save_scene_checkpoint(
     *,
     metrics: Mapping[str, Any] | None = None,
 ) -> Path:
+    """Save only the scene head plus its shared-encoder identity."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
@@ -52,9 +56,10 @@ def save_scene_checkpoint(
 
 def load_scene_head(
     path: str | Path,
-    encoder: LightweightEOEncoder,
+    encoder: EOEncoder,
     encoder_checkpoint: str | Path,
 ) -> tuple[SceneClassificationModel, dict[str, Any]]:
+    """Load a scene head after verifying the exact encoder SHA256."""
     checkpoint_path = Path(path)
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Scene-classification checkpoint not found: {checkpoint_path}")

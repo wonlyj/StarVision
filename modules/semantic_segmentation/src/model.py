@@ -9,10 +9,12 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from shared.eo_encoder import LightweightEOEncoder, file_sha256
+from shared.eo_encoder import EOEncoder, file_sha256
 
 
 class SemanticDecoder(nn.Module):
+    """Fuse four encoder scales into dense class logits."""
+
     def __init__(self, channels: tuple[int, ...], *, num_classes: int, decoder_channels: int = 64) -> None:
         super().__init__()
         self.projections = nn.ModuleList(
@@ -26,6 +28,7 @@ class SemanticDecoder(nn.Module):
         )
 
     def forward(self, features: tuple[torch.Tensor, ...], output_size: tuple[int, int]) -> torch.Tensor:
+        """Project, align, and fuse a four-level feature pyramid."""
         target = features[0].shape[-2:]
         projected = [
             F.interpolate(layer(feature), size=target, mode="bilinear", align_corners=False)
@@ -36,9 +39,11 @@ class SemanticDecoder(nn.Module):
 
 
 class SemanticSegmentationModel(nn.Module):
+    """Shared EO encoder plus a lightweight multi-scale decoder."""
+
     def __init__(
         self,
-        encoder: LightweightEOEncoder,
+        encoder: EOEncoder,
         *,
         num_classes: int = 6,
         decoder_channels: int = 64,
@@ -54,6 +59,7 @@ class SemanticSegmentationModel(nn.Module):
         )
 
     def forward(self, images: torch.Tensor) -> torch.Tensor:
+        """Return original-resolution class logits."""
         return self.decoder(self.encoder(images), images.shape[-2:])
 
 
@@ -64,6 +70,7 @@ def save_segmentation_checkpoint(
     *,
     metrics: Mapping[str, Any] | None = None,
 ) -> Path:
+    """Save only the decoder plus its shared-encoder identity."""
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     torch.save({
@@ -81,9 +88,10 @@ def save_segmentation_checkpoint(
 
 def load_segmentation_head(
     path: str | Path,
-    encoder: LightweightEOEncoder,
+    encoder: EOEncoder,
     encoder_checkpoint: str | Path,
 ) -> tuple[SemanticSegmentationModel, dict[str, Any]]:
+    """Load a decoder after verifying the exact encoder SHA256."""
     checkpoint_path = Path(path)
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Semantic-segmentation checkpoint not found: {checkpoint_path}")

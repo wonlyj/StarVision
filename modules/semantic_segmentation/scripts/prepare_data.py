@@ -17,6 +17,7 @@ from modules.semantic_segmentation.src.data import build_potsdam_manifests
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the non-destructive Potsdam preparation parser."""
     parser = argparse.ArgumentParser(description="Prepare LOGCAN-processed Potsdam data")
     parser.add_argument("--processed-root", required=True)
     parser.add_argument("--participant-labels-root", required=True)
@@ -38,6 +39,7 @@ def _csv(value: str | None) -> list[str] | None:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Repair selected masks and write source-tile manifests."""
     args = build_parser().parse_args(argv)
     plan = {
         "module": "semantic_segmentation",

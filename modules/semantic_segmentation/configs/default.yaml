@@ -1,6 +1,11 @@
 device: cuda:0
 precision: bf16
-encoder_width: 24
+backend: shared_eo
+encoder_architecture: segformer_b0
+encoder_width: 32
+pretrained_encoder_path: null
+qwen_model_path: null
+qwen_feature_dim: 1024
 decoder_channels: 64
 crop_size: 512
 data:

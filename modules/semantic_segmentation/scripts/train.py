@@ -25,6 +25,12 @@ from modules.semantic_segmentation.src.training import (
     seed_everything,
 )
 from shared.eo_encoder import parameter_count, save_encoder_checkpoint
+from shared.qwen_eo_heads import QwenSegmentationTokenHead, save_qwen_head_checkpoint
+from shared.qwen_eo_training import (
+    build_qwen_vision_encoder,
+    infer_qwen_feature_dim,
+    run_qwen_segmentation_epoch,
+)
 
 
 MODULE_ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +38,7 @@ DEFAULT_CONFIG = MODULE_ROOT / "configs" / "default.yaml"
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the Potsdam segmentation training parser."""
     parser = argparse.ArgumentParser(description="Train StarVision semantic segmentation")
     parser.add_argument("--config", default=str(DEFAULT_CONFIG))
     parser.add_argument("--processed-root")
@@ -39,7 +46,15 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--train-manifest")
     parser.add_argument("--val-manifest")
     parser.add_argument("--output-dir")
+    parser.add_argument("--backend", choices=["shared_eo", "qwen_tokens"])
+    parser.add_argument("--qwen-model-path")
+    parser.add_argument("--qwen-feature-dim", type=int)
     parser.add_argument("--init-encoder-checkpoint")
+    parser.add_argument("--pretrained-encoder-path")
+    parser.add_argument(
+        "--encoder-architecture",
+        choices=["segformer_b0", "lightweight_eo_v1"],
+    )
     parser.add_argument("--freeze-encoder", action="store_true")
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--batch-size", type=int)
@@ -59,6 +74,7 @@ def _load_config(path: str | Path) -> dict[str, Any]:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Train a shared encoder candidate and segmentation decoder."""
     args = build_parser().parse_args(argv)
     try:
         config = _load_config(args.config)
@@ -83,7 +99,22 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "device": args.device or config.get("device", "cuda:0"),
             "precision": args.precision or config.get("precision", "bf16"),
             "seed": args.seed if args.seed is not None else training.get("seed", 42),
+            "backend": args.backend or config.get("backend", "shared_eo"),
+            "qwen_model_path": args.qwen_model_path or config.get("qwen_model_path"),
+            "qwen_feature_dim": (
+                args.qwen_feature_dim
+                if args.qwen_feature_dim is not None
+                else config.get("qwen_feature_dim", 1024)
+            ),
             "init_encoder_checkpoint": args.init_encoder_checkpoint,
+            "pretrained_encoder_path": (
+                args.pretrained_encoder_path
+                or config.get("pretrained_encoder_path")
+            ),
+            "encoder_architecture": (
+                args.encoder_architecture
+                or config.get("encoder_architecture", "segformer_b0")
+            ),
             "freeze_encoder": bool(args.freeze_encoder),
             "dry_run": args.dry_run,
         }
@@ -92,7 +123,72 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             return 0
         seed_everything(int(plan["seed"]))
         train_rows, val_rows = load_manifest(train_manifest), load_manifest(val_manifest)
-        model = build_segmentation_model(width=int(config.get("encoder_width", 24)), decoder_channels=int(config.get("decoder_channels", 64)), init_encoder_checkpoint=plan["init_encoder_checkpoint"])
+        if plan["backend"] == "qwen_tokens":
+            if plan["freeze_encoder"] or plan["init_encoder_checkpoint"]:
+                raise ValueError("Qwen Route A is always frozen and does not accept EO encoder options")
+            if not plan["qwen_model_path"]:
+                raise ValueError("--qwen-model-path is required for backend=qwen_tokens")
+            device = torch.device(str(plan["device"]))
+            if device.type == "cuda" and not torch.cuda.is_available():
+                raise RuntimeError(f"CUDA device requested but unavailable: {device}")
+            encoder = build_qwen_vision_encoder(
+                str(plan["qwen_model_path"]),
+                device=str(device),
+                precision=str(plan["precision"]),
+                output_dim=int(plan["qwen_feature_dim"]),
+            )
+            sample_path = Path(processed_root).expanduser().resolve() / train_rows[0]["image"]
+            feature_dim = infer_qwen_feature_dim(encoder, sample_path)
+            head = QwenSegmentationTokenHead(feature_dim, 6).to(device)
+            optimizer = torch.optim.AdamW(
+                head.parameters(),
+                lr=float(training.get("learning_rate", 0.0002)),
+                weight_decay=float(training.get("weight_decay", 0.01)),
+            )
+            output_dir.mkdir(parents=True, exist_ok=True)
+            head_path = output_dir / "qwen_segmenter_head.pth"
+            best_miou = -1.0
+            history = []
+            for epoch in range(1, int(plan["epochs"]) + 1):
+                train_metrics = run_qwen_segmentation_epoch(
+                    head, encoder, train_rows, processed_root, prepared_root,
+                    device=device, optimizer=optimizer, seed=int(plan["seed"]) + epoch,
+                )
+                val_metrics = run_qwen_segmentation_epoch(
+                    head, encoder, val_rows, processed_root, prepared_root,
+                    device=device,
+                )
+                history.append({"epoch": epoch, "train": train_metrics, "val": val_metrics})
+                if val_metrics["miou"] > best_miou:
+                    best_miou = val_metrics["miou"]
+                    save_qwen_head_checkpoint(
+                        head_path, head,
+                        class_names=(
+                            "impervious_surface", "building", "low_vegetation",
+                            "tree", "car", "clutter_background",
+                        ),
+                        label_map_id="isprs-potsdam-6class-v1",
+                    )
+            result = {
+                "backend": "qwen_tokens",
+                "best_val_miou": best_miou,
+                "head_checkpoint": str(head_path),
+                "head_parameters": parameter_count(head),
+                "base_parameters_added": 0,
+                "history": history,
+            }
+            (output_dir / "training_summary.json").write_text(
+                json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        model = build_segmentation_model(
+            width=int(config.get("encoder_width", 32)),
+            decoder_channels=int(config.get("decoder_channels", 64)),
+            init_encoder_checkpoint=plan["init_encoder_checkpoint"],
+            architecture=str(plan["encoder_architecture"]),
+            pretrained_model_path=plan["pretrained_encoder_path"],
+        )
         if plan["freeze_encoder"] and not plan["init_encoder_checkpoint"]:
             raise ValueError("--freeze-encoder requires --init-encoder-checkpoint")
         if plan["freeze_encoder"]:
@@ -119,7 +215,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 if not plan["freeze_encoder"]:
                     save_encoder_checkpoint(encoder_path, model.encoder, preprocessing_id="imagenet-normalized-rgb-v1", training_metadata={"task": "semantic_segmentation", "dataset": "ISPRS Potsdam", "seed": plan["seed"], "epoch": epoch})
                 save_segmentation_checkpoint(head_path, model, encoder_path, metrics=val_metrics)
-        result = {"best_val_miou": best_miou, "encoder_checkpoint": str(encoder_path), "head_checkpoint": str(head_path), "encoder_parameters": parameter_count(model.encoder), "head_parameters": parameter_count(model.decoder), "history": history}
+        result = {"backend": "shared_eo", "best_val_miou": best_miou, "encoder_checkpoint": str(encoder_path), "head_checkpoint": str(head_path), "encoder_parameters": parameter_count(model.encoder), "head_parameters": parameter_count(model.decoder), "history": history}
         (output_dir / "training_summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

@@ -17,11 +17,16 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from modules.semantic_segmentation.src.data import load_manifest
 from modules.semantic_segmentation.src.model import load_segmentation_head
-from modules.semantic_segmentation.src.training import build_loader, run_segmentation_epoch
+from modules.semantic_segmentation.src.training import (
+    build_loader,
+    evaluate_source_tiles,
+    run_segmentation_epoch,
+)
 from shared.eo_encoder import get_shared_eo_encoder
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the Potsdam evaluation parser."""
     parser = argparse.ArgumentParser(description="Evaluate StarVision semantic segmentation")
     parser.add_argument("--config")
     parser.add_argument("--dataset", default="ISPRS-Potsdam")
@@ -35,11 +40,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--num-workers", type=int, default=4)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--precision", choices=["fp32", "fp16", "bf16"], default="bf16")
+    parser.add_argument(
+        "--patch-only",
+        action="store_true",
+        help="Report patch/crop diagnostics instead of reconstructed source-tile metrics",
+    )
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Evaluate whole source tiles by default or print a dry-run plan."""
     args = build_parser().parse_args(argv)
     if args.dataset not in {"all", "ISPRS-Potsdam", "Potsdam"}:
         print("[semantic_segmentation evaluate] dataset must be ISPRS-Potsdam, Potsdam, or all")
@@ -56,8 +67,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         model, metadata = load_segmentation_head(args.checkpoint, encoder, args.encoder_checkpoint)
         model.to(device=device, dtype=dtype).eval()
         rows = load_manifest(args.manifest)
-        loader = build_loader(rows, args.processed_root, args.prepared_root, crop_size=args.crop_size, batch_size=args.batch_size, num_workers=args.num_workers, augment=False, shuffle=False)
-        metrics = run_segmentation_epoch(model, loader, device=device, precision=args.precision)
+        if args.patch_only:
+            loader = build_loader(rows, args.processed_root, args.prepared_root, crop_size=args.crop_size, batch_size=args.batch_size, num_workers=args.num_workers, augment=False, shuffle=False)
+            metrics = run_segmentation_epoch(model, loader, device=device, precision=args.precision)
+            metrics["evaluation_unit"] = "patch_or_crop"
+        else:
+            metrics = evaluate_source_tiles(
+                model,
+                rows,
+                processed_root=args.processed_root,
+                prepared_root=args.prepared_root,
+                device=device,
+                precision=args.precision,
+            )
         result = {"module": "semantic_segmentation", "dataset": "ISPRS Potsdam", "manifest": str(Path(args.manifest).resolve()), "label_map_id": metadata.get("label_map_id"), "metrics": metrics}
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

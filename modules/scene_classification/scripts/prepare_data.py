@@ -17,17 +17,20 @@ from modules.scene_classification.src.data import build_nwpu_manifests
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Build the strict NWPU preparation parser."""
     parser = argparse.ArgumentParser(description="Prepare NWPU-RESISC45 manifests")
     parser.add_argument("--data-root", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--train-ratio", type=float, default=0.7)
     parser.add_argument("--val-ratio", type=float, default=0.1)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--relaxed-contract", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    """Audit NWPU and emit deterministic manifests or a dry-run plan."""
     args = build_parser().parse_args(argv)
     plan = {
         "module": "scene_classification",
@@ -37,6 +40,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "train_ratio": args.train_ratio,
         "val_ratio": args.val_ratio,
         "seed": args.seed,
+        "strict_contract": not args.relaxed_contract,
         "dry_run": args.dry_run,
     }
     if args.dry_run:
@@ -49,6 +53,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             train_ratio=args.train_ratio,
             val_ratio=args.val_ratio,
             seed=args.seed,
+            strict_contract=not args.relaxed_contract,
         )
         print(json.dumps({key: str(value) for key, value in outputs.items()}, ensure_ascii=False, indent=2))
         return 0

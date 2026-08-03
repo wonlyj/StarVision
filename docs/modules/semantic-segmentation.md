@@ -2,9 +2,15 @@
 
 ## 设计结论
 
-模块对外独立、对内与场景分类共享轻量 EO 编码器。分割头融合四级空间特征，推理时对大图
-执行重叠滑窗和 Hann 权重拼接，最终输出原图尺寸的类别索引 PNG，避免把 Qwen 低分辨率
-视觉 token 直接当作精细边界主线。
+模块对外独立，内部支持两条路线：
+
+- 路线 A（`qwen_tokens`）：复用冻结的 Qwen2-VL 视觉 token，只训练极小解码头。它用于量化
+  “零新增骨干”的资源收益和精度上限；由于 token 网格较粗，不能默认宣称具备精细边界能力。
+- 路线 B（`shared_eo`）：默认使用 SegFormer-B0/MiT-B0 四级空间特征，与场景分类共享最终
+  选定的 EO 编码器。分割头进行多尺度融合，大图推理使用重叠滑窗与 Hann 权重拼接，输出与
+  原图同尺寸的无损类别索引 PNG。这是最终分割主线。
+
+仓库内的 `lightweight_eo_v1` 是快速单测/消融骨干，不是未经评测即可提交的最终候选。
 
 ## LOGCAN++ Potsdam 数据协议
 
@@ -14,14 +20,16 @@
 2. 从官方 participant 标签重建 `4_12`、`6_7` 的 mask overlay；
 3. 验证所有标签像素严格属于 ISPRS 六色表；
 4. 以源 tile 为单位划分 train/val，禁止把同一源 tile 的重叠 patch 分散到两侧；
-5. 输出 `dataset_identity.json`，明确修复 tile、验证 tile 和“源数据未修改”。
+5. 每条记录保存图像/掩膜/源标签 SHA256、源坐标、尺寸、步长、重叠、预处理版本和重复边缘
+   窗口序号；输出 `dataset_identity.json`，明确修复 tile、验证 tile 和“源数据未修改”。
 
 派生目录仅包含修复 mask 与 manifest；其余合法 mask 继续引用只读处理集，避免无意义复制数 GB。
 
 ## 训练与评测
 
 - 损失：Cross Entropy + Dice，缓解类别不均衡并提高小目标/边界学习。
-- 主指标：mIoU；同时报告 pixel accuracy 与六类 IoU。
+- 主指标：在完整源 tile 重建结果上计算 mIoU；同时报告 pixel accuracy 与六类 IoU。
+  patch/crop 指标只能作为诊断，不与完整 tile 官方口径横向混报。
 - 训练头 checkpoint 绑定共享编码器 SHA256。
 - 当前代码与测试完成后仍需正式 4090 训练、固定 val 评测、默认路径落权重和真实验收，才能称为生产可用。
 - `--init-encoder-checkpoint <path> --freeze-encoder` 可在固定共享骨干上只训练分割头；两个 GPU
@@ -29,3 +37,7 @@
 
 系统联调使用 `configs/scene-segmentation.yaml` overlay；历史冻结执行包绑定的
 `configs/default.yaml` 在真实权重审批前保持不变。
+
+路线 A 训练使用 `--backend qwen_tokens --qwen-model-path <LOCAL_QWEN_PATH>`；路线 B 正式训练
+应提供 `--pretrained-encoder-path <LOCAL_SEGFORMER_B0>`。两张 4090 可并行跑 A/B 候选，但最终
+部署要按 Accuracy、整 tile mIoU、峰值显存、文件体积和延迟共同选型，不能仅凭参数量决定。

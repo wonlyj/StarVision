@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import numpy as np
+import torch
 from PIL import Image
 
 from modules.semantic_segmentation.src.data import (
@@ -10,10 +11,21 @@ from modules.semantic_segmentation.src.data import (
     load_manifest,
     rgb_mask_to_index,
 )
+from modules.semantic_segmentation.src.training import (
+    build_segmentation_model,
+    evaluate_source_tiles,
+    source_tile_ownership,
+)
 
 
 def test_legacy_windows_preserve_logcan_border_duplicates() -> None:
     assert legacy_logcan_starts(10, patch_size=4, stride=3) == [0, 3, 6, 6]
+    ownership = source_tile_ownership([0, 3, 6, 6], patch_size=4, source_length=10)
+    assert ownership == {
+        0: (0, 3, 0, 3),
+        3: (3, 6, 0, 3),
+        6: (6, 10, 0, 4),
+    }
 
 
 def test_palette_conversion_rejects_unknown_colors() -> None:
@@ -75,3 +87,17 @@ def test_potsdam_repair_is_overlay_and_validation_is_grouped_by_tile(tmp_path: P
     assert np.asarray(Image.open(original))[0, 0].tolist() == [1, 2, 3]
     repaired = prepared / train[0]["mask"]
     assert set(map(tuple, np.asarray(Image.open(repaired)).reshape(-1, 3))) <= set(ISPRS_PALETTE)
+    assert {"image_sha256", "mask_sha256", "window", "preprocessing_id"} <= set(train[0])
+
+    model = build_segmentation_model(width=4, decoder_channels=8)
+    metrics = evaluate_source_tiles(
+        model,
+        val,
+        processed_root=processed,
+        prepared_root=prepared,
+        device=torch.device("cpu"),
+        precision="fp32",
+    )
+    assert metrics["evaluation_unit"] == "reconstructed_source_tile"
+    assert metrics["evaluated_source_tiles"] == 1
+    assert metrics["per_source_tile"]["5_10"]["unique_windows"] == 9
