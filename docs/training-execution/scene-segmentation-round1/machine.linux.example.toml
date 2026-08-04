@@ -1,0 +1,18 @@
+[paths]
+project_root = "/srv/StarVision"
+output_root = "/srv/starvision-runs/scene-segmentation/run-YYYYMMDD-HHMMSS"
+nwpu_root = "/srv/StarVision/datasets/NWPU-RESISC45"
+potsdam_root = "/srv/StarVision/datasets/POTSDAM"
+qwen_model = "/srv/StarVision/models/Qwen2-VL-2B-Instruct"
+segformer_model = "/srv/models/nvidia-mit-b0"
+
+[runtime]
+assigned_route = "b"
+device = "cuda:0"
+precision = "bf16"
+num_workers = 8
+minimum_gpu_memory_mib = 22000
+strict = false
+qwen_model_identity = "qwen2-vl-2b-instruct-local-v1"
+segformer_model_identity = "nvidia/mit-b0"
+segformer_model_tree_sha256 = "REPLACE_WITH_MODEL_TREE_SHA256"

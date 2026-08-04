@@ -34,8 +34,8 @@ modules:
 
 datasets:
   nwpu_resisc45_path: "datasets/NWPU-RESISC45/"
-  potsdam_processed_path: "datasets/potsdam/"
-  potsdam_prepared_path: "datasets/potsdam_prepared_v1/"
+  potsdam_processed_path: "datasets/POTSDAM/"
+  potsdam_prepared_path: "datasets/potsdam_manifests/"
 
 evaluation:
   metrics:

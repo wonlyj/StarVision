@@ -1,0 +1,13 @@
+{
+  "template_only": true,
+  "decision": "pending",
+  "selected_shared_encoder": null,
+  "scene_candidate": null,
+  "segmentation_candidate": null,
+  "scene_metrics_path": null,
+  "segmentation_metrics_path": null,
+  "resource_evidence_paths": [],
+  "reviewer": null,
+  "reviewed_at_utc": null,
+  "notes": "Human review must choose one physical shared encoder before opposite-head recovery training."
+}

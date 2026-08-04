@@ -12,6 +12,7 @@
 | visual_qa | [`visual_qa-round2/`](visual_qa-round2/) | clean_weak_rebalance_v1 seed42 已部署 |
 | visual_grounding | [`visual-grounding-round2/`](visual-grounding-round2/) | seed3407 best-mean-IoU 已部署 |
 | object_counting | [`object-counting-round2/`](object-counting-round2/) | distill seed17 已部署，seed73 fallback |
+| scene_classification + semantic_segmentation | [`scene-segmentation-round1/`](scene-segmentation-round1/) | A0/B0/B1 跨平台受控训练待执行 |
 
 复现训练时仍必须从各包的规定起始阶段运行，遵守代码身份、manifest、数据、teacher 和
 checkpoint 门禁；不得把本次已完成状态理解为允许绕过受控执行包。

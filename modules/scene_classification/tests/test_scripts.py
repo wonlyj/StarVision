@@ -16,3 +16,18 @@ def test_scene_script_dry_runs(capsys) -> None:
     output = capsys.readouterr().out
     assert output.count('"module": "scene_classification"') == 3
     assert output.count('"dry_run": true') == 3
+
+
+def test_scene_training_dry_run_separates_split_and_training_seeds(capsys) -> None:
+    assert train_main([
+        "--data-root", "NWPU",
+        "--output-dir", "outputs",
+        "--seed", "17",
+        "--split-seed", "3407",
+        "--resume-from-checkpoint", "resume.pth",
+        "--dry-run",
+    ]) == 0
+    output = capsys.readouterr().out
+    assert '"seed": 17' in output
+    assert '"split_seed": 3407' in output
+    assert '"resume_from_checkpoint": "resume.pth"' in output

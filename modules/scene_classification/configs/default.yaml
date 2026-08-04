@@ -7,6 +7,8 @@ encoder_width: 32
 pretrained_encoder_path: null
 qwen_model_path: null
 qwen_feature_dim: 1024
+qwen_feature_cache: null
+encoder_train_mode: full
 data:
   nwpu_path: datasets/NWPU-RESISC45
 training:
@@ -18,3 +20,4 @@ training:
   learning_rate: 0.0003
   weight_decay: 0.01
   seed: 42
+  split_seed: 3407

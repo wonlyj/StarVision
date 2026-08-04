@@ -12,6 +12,8 @@ import torch
 from torch import nn
 from torch.utils.data import DataLoader
 
+from shared.eo_encoder import set_encoder_training_mode
+
 from modules.scene_classification.src.data import NWPUSceneDataset
 from modules.scene_classification.src.model import SceneClassificationModel
 from shared.eo_encoder import build_eo_encoder, load_encoder_checkpoint
@@ -73,18 +75,20 @@ def run_scene_epoch(
     device: torch.device,
     optimizer: torch.optim.Optimizer | None = None,
     precision: str = "fp32",
+    scaler: torch.amp.GradScaler | None = None,
 ) -> dict[str, float]:
     """Train or evaluate one classification epoch."""
     training = optimizer is not None
     model.train(training)
+    set_encoder_training_mode(model.encoder, training)
     criterion = nn.CrossEntropyLoss(label_smoothing=0.1 if training else 0.0)
     total_loss = 0.0
     total = 0
     top1 = 0
     top5 = 0
-    scaler = torch.amp.GradScaler(
-        "cuda",
-        enabled=training and device.type == "cuda" and precision == "fp16",
+    confusion: torch.Tensor | None = None
+    active_scaler = scaler or torch.amp.GradScaler(
+        "cuda", enabled=training and device.type == "cuda" and precision == "fp16",
     )
     for images, labels in loader:
         images, labels = images.to(device), labels.to(device)
@@ -98,19 +102,44 @@ def run_scene_epoch(
         with context:
             logits = model(images)
             loss = criterion(logits, labels)
+        if not bool(torch.isfinite(loss)):
+            raise RuntimeError("Non-finite scene-classification loss")
         if training:
-            if scaler.is_enabled():
-                scaler.scale(loss).backward()
-                scaler.step(optimizer)
-                scaler.update()
+            if active_scaler.is_enabled():
+                active_scaler.scale(loss).backward()
+                active_scaler.step(optimizer)
+                active_scaler.update()
             else:
                 loss.backward()
                 optimizer.step()
         total_loss += float(loss.detach()) * labels.numel()
         total += labels.numel()
         predictions = logits.topk(min(5, logits.shape[1]), dim=1).indices
+        if confusion is None:
+            confusion = torch.zeros(
+                (logits.shape[1], logits.shape[1]), dtype=torch.int64
+            )
+        encoded = labels.detach().cpu() * logits.shape[1] + predictions[:, 0].detach().cpu()
+        confusion += torch.bincount(
+            encoded, minlength=logits.shape[1] ** 2
+        ).reshape(logits.shape[1], logits.shape[1])
         top1 += int((predictions[:, 0] == labels).sum())
         top5 += int((predictions == labels[:, None]).any(dim=1).sum())
     if total == 0:
         raise ValueError("scene-classification loader is empty")
-    return {"loss": total_loss / total, "accuracy": top1 / total, "top5_accuracy": top5 / total, "samples": total}
+    assert confusion is not None
+    true_positive = confusion.diag().float()
+    precision_denominator = confusion.sum(dim=0).float()
+    recall_denominator = confusion.sum(dim=1).float()
+    precision_values = true_positive / precision_denominator.clamp_min(1)
+    recall_values = true_positive / recall_denominator.clamp_min(1)
+    f1 = 2 * precision_values * recall_values / (precision_values + recall_values).clamp_min(1e-12)
+    valid = recall_denominator > 0
+    return {
+        "loss": total_loss / total,
+        "accuracy": top1 / total,
+        "top5_accuracy": top5 / total,
+        "macro_f1": float(f1[valid].mean()) if bool(valid.any()) else 0.0,
+        "confusion_matrix": confusion.tolist(),
+        "samples": total,
+    }

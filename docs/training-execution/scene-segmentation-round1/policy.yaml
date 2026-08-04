@@ -1,0 +1,26 @@
+schema_version: 1
+hard_fail:
+  - missing_or_corrupt_input
+  - class_or_palette_contract_mismatch
+  - source_tile_split_leakage
+  - non_finite_loss_or_tensor
+  - incompatible_checkpoint_keys_or_shapes
+  - encoder_head_identity_mismatch
+  - resume_run_identity_mismatch
+  - unsafe_or_foreign_output_root
+  - cuda_unavailable_or_insufficient_vram
+  - critical_git_object_drift
+warn_and_record:
+  - operating_system_difference
+  - cuda_driver_or_framework_minor_version_difference
+  - exact_directory_or_file_byte_total_difference
+  - raw_checkpoint_serialization_size_difference
+  - gpu_product_name_difference_when_capability_is_sufficient
+  - smoke_metric_below_candidate_threshold
+cross_os_identity:
+  tracked_code: git_blob_id
+  text_package: sha256_after_crlf_to_lf_normalization
+  dataset: canonical_manifest_records_and_per_file_sha256
+  checkpoint_transfer: raw_sha256
+  separately_serialized_checkpoint: tensor_names_shapes_dtypes_numel_and_finiteness
+strict_mode: may_promote_documented_warnings_but_never_demote_hard_failures

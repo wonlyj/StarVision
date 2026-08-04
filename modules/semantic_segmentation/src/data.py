@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Mapping, Sequence
+from hashlib import sha256
 import json
 import random
 import re
@@ -267,6 +268,170 @@ def build_potsdam_manifests(
         encoding="utf-8",
     )
     outputs["identity"] = metadata
+    return outputs
+
+
+def build_pre_repaired_potsdam_manifests(
+    processed_root: str | Path,
+    output_root: str | Path,
+    *,
+    repaired_tiles: Sequence[str] = ("4_12", "6_7"),
+    val_tiles: Sequence[str] | None = None,
+    val_tile_count: int = 4,
+    seed: int = 42,
+    patch_size: int = 1024,
+    stride: int = 512,
+    source_size: tuple[int, int] = (6000, 6000),
+    repair_contract: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, Path]:
+    """Audit a self-contained P0 copy and write source-tile manifests.
+
+    The function never modifies ``processed_root``. Unlike
+    :func:`build_potsdam_manifests`, it expects corrected masks to have already
+    been copied into ``train/masks_1024`` and therefore needs no raw label files.
+    """
+    processed = Path(processed_root).expanduser().resolve()
+    target = Path(output_root).expanduser().resolve()
+    by_tile = _discover_processed_patches(processed)
+    available_tiles = list(by_tile)
+    width, height = (int(source_size[0]), int(source_size[1]))
+    windows = legacy_logcan_windows(
+        width, height, patch_size=patch_size, stride=stride,
+    )
+    for tile_id, patches in by_tile.items():
+        indices = [index for index, _ in patches]
+        if indices != list(range(len(windows))):
+            raise ValueError(
+                f"Patch indices for tile {tile_id} do not match the P0 window sequence"
+            )
+    repair_set = {str(tile) for tile in repaired_tiles}
+    if not repair_set <= set(available_tiles):
+        raise ValueError(
+            f"Pre-repaired tiles are absent: {sorted(repair_set - set(available_tiles))}"
+        )
+    verified_repairs: dict[str, dict[str, Any]] = {}
+    if repair_contract is not None:
+        if set(repair_contract) != repair_set:
+            raise ValueError("Repair contract tiles do not exactly match --repair-tiles")
+        mask_dir = processed / "train" / "masks_1024"
+        for tile_id in sorted(repair_set):
+            files = sorted(
+                mask_dir.glob(f"top_potsdam_{tile_id}_RGB_*.png"),
+                key=lambda path: int(path.stem.rsplit("_", 1)[1]),
+            )
+            lines = "".join(
+                f"{path.name}\t{_file_sha256(path)}\n" for path in files
+            ).encode("utf-8")
+            actual = {
+                "patch_count": len(files),
+                "canonical_patch_manifest_sha256": sha256(lines).hexdigest(),
+                "official_source_label_sha256": str(
+                    repair_contract[tile_id]["official_source_label_sha256"]
+                ),
+            }
+            for key in ("patch_count", "canonical_patch_manifest_sha256"):
+                if actual[key] != repair_contract[tile_id][key]:
+                    raise ValueError(
+                        f"Pre-repaired mask identity mismatch for {tile_id}: {key}"
+                    )
+            verified_repairs[tile_id] = actual
+    if val_tiles is None:
+        candidates = available_tiles.copy()
+        random.Random(seed).shuffle(candidates)
+        val_set = set(candidates[:val_tile_count])
+    else:
+        val_set = {str(tile) for tile in val_tiles}
+    if not val_set or val_set == set(available_tiles):
+        raise ValueError("Validation tiles must be a non-empty strict subset")
+    if not val_set <= set(available_tiles):
+        raise ValueError(f"Unknown validation tiles: {sorted(val_set - set(available_tiles))}")
+
+    manifests_dir = target / "manifests"
+    manifests_dir.mkdir(parents=True, exist_ok=True)
+    records: dict[str, list[dict[str, Any]]] = {"train": [], "val": []}
+    for tile_id, patches in by_tile.items():
+        split = "val" if tile_id in val_set else "train"
+        coordinate_counts: dict[tuple[int, int, int, int], int] = {}
+        for patch_index, image_path in patches:
+            window = windows[patch_index]
+            occurrence = coordinate_counts.get(window, 0)
+            coordinate_counts[window] = occurrence + 1
+            mask_path = (
+                processed / "train" / "masks_1024"
+                / f"top_potsdam_{tile_id}_RGB_{patch_index}.png"
+            )
+            if not mask_path.is_file():
+                raise FileNotFoundError(f"P0 mask not found: {mask_path}")
+            try:
+                with Image.open(image_path) as source:
+                    image_size = source.size
+                    source.load()
+                with Image.open(mask_path) as source:
+                    mask = source.convert("RGB")
+                    mask_size = mask.size
+                    rgb_mask_to_index(np.asarray(mask))
+            except (OSError, ValueError) as error:
+                raise ValueError(f"Cannot audit P0 patch {image_path}: {error}") from error
+            if image_size != mask_size or image_size != (patch_size, patch_size):
+                raise ValueError(
+                    f"P0 image/mask size mismatch for {image_path.name}: "
+                    f"image={image_size}, mask={mask_size}, expected={(patch_size, patch_size)}"
+                )
+            records[split].append({
+                "id": f"potsdam:{tile_id}:{patch_index}",
+                "image": image_path.relative_to(processed).as_posix(),
+                "mask": mask_path.relative_to(processed).as_posix(),
+                "mask_source": "processed_original",
+                "source_tile": tile_id,
+                "patch_index": patch_index,
+                "split": split,
+                "label_map_id": POTSDAM_LABEL_MAP_ID,
+                "image_sha256": _file_sha256(image_path),
+                "mask_sha256": _file_sha256(mask_path),
+                "source_label_sha256": (
+                    verified_repairs[tile_id]["official_source_label_sha256"]
+                    if tile_id in verified_repairs else None
+                ),
+                "window": {
+                    "x0": window[0], "y0": window[1],
+                    "x1": window[2], "y1": window[3],
+                },
+                "source_width": width,
+                "source_height": height,
+                "patch_size": patch_size,
+                "stride": stride,
+                "overlap": patch_size - stride,
+                "padding": [0, 0, 0, 0],
+                "ignore_index": None,
+                "preprocessing_id": "logcan-rgb-1024-stride512-p0-repaired-v1",
+                "legacy_duplicate_occurrence": occurrence,
+            })
+    outputs: dict[str, Path] = {}
+    for split, rows in records.items():
+        rows.sort(key=lambda row: (row["source_tile"], row["patch_index"]))
+        path = manifests_dir / f"{split}.jsonl"
+        _write_jsonl(path, rows)
+        outputs[split] = path
+    identity = manifests_dir / "dataset_identity.json"
+    identity.write_text(json.dumps({
+        "dataset": "ISPRS Potsdam",
+        "manifest_version": 2,
+        "label_map_id": POTSDAM_LABEL_MAP_ID,
+        "storage_layout": "logcan_train_test_p0_copy",
+        "pre_repaired_tiles": sorted(repair_set),
+        "validation_tiles": sorted(val_set),
+        "patch_size": patch_size,
+        "stride": stride,
+        "source_size": [width, height],
+        "legacy_edge_duplicates_preserved": True,
+        "input_mutated_by_prepare": False,
+        "p0_copy_contains_pre_repaired_masks": True,
+        "verified_repair_contract": verified_repairs or None,
+        "manifest_sha256": {
+            split: _file_sha256(outputs[split]) for split in ("train", "val")
+        },
+    }, ensure_ascii=False, indent=2), encoding="utf-8")
+    outputs["identity"] = identity
     return outputs
 
 
