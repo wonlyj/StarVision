@@ -77,7 +77,10 @@ def test_qwen_head_only_training_loops(tmp_path: Path) -> None:
         device=torch.device("cpu"),
         optimizer=scene_optimizer,
     )
-    assert set(scene_metrics) == {"loss", "accuracy"}
+    assert set(scene_metrics) == {
+        "loss", "accuracy", "top5_accuracy", "macro_f1",
+        "confusion_matrix", "samples",
+    }
 
     segmentation = QwenSegmentationTokenHead(8, 6, hidden_dim=16)
     segmentation_optimizer = torch.optim.SGD(segmentation.parameters(), lr=0.01)

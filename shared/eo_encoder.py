@@ -256,15 +256,74 @@ def parameter_count(module: nn.Module) -> int:
     return sum(parameter.numel() for parameter in module.parameters())
 
 
+def configure_encoder_trainability(encoder: EOEncoder, mode: str) -> None:
+    """Apply the controlled B0/B1 encoder policy."""
+    normalized = str(mode).strip().lower()
+    if normalized not in {"full", "frozen", "last_stage"}:
+        raise ValueError(f"Unsupported encoder train mode: {mode}")
+    for parameter in encoder.parameters():
+        parameter.requires_grad_(normalized == "full")
+    if normalized != "last_stage":
+        return
+    if isinstance(encoder, LightweightEOEncoder):
+        modules: Sequence[nn.Module] = (encoder.stage4,)
+    elif isinstance(encoder, SegFormerEOEncoder):
+        if hasattr(encoder.model, "stages"):
+            modules = (encoder.model.stages[-1],)
+        elif hasattr(encoder.model, "encoder"):
+            block = encoder.model.encoder.block[-1]
+            layer_norm = encoder.model.encoder.layer_norm[-1]
+            modules = (block, layer_norm)
+        else:
+            raise RuntimeError("Unsupported Transformers SegFormer module layout")
+    else:  # pragma: no cover - EOEncoder is a closed union
+        raise TypeError(f"Unsupported encoder type: {type(encoder).__name__}")
+    for module in modules:
+        for parameter in module.parameters():
+            parameter.requires_grad_(True)
+
+
+def set_encoder_training_mode(encoder: EOEncoder, training: bool) -> None:
+    """Keep frozen stages deterministic while enabling the selected trainable stage."""
+    if not training:
+        encoder.eval()
+        return
+    parameters = tuple(encoder.parameters())
+    if parameters and all(parameter.requires_grad for parameter in parameters):
+        encoder.train()
+        return
+    encoder.eval()
+    if not any(parameter.requires_grad for parameter in parameters):
+        return
+    if isinstance(encoder, LightweightEOEncoder):
+        trainable_modules: Sequence[nn.Module] = (encoder.stage4,)
+    elif isinstance(encoder, SegFormerEOEncoder):
+        if hasattr(encoder.model, "stages"):
+            trainable_modules = (encoder.model.stages[-1],)
+        elif hasattr(encoder.model, "encoder"):
+            trainable_modules = (
+                encoder.model.encoder.block[-1],
+                encoder.model.encoder.layer_norm[-1],
+            )
+        else:
+            raise RuntimeError("Unsupported Transformers SegFormer module layout")
+    else:  # pragma: no cover - EOEncoder is a closed union
+        raise TypeError(f"Unsupported encoder type: {type(encoder).__name__}")
+    for module in trainable_modules:
+        module.train()
+
+
 __all__: Sequence[str] = (
     "LightweightEOEncoder",
     "SegFormerEOEncoder",
     "EOEncoder",
     "build_eo_encoder",
+    "configure_encoder_trainability",
     "DepthwiseSeparableBlock",
     "file_sha256",
     "get_shared_eo_encoder",
     "load_encoder_checkpoint",
     "parameter_count",
     "save_encoder_checkpoint",
+    "set_encoder_training_mode",
 )

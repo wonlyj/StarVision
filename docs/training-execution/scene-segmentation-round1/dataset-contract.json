@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "scene_classification": {
+    "dataset": "NWPU-RESISC45",
+    "classes": 45,
+    "images_per_class": 700,
+    "total_images": 31500,
+    "duplicate_content_groups": 8,
+    "duplicate_policy": "content-identical files stay in the same split",
+    "image_size": [256, 256],
+    "split": [0.7, 0.1, 0.2],
+    "split_seed": 3407
+  },
+  "semantic_segmentation": {
+    "dataset": "ISPRS Potsdam LOGCAN++ processed P0 copy",
+    "layout": [
+      "train/images_1024",
+      "train/masks_1024",
+      "test/images_1024",
+      "test/masks_1024",
+      "test/masks_1024_RGB"
+    ],
+    "train_images": 3456,
+    "train_masks": 3456,
+    "test_images": 504,
+    "test_masks": 504,
+    "test_rgb_masks": 504,
+    "source_size": [6000, 6000],
+    "patch_size": 1024,
+    "train_stride": 512,
+    "pre_repaired_tiles": ["4_12", "6_7"],
+    "repair_contract": {
+      "4_12": {
+        "patch_count": 144,
+        "canonical_patch_manifest_sha256": "33f6e5ffb4a806ed866e70a78a6e0289261bfd4a125b6c57ec1f181c8c24c211",
+        "official_source_label_sha256": "cca7f6b180f41acad75555ab758064979f01d53939bd1519c2f6f1290b618fa7"
+      },
+      "6_7": {
+        "patch_count": 144,
+        "canonical_patch_manifest_sha256": "0ba0d14196388ae4ee9d4bdf61ad7d4e33139f06a82fea66cb7f98e315aef422",
+        "official_source_label_sha256": "522a36d1196f041bb8d260e0c189f459639e590ad60659e70c81ca4829184670"
+      }
+    },
+    "validation_tiles": ["3_12", "6_7", "7_10", "7_9"],
+    "label_map_id": "isprs-potsdam-6class-v1"
+  }
+}

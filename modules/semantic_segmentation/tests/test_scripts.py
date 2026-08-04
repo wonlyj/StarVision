@@ -22,3 +22,15 @@ def test_segmentation_script_dry_runs(capsys) -> None:
     output = capsys.readouterr().out
     assert output.count('"module": "semantic_segmentation"') == 3
     assert output.count('"dry_run": true') == 3
+
+
+def test_p0_prepare_dry_run_does_not_require_raw_participant_labels(capsys) -> None:
+    assert prepare_main([
+        "--processed-root", "datasets/POTSDAM",
+        "--output-root", "outputs/data",
+        "--pre-repaired",
+        "--dry-run",
+    ]) == 0
+    output = capsys.readouterr().out
+    assert '"pre_repaired": true' in output
+    assert '"participant_labels_root": null' in output

@@ -14,7 +14,10 @@
 
 ## LOGCAN++ Potsdam 数据协议
 
-原目录 `D:\挑战杯数据集\potsdam` 只读保留。准备脚本：
+原目录 `D:\挑战杯数据集\potsdam` 只读保留。正式训练复制到
+`datasets/POTSDAM`，并在副本中用官方 participant 标签重切得到的 288 张掩码替换
+`4_12`、`6_7`。训练机使用 `--pre-repaired` 只读审计该自包含 `train/test` 副本；从原始标签
+重新制备时，准备脚本仍可使用非破坏 overlay 模式：
 
 1. 复刻原 LOGCAN++ 的 1024/512 切片编号，包括边缘重复窗口；
 2. 从官方 participant 标签重建 `4_12`、`6_7` 的 mask overlay；

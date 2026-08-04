@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "package": "scene-segmentation-round1",
+  "execution_readiness": {
+    "ready": true,
+    "routes": ["A0", "B0", "B1"],
+    "joint_B2": "deferred"
+  },
+  "code_identity": {
+    "required_branch": "main",
+    "minimum_ancestor_revision": "2acbf5066ca4a6f7f42a4b5c5d54ef238ef6980e",
+    "locked_git_objects": {
+      "configs/scene-segmentation.yaml": "62a7a4d0665c5c571fc885071360a6ec3737ca8f",
+      "scripts/train_module.py": "56f6d15e23e892d18f0df2600eab6e7b18592d7e",
+      "scripts/evaluate.py": "5848e0baa3c287089cef40c03828acd26d384a98",
+      "scripts/module_dispatch.py": "331b008bff116f336dae13cd7e54c334523417d7",
+      "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328",
+      "modules/__init__.py": "e22fc08cd93e135805c92146ca94a3fa64c41530",
+      "modules/scene_classification/scripts/prepare_data.py": "6442b34536b2d3d6b6b0b99e832fad8ec88bf0de",
+      "modules/scene_classification/scripts/train.py": "418b28d371ca8aa3b4cb35faf62d24935a60b29c",
+      "modules/scene_classification/scripts/evaluate.py": "e6b482d783dcc7cbeb86da7742d2ada640c0f3b5",
+      "modules/scene_classification/src/data.py": "97ce856988810ce850a8155fe80f64b67be5bc89",
+      "modules/scene_classification/src/training.py": "ce4b9231ec2ab22f45d95c5c625cc3d90f515bba",
+      "modules/scene_classification/src/model.py": "bc35514fc26a27518625c5a42353b4e57b9235d9",
+      "modules/semantic_segmentation/scripts/prepare_data.py": "4b1854c7e24f69e1c157d70121fcb9113ba2881d",
+      "modules/semantic_segmentation/scripts/train.py": "45da72f8f8c0afb13bedbedc26662cf6ff6965f7",
+      "modules/semantic_segmentation/scripts/evaluate.py": "405fbdc936ddf13f1e74fa0f575174d02462a834",
+      "modules/semantic_segmentation/src/data.py": "3b25c7ad3eadbce20fe3f8b3968e0be5c5dd82c0",
+      "modules/semantic_segmentation/src/training.py": "6017fe31fb123528fb1439382e982ca894d1c2a8",
+      "modules/semantic_segmentation/src/model.py": "1a7131a8f42467796ecb93e7c2a846eed231277d",
+      "shared/eo_encoder.py": "4c8ea74cdb6560398a8a3251b6b1a6c1d0ae6527",
+      "shared/qwen_eo_heads.py": "c980ec451aca677b7b085bf7ad2e4cdec93daaad",
+      "shared/qwen_eo_training.py": "86448586232f8fa30d251b0ae2dd7a2bd7bce4bd",
+      "shared/training_checkpoint.py": "ca5e328db2c27d5b82575054ed79a9b7a66caf29",
+      "shared/vision_encoder.py": "61feb904fe0cbd4345b11473f49d83489225879b",
+      "shared/manifest_utils.py": "1b5cee1629794c20e12c418324c60795bd0c8fd9",
+      "modules/scene_classification/configs/default.yaml": "3c345d3d7899852e13957574a89a12b1a2d0d193",
+      "modules/semantic_segmentation/configs/default.yaml": "896faefd6d4ea6a106d9d0d231ac7ebb8e52ffea"
+    }
+  },
+  "identity_policy": {
+    "git": "blob IDs",
+    "package_text": "SHA256 after CRLF-to-LF normalization",
+    "checkpoint": "raw SHA256 for transfer plus tensor structural signature",
+    "forbidden_gate": "independently serialized checkpoint byte-size equality"
+  },
+  "stages": ["preflight", "prepare", "cache", "smoke", "screen", "train", "evaluate", "finalize"]
+}

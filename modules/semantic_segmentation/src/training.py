@@ -14,6 +14,8 @@ from torch import nn
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
+from shared.eo_encoder import set_encoder_training_mode
+
 from modules.semantic_segmentation.src.data import (
     PotsdamSegmentationDataset,
     image_to_tensor,
@@ -98,16 +100,17 @@ def run_segmentation_epoch(
     optimizer: torch.optim.Optimizer | None = None,
     precision: str = "fp32",
     dice_weight: float = 0.5,
+    scaler: torch.amp.GradScaler | None = None,
 ) -> dict[str, Any]:
     """Train or evaluate one patch-level epoch."""
     training = optimizer is not None
     model.train(training)
+    set_encoder_training_mode(model.encoder, training)
     confusion = SegmentationConfusionMatrix(num_classes=6)
     total_loss = 0.0
     total_images = 0
-    scaler = torch.amp.GradScaler(
-        "cuda",
-        enabled=training and device.type == "cuda" and precision == "fp16",
+    active_scaler = scaler or torch.amp.GradScaler(
+        "cuda", enabled=training and device.type == "cuda" and precision == "fp16",
     )
     for images, masks in loader:
         images, masks = images.to(device), masks.to(device)
@@ -122,11 +125,13 @@ def run_segmentation_epoch(
             logits = model(images)
             ce = F.cross_entropy(logits, masks, ignore_index=255)
             loss = ce + float(dice_weight) * dice_loss(logits, masks)
+        if not bool(torch.isfinite(loss)):
+            raise RuntimeError("Non-finite semantic-segmentation loss")
         if training:
-            if scaler.is_enabled():
-                scaler.scale(loss).backward()
-                scaler.step(optimizer)
-                scaler.update()
+            if active_scaler.is_enabled():
+                active_scaler.scale(loss).backward()
+                active_scaler.step(optimizer)
+                active_scaler.update()
             else:
                 loss.backward()
                 optimizer.step()

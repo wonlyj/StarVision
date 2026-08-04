@@ -1,0 +1,28 @@
+schema_version: 1
+routes:
+  A0:
+    backend: qwen_tokens
+    encoder_train_mode: frozen
+    purpose: zero-added-backbone baseline with offline frozen-Qwen features
+  B0:
+    backend: shared_eo
+    encoder: nvidia/mit-b0
+    encoder_train_mode: frozen
+    purpose: pretrained lightweight EO encoder with task-only head training
+  B1:
+    backend: shared_eo
+    encoder: nvidia/mit-b0
+    encoder_train_mode: last_stage
+    purpose: unfreeze only the final MiT stage
+screen_epochs: 1
+full_epochs:
+  scene: 30
+  segmentation: 50
+seeds:
+  screen: 42
+  formal: [42, 17, 73]
+split_seeds:
+  scene: 3407
+  segmentation: 42
+validation_tiles: [3_12, 6_7, 7_10, 7_9]
+joint_B2_status: deferred_until_shared_encoder_selection

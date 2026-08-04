@@ -6,9 +6,9 @@ SegFormer-B0 多尺度 EO 编码器的路线 B 主线；后者使用多尺度解
 
 ```powershell
 & '<STARVISION_PYTHON>' modules/semantic_segmentation/scripts/prepare_data.py `
-  --processed-root '<LOGCAN_PROCESSED_POTSDAM>' `
-  --participant-labels-root '<POTSDAM_PARTICIPANT_LABELS>' `
-  --output-root '<PREPARED_OUTPUT>'
+  --processed-root '<STARVISION_ROOT>/datasets/POTSDAM' `
+  --output-root '<OUTPUT_ROOT>/data/potsdam' --pre-repaired `
+  --val-tiles '3_12,6_7,7_10,7_9'
 
 & '<STARVISION_PYTHON>' modules/semantic_segmentation/scripts/train.py `
   --processed-root '<LOGCAN_PROCESSED_POTSDAM>' `
@@ -21,4 +21,9 @@ SegFormer-B0 多尺度 EO 编码器的路线 B 主线；后者使用多尺度解
   --prepared-root '<PREPARED_OUTPUT>' --output-dir '<OUTPUT_DIR>'
 ```
 
-准备脚本不覆盖原 LOGCAN++ 数据，只创建 `4_12`、`6_7` 修复 overlay 与按源 tile 隔离的清单。
+P0 `POTSDAM` 副本已经物理包含 `4_12`、`6_7` 的修复标签；`--pre-repaired` 只读审计
+`train/test` 结构并在独立输出目录生成按源 tile 隔离的清单。若从原 participant 标签重新
+生成修复 overlay，仍可使用 `--participant-labels-root` 的非破坏模式。
+
+正式 4090 训练使用 `docs/training-execution/scene-segmentation-round1/`，支持 A0/B0/B1、
+Qwen 离线特征缓存、身份绑定断点恢复以及 Route A/B 整 tile 评测。
