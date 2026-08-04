@@ -218,6 +218,20 @@ RULE_PATTERNS = [
         "change_captioning",
         {"input_type": "image_pair"}
     ),
+    # 语义分割（必须先于通用“检测/是什么”问句）
+    (
+        ["语义分割", "地物分割", "像素分类", "逐像素分类", "逐像素地物分类", "分割地物",
+         "semantic segmentation", "segment the image", "pixel classification"],
+        "semantic_segmentation",
+        {"input_type": "image_single"}
+    ),
+    # 场景分类（必须先于图像描述与通用 VQA）
+    (
+        ["场景分类", "场景类别", "属于哪类场景", "是什么场景", "识别场景",
+         "scene classification", "classify the scene", "scene category"],
+        "scene_classification",
+        {"input_type": "image_single"}
+    ),
     # 中文存在性问答（放在图像描述前，避免“这张图”抢先匹配）
     (
         ["是否有", "是否存在", "有没有", "有.*吗"],
@@ -274,6 +288,14 @@ MULTI_WORD_MATCH = {
     "change_captioning": [
         ("描述", "变化"), ("说明", "变化"), ("介绍", "变化"),
         ("describe", "change"), ("explain", "change"), ("caption", "change"),
+    ],
+    "semantic_segmentation": [
+        ("语义", "分割"), ("像素", "分类"),
+        ("semantic", "segmentation"), ("segment", "image"),
+    ],
+    "scene_classification": [
+        ("场景", "分类"), ("场景", "类别"),
+        ("scene", "classification"), ("classify", "scene"),
     ],
     "image_captioning": [
         ("描述", "图像"), ("描述", "图片"), ("介绍", "图像"),

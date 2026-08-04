@@ -10,6 +10,19 @@ from configs.loader import (
 )
 
 
+def test_scene_segmentation_overlay_adds_new_modules_without_changing_default():
+    default = load_config()
+    overlay = load_config("configs/scene-segmentation.yaml")
+
+    assert "scene_classification" not in default["modules"]
+    assert "semantic_segmentation" not in default["modules"]
+    assert overlay["modules"]["scene_classification"]["enabled"] is True
+    assert overlay["modules"]["semantic_segmentation"]["enabled"] is True
+    assert overlay["modules"]["scene_classification"]["encoder_checkpoint"] == (
+        "shared/weights/eo_encoder.pth"
+    )
+
+
 def test_load_config_resolves_project_paths():
     config = load_config(environ={})
 

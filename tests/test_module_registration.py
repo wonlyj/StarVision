@@ -51,3 +51,22 @@ def test_dynamic_registration_loads_available_enabled_module(monkeypatch):
     )
 
     assert list(registry.list_tools()) == ["change_detection"]
+
+
+def test_nonempty_config_skips_modules_not_declared_in_deployment(monkeypatch):
+    import modules
+
+    monkeypatch.setattr(
+        modules,
+        "import_module",
+        lambda name: SimpleNamespace(ChangeDetectionModule=FakeModule),
+    )
+    registry = ToolRegistry()
+
+    register_all_modules(
+        {"change_detection": {"enabled": True, "device": "cpu"}},
+        registry=registry,
+        strict=True,
+    )
+
+    assert list(registry.list_tools()) == ["change_detection"]

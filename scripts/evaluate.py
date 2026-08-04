@@ -54,7 +54,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         module_names = (
             [
                 name for name in MODULE_SPECS
-                if config["modules"].get(name, {}).get("enabled", True)
+                if name in config["modules"]
+                and config["modules"][name].get("enabled", True)
             ]
             if args.module == "all"
             else [args.module]

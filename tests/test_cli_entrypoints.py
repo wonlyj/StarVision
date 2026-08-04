@@ -77,6 +77,27 @@ def test_evaluation_dry_run_supports_all_modules(capsys):
     )
 
 
+def test_evaluation_overlay_exposes_all_eight_modules(capsys):
+    code = evaluate_main([
+        "--module",
+        "all",
+        "--dataset",
+        "all",
+        "--config",
+        "configs/scene-segmentation.yaml",
+        "--dry-run",
+    ])
+
+    assert code == 0
+    plans = json.loads(capsys.readouterr().out)
+    assert len(plans) == 8
+    assert {plan["module"] for plan in plans} >= {
+        "scene_classification",
+        "semantic_segmentation",
+    }
+    assert all(plan["arguments"][-2:] == ["--dataset", "all"] for plan in plans)
+
+
 def test_implemented_module_script_requires_training_inputs(capsys):
     code = train_main(["--module", "change_detection"])
 

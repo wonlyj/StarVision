@@ -1060,13 +1060,15 @@ class StarVisionAgent:
                 "I am the StarVision orchestration center. I can dispatch "
                 "remote-sensing modules for change detection, change "
                 "captioning, image captioning, visual question answering, "
-                "visual grounding, and object counting. Please provide the "
+                "visual grounding, object counting, scene classification, "
+                "and semantic segmentation. Please provide the "
                 "required image path or image pair when you want to run an "
                 "analysis task."
             )
         return (
             "我是「星瀚智算」调度中心，可以按需调用遥感解译模块完成："
-            "变化检测、变化描述、图像描述、视觉问答、视觉定位和目标计数。"
+            "变化检测、变化描述、图像描述、视觉问答、视觉定位、目标计数、"
+            "场景分类和语义分割。"
             "如果要执行具体分析，请同时提供所需的图像路径或双时相图像。"
         )
 
