@@ -18,11 +18,14 @@ Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/he
 
 ## 安装
 
-只使用项目指定环境：
+以下命令均从仓库根目录（下称 `<STARVISION_ROOT>`）执行。每位队员可以自行选择
+Conda、venv 或其他 Python 3.11 环境；先激活自己的环境，再统一通过当前环境中的
+`python` 调用模块。共享文档和脚本不得绑定某位队员的解释器绝对路径。
 
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m pip install -r backend\requirements.txt
-& 'D:\anaconda3\envs\starvision\python.exe' -m pip check
+```bash
+python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
+python -m pip check
 ```
 
 ## 启动
@@ -30,22 +33,26 @@ Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/he
 API：
 
 ```powershell
-$env:STARVISION_BACKEND_DATA_ROOT = 'C:\path\to\runtime-data'
+$env:STARVISION_BACKEND_DATA_ROOT = 'backend/runtime-data'
 $env:STARVISION_BACKEND_ALLOWED_ORIGINS = 'http://127.0.0.1:5173'
-& 'D:\anaconda3\envs\starvision\python.exe' -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 ```
+
+POSIX Shell 使用 `export STARVISION_BACKEND_DATA_ROOT=backend/runtime-data` 和
+`export STARVISION_BACKEND_ALLOWED_ORIGINS=http://127.0.0.1:5173` 设置相同变量。
+若接受默认的 `backend/runtime-data/`，可以不设置数据根变量。
 
 真实 Worker（默认模式）：
 
 ```powershell
 $env:STARVISION_CODE_IDENTITY = '<git-commit>'
-& 'D:\anaconda3\envs\starvision\python.exe' -m backend.worker.main --mode real
+python -m backend.worker.main --mode real
 ```
 
 无 GPU 前端联调 Worker：
 
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m backend.worker.main --mode fake
+```bash
+python -m backend.worker.main --mode fake
 ```
 
 API 与 Worker 必须使用相同的 `STARVISION_BACKEND_DATA_ROOT`。默认运行数据位于被 Git 忽略的 `backend/runtime-data/`。
@@ -86,18 +93,16 @@ API 与 Worker 必须使用相同的 `STARVISION_BACKEND_DATA_ROOT`。默认运�
 
 接口模型评审后显式重新生成：
 
-```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m backend.scripts.export_openapi
+```bash
+python -m backend.scripts.export_openapi
 ```
 
 CI 中的快照测试会阻止未同步的接口漂移。
 
 ## 测试
 
-```powershell
-$env:TMP = (Resolve-Path '.tmp').Path
-$env:TEMP = $env:TMP
-& 'D:\anaconda3\envs\starvision\python.exe' -m pytest backend\tests -q --import-mode=importlib --basetemp .tmp\backend-test-temp
+```bash
+python -m pytest backend/tests -q --import-mode=importlib --basetemp .tmp/backend-test-temp
 ```
 
 生产部署、恢复顺序与故障边界见 [部署与恢复手册](docs/deployment-and-recovery.md)。

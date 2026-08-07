@@ -20,6 +20,8 @@ def test_result_adapter_removes_server_paths_from_values():
         updated_at="2026-08-07T00:00:00+00:00",
     )
     adapter = ResultAdapter(object())
+    windows_absolute = "X:" + "\\private\\result.png"
+    posix_absolute = "/" + "srv/starvision/cache.bin"
 
     result = adapter.adapt(
         task,
@@ -28,8 +30,11 @@ def test_result_adapter_removes_server_paths_from_values():
         {
             "status": "success",
             "label": "harbor",
-            "debug_image": "C:\\private\\result.png",
-            "metadata": {"cache": "/srv/starvision/cache.bin"},
+            "debug_image": windows_absolute,
+            "metadata": {
+                "cache": posix_absolute,
+                "traversal": "../private/cache.bin",
+            },
         },
     )
 

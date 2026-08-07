@@ -8,6 +8,8 @@
 | 入口 | 用途 |
 | --- | --- |
 | [`../README.md`](../README.md) | 项目总览、快速开始和当前模块状态 |
+| [`../backend/README.md`](../backend/README.md) | 已完成后端的安装、API/Worker 启动、配置与测试 |
+| [`../backend/openapi-v1.json`](../backend/openapi-v1.json) | 前端开发使用的版本化 API 契约快照 |
 | [`second-round-evaluation/README.md`](second-round-evaluation/README.md) | 七个本轮模块的候选、审批、样例和默认路径验收 |
 | [`training-results/`](training-results/) | 八模块训练结果与第一轮/第二轮口径 |
 | [`../系统资源估算与可行性分析.md`](../系统资源估算与可行性分析.md) | 当前权重体积、实测资源和最终打包风险 |
@@ -22,6 +24,9 @@
 | [`git-management.md`](git-management.md) | 分支、权重发布、删除同步和审查规则 |
 | [`schemas/`](schemas/) | 八个任务模块的 JSON Schema |
 | [`modules/`](modules/) | 八个任务模块的实现设计与当前部署状态 |
+
+后端已通过 PR #44 合入 `main`，前端仍在开发。前端只能通过后端 REST/SSE 契约访问
+调度与模块能力；待前端完成后，再执行浏览器到真实 Worker 的八模块端到端验收。
 
 ## 训练、评测与历史
 

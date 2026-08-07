@@ -3,7 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
-> **最后更新**：2026年7月31日
+> **最后更新**：2026年8月7日
 
 ---
 
@@ -18,6 +18,7 @@
 原则3: 模块的输入/输出必须严格遵守其 JSON Schema，不得添加未定义的字段。
 原则4: 开发期模型权重文件不入 Git 仓库；最终发布权重由队长统一决定 Git LFS 或 HuggingFace Hub 方案。
 原则5: 每个模块必须有单元测试，测试文件位于 modules/<module>/tests/。
+原则6: 共享文档、脚本和配置不得绑定任一队员的盘符、用户目录或解释器绝对路径；使用仓库相对路径、环境变量或 <PLACEHOLDER>。
 ```
 
 ### 1.2 轻量化指标（分级目标）
@@ -32,16 +33,23 @@
 | 系统总权重文件大小 | ≤ 2GB | ≤ 2.5GB | 含 INT4 MLLM + LoRA + 独立模块 |
 | 推理峰值显存 | ≤ 6GB | ≤ 8GB | Lazy loading 后的复合任务峰值 |
 
-> **当前资源口径（2026-07-31）**：以上是最终部署目标，不等于队长本机训练产物大小。
-> 当前 `modules/*/weights/` 下本机文件合计约 702.631 MiB，本地
+> **当前资源口径（2026-08-07）**：以上是最终部署目标，不等于队长本机训练产物大小。
+> 历史测量中，`modules/*/weights/` 下本机文件合计约 702.631 MiB，本地
 > `models/Qwen2-VL-2B-Instruct/` 约 4.13 GiB；最终提交前必须重新量化/打包并测量真实
 > 文件大小、推理耗时和峰值显存。详见 `系统资源估算与可行性分析.md`。
 
-> **当前训练交付口径（2026-07-31）**：六模块第一轮证据继续保留。`change_detection`、
+> **当前训练交付口径（2026-08-07）**：原六模块第一轮证据继续保留。`change_detection`、
 > `change_captioning`、`visual_qa`、`visual_grounding` 和 `object_counting` 已完成第二轮训练
 > 交付、候选审批、本机部署测评、默认路径替换和默认路径真实验收；`image_captioning` 未参加
-> 本次五模块第二轮，继续使用第一轮 adapter。当前选择和 SHA256 以
-> `docs/second-round-evaluation/` 为准。
+> 本次五模块第二轮，继续使用第一轮 adapter。`scene_classification` 和
+> `semantic_segmentation` 已完成 B1 训练交付、默认路径部署和真实验收。八模块当前选择、
+> SHA256 与验收口径以 `docs/second-round-evaluation/` 和 `docs/training-results/` 为准。
+
+> **当前系统开发口径（2026-08-07）**：八模块后端已通过 PR #44 合入 `main`。`backend/`
+> 已提供 FastAPI 控制面、SQLite 持久任务/事件、REST/SSE、Session/Conversation/Asset/
+> Artifact 资源接口，以及单 GPU Worker 执行边界。前端仍由队员开发，必须以
+> `backend/openapi-v1.json` 为版本化契约。后端代码完成不等于整套系统最终验收；前端完成后
+> 仍需执行浏览器到真实 Worker 的八模块端到端验收和最终资源测量。
 
 > 本机固定样本测评主要证明部署兼容性；除变化检测的 1,333 条本机 val 复测外，不得将其
 > 冒充队长本机官方完整 val。训练机完整 val、筛选指标、本机部署验收和最终比赛指标必须
@@ -72,6 +80,15 @@ StarVision/
 ├── .gitattributes                # Git LFS 配置
 ├── requirements.txt
 │
+├── backend/                      # 🌐 Web 后端（队长/队员A负责）
+│   ├── api/                      # FastAPI 路由、Schema 与应用入口
+│   ├── application/              # Session、资源与任务用例
+│   ├── domain/                   # 领域模型、错误与八模块能力目录
+│   ├── infrastructure/           # SQLite WAL 持久化
+│   ├── worker/                   # Fake/Real Worker 与执行适配器
+│   ├── tests/                    # 后端行为、契约与安全测试
+│   └── openapi-v1.json           # 前后端版本化接口契约
+│
 ├── docs/                         # 📚 项目文档（按需加载，减少 Agent token 消耗）
 │   ├── README.md                 # 文档总索引与当前/历史证据导航
 │   ├── interface-spec.md         # BaseModule 接口规范（全员必读）
@@ -80,7 +97,7 @@ StarVision/
 │   ├── training-guide.md         # 8-bit QLoRA 训练完整指南
 │   ├── training-execution/       # 五个第二轮模块的冻结受控 4090 执行包
 │   ├── git-management.md         # Git 仓库管理约束（分支/提交/AI Agent 规则）
-│   ├── training-results/         # 六模块训练结果和轮次口径
+│   ├── training-results/         # 八模块训练结果和轮次口径
 │   ├── first-round-evaluation/   # 第一轮固定样本与验收证据
 │   ├── second-round-evaluation/  # 第二轮候选、审批、样例和替换验收
 │   ├── second-round-improvement/ # 第二轮历史设计依据
@@ -237,8 +254,8 @@ class BaseModule(ABC):
   确定、CPU 可运行且符合 Schema，不用于报告精度。
 - 训练产物交付后必须在 `docs/training-results/` 记录训练摘要、指标、权重落位状态和
   真实验收状态。mock smoke 成功不得作为生产可用结论。
-- 当前 6 个任务模块的第一轮训练均以现有训练结果产物交付为结束标志；第一轮结束不等于最终
-  达标。指标不理想、默认权重未落位或真实验收未补齐的模块必须继续进入第二轮改进或复验闭环。
+- 八个任务模块均必须以当前训练结果、受控候选、默认路径和真实验收证据作为生产结论依据；
+  已完成某一训练轮次不等于最终比赛达标。指标不理想或最终资源测量未闭环的模块仍需继续改进。
 - 蒸馏模块必须保留 teacher 使用记录和 baseline 对比。如果蒸馏结果低于监督基线，应优先采用
   验证集上更优的权重，并记录蒸馏失败原因。
 
@@ -261,8 +278,8 @@ class BaseModule(ABC):
 ### 4.1 各队员的 Agent 工作边界
 
 ```
-队员A 的 Agent（调度中心 + 系统集成）:
-  ✅ 可以修改: orchestrator/**, shared/**, configs/**, tests/test_integration.py
+队员A/队长的 Agent（后端 + 调度中心 + 系统集成）:
+  ✅ 可以修改: backend/**, orchestrator/**, shared/**, configs/**, tests/test_integration.py
   ❌ 不得修改: modules/change_detection/**, modules/image_captioning/**, ...
   📖 只读参考: modules/base_module.py（基类定义）
 
@@ -349,18 +366,20 @@ main 分支（稳定版本，始终可运行）
 | `系统的模块化架构.md` | 系统架构、数据流、设计原理 | 全员 |
 | `系统资源估算与可行性分析.md` | 参数/显存/训练资源估算 | 全员参考 |
 | `模块开发模板.md` | 新模块开发模板（含 Agent prompt） | 队员B/C/D |
+| `backend/README.md` | 后端安装、API/Worker 启动、配置与测试 | 队长/前端联调成员 |
+| `backend/openapi-v1.json` | 前后端版本化 API 契约快照 | 前后端开发成员 |
 | `docs/interface-spec.md` | BaseModule 完整源码 + 验证脚本 | 全员（队员B/C/D必须继承） |
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
 | `docs/training-guide.md` | 8-bit QLoRA 训练完整指南（环境/代码/调试） | 队员B/C/D（训练时必读） |
 | `docs/README.md` | 当前结论、规范、训练和历史资料总索引 | 全员 |
-| `docs/training-results/` | 六模块训练结果和轮次口径 | 队长/全员集成时参考 |
+| `docs/training-results/` | 八模块训练结果和轮次口径 | 队长/全员集成时参考 |
 | `docs/second-round-evaluation/` | 第二轮候选、审批、部署样例和默认路径验收 | 队长/模块负责人 |
 | `docs/git-management.md` | Git 仓库管理约束（分支/提交/AI Agent 规则） | 全员（开发前必读） |
 | `docs/基础MLLM选型与教师模型研究报告.html` | MLLM 选型对比 + 教师模型调研 | 全员参考 |
 | `docs/知识蒸馏在系统中的应用.html` | 蒸馏流程 + 全模块策略 | 全员参考 |
-| `docs/schemas/<module>.md` | 各模块 JSON Schema（6个独立文件） | 按模块分工查阅 |
-| `docs/modules/<module>.md` | 各模块详细设计（6个独立文件） | 按模块分工查阅 |
+| `docs/schemas/<module>.md` | 各模块 JSON Schema（8个独立文件） | 按模块分工查阅 |
+| `docs/modules/<module>.md` | 各模块详细设计（8个独立文件） | 按模块分工查阅 |
 | `members/<队员>/README.md` | 队员专属开发指南 | 按角色查阅 |
 | `modules/base_module.py` | BaseModule 基类源码 | 全员（队员B/C/D需要继承） |
 
@@ -377,7 +396,8 @@ cd StarVision
 git config core.quotepath false
 
 # 2. 安装依赖
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python -m pip install -r backend/requirements.txt
 
 # 3. 验证系统
 python -c "from modules.base_module import BaseModule; print('OK')"
@@ -398,7 +418,7 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 #    五模块第二轮重新训练: docs/training-execution/README.md 和对应冻结执行包
 
 # 6. 运行测试
-python -m pytest orchestrator/tests tests -q --import-mode=importlib
+python -m pytest backend/tests orchestrator/tests tests -q --import-mode=importlib
 
 # 7. 开始开发
 # 确定自己负责的模块 → 阅读 docs/schemas/ 中对应 Schema

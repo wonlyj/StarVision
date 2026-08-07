@@ -116,9 +116,12 @@ def _remove_server_paths(value: Any) -> Any:
 def _looks_like_path(value: Any) -> bool:
     if not isinstance(value, str):
         return False
+    normalized = value.replace("\\", "/")
     return bool(
         re.match(r"^[A-Za-z]:[\\/]", value)
         or value.startswith(("/", "\\\\"))
+        or normalized.startswith("../")
+        or "/../" in normalized
     )
 
 

@@ -181,7 +181,7 @@ def test_direct_module_rejects_undeclared_paths_and_wrong_asset_roles(tmp_path):
             json={
                 "client_request_id": "unsafe-1",
                 "assets": [{"asset_id": asset_id, "role": "image"}],
-                "parameters": {"image_t1": "C:/private/file.png"},
+                "parameters": {"image_t1": "../private/file.png"},
             },
         )
 

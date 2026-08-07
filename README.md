@@ -32,6 +32,17 @@
 当前权重目录不等于最终 INT4 发布包。比赛报告前仍需重新测量最终发布介质、系统级常驻显存、
 复合请求峰值和端到端延迟，详见 `系统资源估算与可行性分析.md`。
 
+### 前后端开发状态
+
+八模块后端已经完成开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
+持久任务与事件、REST/SSE、Session/Conversation/Asset/Artifact 资源接口、八模块统一异步
+执行接口，以及独立的单 GPU Worker。版本化接口契约位于 `backend/openapi-v1.json`，后端
+安装、启动和联调说明见 `backend/README.md`。
+
+前端仍由队员开发。前端必须通过上述 REST/SSE 契约访问后端，不得直接调用模型模块或
+`StarVisionAgent`。后端代码完成不等于整套系统已完成最终验收；前端完成后还需执行浏览器到
+真实 Worker 的八模块端到端测试，并补齐最终延迟、存储和峰值显存测量。
+
 ## 快速开始
 
 ```bash
@@ -44,7 +55,10 @@ conda create -n starvision python=3.11 -y
 conda activate starvision
 
 # 3. 安装依赖
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+
+# 需要运行 Web API、Worker 或后端测试的成员再安装
+python -m pip install -r backend/requirements.txt
 
 # 4. 验证系统
 python -c "from modules.base_module import BaseModule; print('OK')"
@@ -137,6 +151,15 @@ StarVision/
 ├── .gitignore / .gitattributes
 ├── requirements.txt
 │
+├── backend/                   # Web 后端：FastAPI 控制面 + SQLite + SSE + GPU Worker
+│   ├── api/                   # HTTP API 与 Schema
+│   ├── application/           # Session、资源与任务用例
+│   ├── domain/                # 领域模型和八模块能力目录
+│   ├── infrastructure/        # SQLite WAL 持久化
+│   ├── worker/                # Fake/Real Worker
+│   ├── tests/                 # 后端测试
+│   └── openapi-v1.json        # 前后端版本化接口契约
+│
 ├── docs/                      # 项目文档
 │   ├── README.md              # 文档总索引
 │   ├── interface-spec.md      # BaseModule 接口规范
@@ -182,7 +205,7 @@ StarVision/
 
 | 角色 | 职责 |
 |------|------|
-| 队员A | 架构负责人 — 调度中心 + 系统集成 |
+| 队员A/队长 | 后端 + 调度中心 + 系统集成 |
 | 队员B | 变化检测 + 变化描述 |
 | 队员C | 图像描述 + 视觉问答 |
 | 队员D | 视觉定位 + 目标计数 |
@@ -192,9 +215,10 @@ StarVision/
 1. `CLAUDE.md` — 了解项目治理规则
 2. `README.md` 本节和“统一入口” — 了解运行、训练与评测命令
 3. `docs/README.md` — 区分当前结论、历史计划和评测证据
-4. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
-5. `configs/loader.py` — 理解配置覆盖规则
-6. `约束文档.md` — 查看约束索引
-7. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
-8. `docs/git-management.md` — 阅读 Git 仓库管理约束
-9. `members/<你的角色>/README.md` — 查看你的专属开发指南
+4. `backend/README.md` 与 `backend/openapi-v1.json` — 前后端联调成员了解 API/Worker 契约
+5. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
+6. `configs/loader.py` — 理解配置覆盖规则
+7. `约束文档.md` — 查看约束索引
+8. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
+9. `docs/git-management.md` — 阅读 Git 仓库管理约束
+10. `members/<你的角色>/README.md` — 查看你的专属开发指南
