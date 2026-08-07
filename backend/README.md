@@ -1,48 +1,96 @@
 # StarVision 后端
 
-该目录是 StarVision 独立的 Web 后端边界。它遵循“API 控制面与 GPU 执行面分离”的设计，不修改六个任务模块的 JSON Schema，也不在 API 进程中初始化 CUDA。
+本目录实现 StarVision 的 Web 控制面与单 GPU 执行面。前端只通过版本化 HTTP API 和 SSE 访问系统；FastAPI 进程不导入真实模型、不初始化 CUDA。真实模块只在独立 Worker 中延迟构造，并通过现有 `StarVisionAgent` 编排。
 
-## 当前已完成（后端基础阶段）
+## 已实现范围
 
-- `backend/domain/`：任务状态、任务快照、事件和稳定领域错误。
-- `backend/application/`：任务创建、幂等、排队、查询和取消用例。
-- `backend/infrastructure/`：SQLite WAL、任务/事件同事务持久化和会话所有权。
-- `backend/api/`：FastAPI 工厂、健康检查、任务创建/查询/取消和 SSE 游标续传。
-- `backend/worker/`：不加载模型的确定性 Fake Worker，用于前端联调与 CI。
-- `backend/tests/`：通过公共服务和 HTTP 接口验证行为。
+- 八模块固定能力目录与显式异步执行接口。
+- HttpOnly Cookie Session，以及面向本地开发的 `X-Session-ID` 兼容入口。
+- Conversation、Message、受控图像上传、JPEG 预览、Artifact 下载与 Session 所有权校验。
+- SQLite WAL 持久化任务、步骤、Attempt、事件、Worker 心跳和 lease。
+- 有界队列、幂等提交、取消、全量重试、失败步骤复用和过期 lease 恢复。
+- 支持 `Last-Event-ID` 的 SSE 事件回放。
+- `TaskExecutor`、Fake Executor 与真实 `StarVisionAgentExecutor`。
+- PNG/Base64 产物外置、路径脱敏和稳定错误码。
+- 版本化 OpenAPI 与受测试保护的仓库快照。
 
-当前基础阶段尚未实现文件上传、浏览器 Cookie 会话、Worker 心跳/租约、真实 `StarVisionAgent` Worker、产物文件服务和静态前端托管。API 中的 `X-Session-ID` 是开发期所有权边界，不是最终鉴权方案；提交的 `asset_id` 当前只保存引用，尚未校验资产表。
-
-在 Worker 心跳尚未实现前，`/api/v1/health/ready` 会诚实返回 HTTP 503、`status=not_ready` 和 `worker=not_checked`；这不影响开发期手工调用 API 与 Fake Worker，但不能把它解释为真实推理系统已就绪。
+Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/health/ready` 返回 200，也不能作为真实模型验收证据。
 
 ## 安装
 
-只能安装到项目指定环境：
+只使用项目指定环境：
 
 ```powershell
 & 'D:\anaconda3\envs\starvision\python.exe' -m pip install -r backend\requirements.txt
 & 'D:\anaconda3\envs\starvision\python.exe' -m pip check
 ```
 
-## 启动 API
+## 启动
+
+API：
 
 ```powershell
+$env:STARVISION_BACKEND_DATA_ROOT = 'C:\path\to\runtime-data'
+$env:STARVISION_BACKEND_ALLOWED_ORIGINS = 'http://127.0.0.1:5173'
 & 'D:\anaconda3\envs\starvision\python.exe' -m uvicorn backend.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-Swagger UI：`http://127.0.0.1:8000/docs`
-
-运行数据默认写入被 Git 忽略的 `backend/runtime-data/`。可用 `STARVISION_BACKEND_DATA_ROOT` 指向其他受控目录。
-
-## 启动 Fake Worker
-
-另开终端运行：
+真实 Worker（默认模式）：
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m backend.worker.main
+$env:STARVISION_CODE_IDENTITY = '<git-commit>'
+& 'D:\anaconda3\envs\starvision\python.exe' -m backend.worker.main --mode real
 ```
 
-Fake Worker 的所有结果都包含 `"mock": true`，不能作为真实模型验收或比赛指标。
+无 GPU 前端联调 Worker：
+
+```powershell
+& 'D:\anaconda3\envs\starvision\python.exe' -m backend.worker.main --mode fake
+```
+
+API 与 Worker 必须使用相同的 `STARVISION_BACKEND_DATA_ROOT`。默认运行数据位于被 Git 忽略的 `backend/runtime-data/`。
+
+## 接口与运行状态
+
+- Swagger UI：`http://127.0.0.1:8000/docs`
+- OpenAPI：`http://127.0.0.1:8000/api/v1/openapi.json`
+- 固定快照：`backend/openapi-v1.json`
+- 存活：`GET /api/v1/health/live`
+- 就绪：`GET /api/v1/health/ready`
+- 脱敏运行摘要：`GET /api/v1/runtime`
+
+真实 Worker 启动前会完成八模块类注册及主要部署文件存在性检查。`ready=200` 仍不代表八模块已经完成本次真实输入推理、精度或显存验收；这些结论必须引用当前真实验收证据。
+
+## 配置
+
+| 环境变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `STARVISION_BACKEND_DATA_ROOT` | `backend/runtime-data` | 数据库与受控文件根目录 |
+| `STARVISION_BACKEND_MAX_UPLOAD_BYTES` | `52428800` | 单文件上限 |
+| `STARVISION_BACKEND_MAX_IMAGE_PIXELS` | `67108864` | 解码像素上限 |
+| `STARVISION_BACKEND_MAX_PENDING_TASKS` | `64` | 非终态队列上限 |
+| `STARVISION_BACKEND_MAX_PENDING_TASKS_PER_SESSION` | `4` | 单 Session 非终态任务上限 |
+| `STARVISION_BACKEND_MAX_SUBMISSIONS_PER_MINUTE` | `30` | 单 Session 每分钟新任务上限 |
+| `STARVISION_BACKEND_MIN_FREE_STORAGE_BYTES` | `536870912` | 就绪所需最小磁盘余量 |
+| `STARVISION_BACKEND_WORKER_FRESHNESS_SECONDS` | `15` | Worker 心跳有效期 |
+| `STARVISION_BACKEND_TASK_TIMEOUT_SECONDS` | `900` | 在安全边界生效的任务软超时 |
+| `STARVISION_BACKEND_SESSION_HOURS` | `24` | Session 有效期 |
+| `STARVISION_BACKEND_COOKIE_SECURE` | `false` | HTTPS 部署时设为 `true` |
+| `STARVISION_BACKEND_ALLOW_DEVELOPMENT_SESSION_HEADER` | `false` | 仅本机调试时允许 `X-Session-ID` |
+| `STARVISION_BACKEND_ALLOWED_ORIGINS` | 空 | 允许写请求的逗号分隔 Origin |
+| `STARVISION_BACKEND_ALLOWED_HOSTS` | `127.0.0.1,localhost` | 反向代理或 API 的精确 Host 白名单 |
+| `STARVISION_WORKER_MODE` | `real` | `real` 或 `fake` |
+| `STARVISION_CODE_IDENTITY` | `unknown` | 当前 Git commit 或构建身份 |
+
+## OpenAPI 快照
+
+接口模型评审后显式重新生成：
+
+```powershell
+& 'D:\anaconda3\envs\starvision\python.exe' -m backend.scripts.export_openapi
+```
+
+CI 中的快照测试会阻止未同步的接口漂移。
 
 ## 测试
 
@@ -52,13 +100,4 @@ $env:TEMP = $env:TMP
 & 'D:\anaconda3\envs\starvision\python.exe' -m pytest backend\tests -q --import-mode=importlib --basetemp .tmp\backend-test-temp
 ```
 
-## 下一阶段
-
-1. 增加受控资产上传、哈希、预览和产物服务。
-2. 增加随机会话令牌、Cookie、Origin/Host 和资源归属校验。
-3. 增加 Worker 心跳、租约、队列容量和异常恢复。
-4. 补齐 Message、`message_id`、`request_id`、`Location`、有界队列和整任务重试合同。
-5. 固化 OpenAPI 快照与 SSE 事件 Schema，供前端生成类型并做契约测试。
-6. 为 `StarVisionAgent.process_detailed()` 增加可选观察者和取消令牌。
-7. 实现唯一 CUDA Worker，并使用当前权重做阶段性真实联调。
-8. 二轮训练完成后通过配置切换最终权重，重新执行真实验收与资源测量。
+生产部署、恢复顺序与故障边界见 [部署与恢复手册](docs/deployment-and-recovery.md)。
