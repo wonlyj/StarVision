@@ -20,15 +20,15 @@
 
 ## 结论
 
-| 模块 | 第二轮候选 | 本机样本 | 成功率 | 固定样本核心指标 | P95 | CUDA 峰值分配 | 部署结论 |
-| --- | --- | ---: | ---: | --- | ---: | ---: | --- |
-| `change_detection` | supervised seed42 | 1,333 完整 val，重复 2 次 | 100% | MIoU 0.633120，F1-change 0.522536 | 6.777 ms | 52.093 MiB | 已替换，默认路径验收通过 |
-| `change_captioning` | seed17 rank32 attention-only | 30 | 100% | BLEU-4 0.578883，CIDEr-D 0.632316 | 1705.530 ms | 1559.217 MiB | 已替换，默认路径验收通过 |
-| `visual_qa` | clean weak rebalance v1 seed42 | 48 | 100% | Accuracy 0.708333 | 624.482 ms | 2023.135 MiB | 已替换，默认路径验收通过 |
-| `visual_grounding` | best mean-IoU seed3407 | 100 | 100% | Acc@0.5 0.580000，mIoU 0.544276 | 140.406 ms | 1574.463 MiB | 已替换，默认路径验收通过 |
-| `object_counting` | distill seed17 | 200 | 100% | Accuracy 0.265000，MAE 1.855000 | 30.724 ms | 25.757 MiB | 已替换，默认路径验收通过 |
-| `scene_classification` | B1 seed17 | 6,300 test | 100% | Accuracy 0.948254，Macro-F1 0.948159 | 训练机完整评测 | 本机单样本 19.64 MiB | 已部署，默认路径验收通过 |
-| `semantic_segmentation` | B1 seed42 | 完整源 tile 重建 | 100% | mIoU 0.682298，Pixel Acc 0.820926 | 训练机完整评测 | 本机单样本 47.93 MiB | 已部署，默认路径验收通过 |
+| 模块 | 最终候选 | 质量证据来源与范围 | 核心质量指标 | RTX 5060 部署验收范围 | 本机时延口径 | CUDA 峰值分配 | 部署结论 |
+| --- | --- | --- | --- | --- | ---: | ---: | --- |
+| `change_detection` | supervised seed42 | 本机 1,333 完整 val，重复 2 次 | MIoU 0.633120，F1-change 0.522536 | 同一完整 val | P95 6.777 ms | 52.093 MiB | 已替换，默认路径验收通过 |
+| `change_captioning` | seed17 rank32 attention-only | 本机固定 30 条 | BLEU-4 0.578883，CIDEr-D 0.632316 | 同一固定 30 条 | P95 1705.530 ms | 1559.217 MiB | 已替换，默认路径验收通过 |
+| `visual_qa` | clean weak rebalance v1 seed42 | 本机固定 48 条 | Accuracy 0.708333 | 同一固定 48 条 | P95 624.482 ms | 2023.135 MiB | 已替换，默认路径验收通过 |
+| `visual_grounding` | best mean-IoU seed3407 | 本机固定 100 条 | Acc@0.5 0.580000，mIoU 0.544276 | 同一固定 100 条 | P95 140.406 ms | 1574.463 MiB | 已替换，默认路径验收通过 |
+| `object_counting` | distill seed17 | 本机固定 200 条 | Accuracy 0.265000，MAE 1.855000 | 同一固定 200 条 | P95 30.724 ms | 25.757 MiB | 已替换，默认路径验收通过 |
+| `scene_classification` | B1 seed17 | Linux 4090，NWPU test 6,300 张 | Accuracy 0.948254，Macro-F1 0.948159 | 单张 NWPU 默认路径冷启动 | 单样本 3700.08 ms | 19.64 MiB | 已部署，默认路径验收通过 |
+| `semantic_segmentation` | B1 seed42 | Linux 4090，完整 Potsdam 源 tile 重建 | mIoU 0.682298，Pixel Acc 0.820926 | 单张 1024×1024 默认路径冷启动 | 单样本 3296.12 ms | 47.93 MiB | 已部署，默认路径验收通过 |
 
 五个候选均能在当前模块代码、当前数据目录和 RTX 5060 上真实加载并完成计划样本推理，
 没有格式或运行时接入阻塞。默认路径均使用仓库相对路径，名称映射、备份和替换验收见
