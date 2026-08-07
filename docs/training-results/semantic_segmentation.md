@@ -1,8 +1,8 @@
 # semantic_segmentation 训练结果记录
 
-> 记录日期：2026-08-07  
-> 训练环境：Linux RTX 4090 D 24GB  
-> 数据集：ISPRS Potsdam（LOGCAN++ 已处理副本，修复 4_12 与 6_7 掩膜）  
+> 记录日期：2026-08-07
+> 训练环境：Linux RTX 4090 D 24GB
+> 数据集：ISPRS Potsdam（LOGCAN++ 已处理副本，修复 4_12 与 6_7 掩膜）
 > 最终路线：B1（MiT-B0 stage3 解冻）
 
 ## 最终选择
