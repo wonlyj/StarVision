@@ -15,7 +15,7 @@
 """
 
 from collections import defaultdict
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Mapping, Optional
 from pathlib import Path
 import json
 import re
@@ -29,6 +29,13 @@ from orchestrator.src.execution import (
     ProcessResult,
     ResultBinding,
     TaskPlan,
+)
+from orchestrator.src.execution_hooks import (
+    CancellationToken,
+    ExecutionCancelled,
+    ExecutionObserver,
+    NeverCancelled,
+    NullExecutionObserver,
 )
 from orchestrator.src.tool_registry import ToolRegistry
 from orchestrator.src.lazy_loader import LazyModuleLoader
@@ -179,6 +186,9 @@ class StarVisionAgent:
         self,
         user_query: str,
         images: Optional[Dict[str, Any]] = None,
+        observer: Optional[ExecutionObserver] = None,
+        cancellation: Optional[CancellationToken] = None,
+        resume_results: Optional[Mapping[str, Dict[str, Any]]] = None,
     ) -> ProcessResult:
         """Process a query and return the plan, execution report, and response."""
         intent = self._parse_intent(user_query)
@@ -219,7 +229,12 @@ class StarVisionAgent:
                 response=response,
             )
 
-        context = self.execute_plan(plan)
+        context = self.execute_plan(
+            plan,
+            observer=observer,
+            cancellation=cancellation,
+            resume_results=resume_results,
+        )
         response = self._generate_response(user_query, context.steps)
         return ProcessResult(
             query=user_query,
@@ -448,7 +463,7 @@ class StarVisionAgent:
         self, tool_name: str, query: str = ""
     ) -> Dict[str, Any]:
         """根据工具 Schema 和原始查询生成规则路径输入。"""
-        tool = self.registry.get(tool_name)
+        tool = self.registry.describe(tool_name)
         if tool is None:
             return {}
 
@@ -705,7 +720,7 @@ class StarVisionAgent:
             解析后的 inputs
         """
         resolved = {}
-        tool = self.registry.get(tool_name)
+        tool = self.registry.describe(tool_name)
         schema = tool.input_schema if tool else {}
         image_fields = {"image", "image_t1", "image_t2"}
 
@@ -731,7 +746,7 @@ class StarVisionAgent:
         resolved_inputs: Dict[str, Any],
     ) -> List[str]:
         """Return required image fields that are still empty after mapping."""
-        tool = self.registry.get(tool_name)
+        tool = self.registry.describe(tool_name)
         if tool is None:
             return []
         schema = tool.input_schema
@@ -906,7 +921,13 @@ class StarVisionAgent:
         """
         return self.execute_plan(plan).steps
 
-    def execute_plan(self, plan: List[TaskPlan]) -> ExecutionContext:
+    def execute_plan(
+        self,
+        plan: List[TaskPlan],
+        observer: Optional[ExecutionObserver] = None,
+        cancellation: Optional[CancellationToken] = None,
+        resume_results: Optional[Mapping[str, Dict[str, Any]]] = None,
+    ) -> ExecutionContext:
         """
         Execute tasks in dependency order.
 
@@ -921,10 +942,31 @@ class StarVisionAgent:
             Complete execution context.
         """
         sorted_plan = self._topological_sort(plan)
+        active_observer = observer or NullExecutionObserver()
+        active_cancellation = cancellation or NeverCancelled()
         context = ExecutionContext(plan=sorted_plan)
         self.last_execution_context = context
+        active_observer.on_plan_created(sorted_plan)
+        reusable = dict(resume_results or {})
 
         for task in sorted_plan:
+            active_cancellation.raise_if_cancelled()
+            reused_result = reusable.get(task.task_id)
+            if reused_result is not None:
+                reused = ExecutionStep(
+                    plan=task,
+                    status="success",
+                    result=reused_result,
+                    duration_ms=0.0,
+                )
+                context.record(reused)
+                on_reused = getattr(
+                    active_observer,
+                    "on_step_reused",
+                    active_observer.on_step_finished,
+                )
+                on_reused(reused)
+                continue
             # 检查依赖是否满足
             unsatisfied = [
                 dependency for dependency in task.depends_on
@@ -937,19 +979,23 @@ class StarVisionAgent:
                 logger.error(
                     "[Agent] %s for task '%s'", error, task.task_id
                 )
-                context.record(ExecutionStep(
+                skipped = ExecutionStep(
                     plan=task,
                     status="skipped",
                     error=error,
                     error_type="DependencyError",
-                ))
+                )
+                context.record(skipped)
+                active_observer.on_step_finished(skipped)
                 continue
 
             start = time.time()
+            active_observer.on_step_started(task)
             try:
                 inputs = self._resolve_input_bindings(task, context)
                 self.loader.ensure_loaded(task.tool_name)
                 result = self.registry.call(task.tool_name, inputs)
+                active_cancellation.raise_if_cancelled()
                 duration = round((time.time() - start) * 1000, 2)
 
                 result_status = result.get("status", "error")
@@ -965,6 +1011,8 @@ class StarVisionAgent:
                     ),
                     duration_ms=duration,
                 )
+            except ExecutionCancelled:
+                raise
             except Exception as e:
                 duration = round((time.time() - start) * 1000, 2)
                 step = ExecutionStep(
@@ -982,6 +1030,7 @@ class StarVisionAgent:
                 )
 
             context.record(step)
+            active_observer.on_step_finished(step)
 
         return context
 
@@ -995,7 +1044,7 @@ class StarVisionAgent:
         if not task.input_bindings:
             return inputs
 
-        module = self.registry.get(task.tool_name)
+        module = self.registry.describe(task.tool_name)
         if module is None:
             raise KeyError(f"Tool '{task.tool_name}' is not registered")
         declared_fields = set(
@@ -1253,7 +1302,7 @@ class StarVisionAgent:
 
         lines = []
         for name, desc in tools.items():
-            tool = self.registry.get(name)
+            tool = self.registry.describe(name)
             if tool is None:
                 continue
 

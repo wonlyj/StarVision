@@ -5,4 +5,4 @@ from backend.config import BackendSettings
 
 
 settings = BackendSettings.from_environment()
-app = create_app(settings.database_path)
+app = create_app(settings.database_path, settings=settings)

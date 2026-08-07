@@ -91,8 +91,8 @@ def test_fake_worker_turns_executor_exception_into_failed_task(tmp_path):
     store.close()
 
 
-def test_fake_worker_can_finish_current_call_after_cancellation_request(tmp_path):
-    """A non-interruptible call may complete after cancellation is requested."""
+def test_fake_worker_discards_result_after_cancellation_request(tmp_path):
+    """A non-interruptible result is discarded after cancellation."""
     store = SQLiteStore(tmp_path / "starvision.sqlite3")
     store.initialize()
     service = TaskService(store)
@@ -117,16 +117,17 @@ def test_fake_worker_can_finish_current_call_after_cancellation_request(tmp_path
 
     assert worker.run_once() is True
     completed = service.get_task("session-1", task.task_id)
-    assert completed.state is TaskState.COMPLETED
+    assert completed.state is TaskState.CANCELLED
+    assert completed.result["error_code"] == "CANCELLED_BY_USER"
     assert [event.type for event in service.list_events(
         "session-1",
         task.task_id,
-    )][-2:] == ["cancellation_requested", "task_completed"]
+    )][-2:] == ["cancellation_requested", "task_cancelled"]
     store.close()
 
 
-def test_fake_worker_records_failure_after_cancellation_request(tmp_path):
-    """An executor failure after cancellation cannot leave a stuck worker."""
+def test_fake_worker_cancellation_wins_over_late_failure(tmp_path):
+    """A late executor failure cannot override requested cancellation."""
     store = SQLiteStore(tmp_path / "starvision.sqlite3")
     store.initialize()
     service = TaskService(store)
@@ -147,9 +148,6 @@ def test_fake_worker_records_failure_after_cancellation_request(tmp_path):
 
     assert worker.run_once() is True
     failed = service.get_task("session-1", task.task_id)
-    assert failed.state is TaskState.FAILED
-    assert failed.result == {
-        "error_code": "EXECUTION_FAILED",
-        "message": "任务执行失败，请查看服务端日志。",
-    }
+    assert failed.state is TaskState.CANCELLED
+    assert failed.result["error_code"] == "CANCELLED_BY_USER"
     store.close()
