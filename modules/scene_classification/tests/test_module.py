@@ -13,6 +13,14 @@ from shared.eo_encoder import LightweightEOEncoder, save_encoder_checkpoint
 from shared.qwen_eo_heads import QwenSceneTokenHead, save_qwen_head_checkpoint
 
 
+def test_scene_default_deployment_paths_are_module_local() -> None:
+    assert SceneClassificationModule.weight_files == {
+        "encoder": "modules/scene_classification/weights/eo_encoder.pth",
+        "head": "modules/scene_classification/weights/scene_classifier.pth",
+        "qwen_head": "modules/scene_classification/weights/qwen_scene_head.pth",
+    }
+
+
 def test_scene_module_mock_contract(tmp_path: Path) -> None:
     image = tmp_path / "scene.png"
     Image.new("RGB", (32, 24), color=(20, 40, 80)).save(image)

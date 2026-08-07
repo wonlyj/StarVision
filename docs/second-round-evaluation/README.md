@@ -1,7 +1,8 @@
 # 第二轮训练结果与本机部署评测
 
-> 审计日期：2026-07-30 至 2026-07-31。五个第二轮候选已经队长审批、复制到仓库相对默认
-> 路径，并通过不覆盖权重路径的真实验收。图像描述未参加本轮，继续保留第一轮状态。
+> 审计日期：2026-07-30 至 2026-08-07。五个原第二轮候选以及新增的场景分类、语义分割
+> B1 候选已经队长审批、复制到仓库相对默认路径，并通过真实验收。图像描述未参加本轮，
+> 继续保留第一轮状态。
 
 ## 口径
 
@@ -21,6 +22,8 @@
 | visual_qa | clean_weak_rebalance_v1 seed42 | `modules/visual_qa/weights/lora_adapter` | [`visual_qa/`](visual_qa/) |
 | visual_grounding | seed3407 best-mean-IoU | `modules/visual_grounding/weights/grounding_head.pth` | [`visual_grounding/`](visual_grounding/) |
 | object_counting | distill seed17；seed73 fallback | `modules/object_counting/weights/object_detector.pth` | [`object_counting/`](object_counting/) |
+| scene_classification | B1 seed17 | `modules/scene_classification/weights/{eo_encoder,scene_classifier}.pth` | [`scene_classification/`](scene_classification/) |
+| semantic_segmentation | B1 seed42 | `modules/semantic_segmentation/weights/{eo_encoder,segmenter_head}.pth` | [`semantic_segmentation/`](semantic_segmentation/) |
 
 汇总结论见 [`summary.md`](summary.md)，文件名映射、备份和替换验收见
 [`deployment-replacement.md`](deployment-replacement.md)。

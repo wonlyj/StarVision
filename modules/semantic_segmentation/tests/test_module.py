@@ -16,6 +16,14 @@ from shared.eo_encoder import LightweightEOEncoder, save_encoder_checkpoint
 from shared.qwen_eo_heads import QwenSegmentationTokenHead, save_qwen_head_checkpoint
 
 
+def test_segmentation_default_deployment_paths_are_module_local() -> None:
+    assert SemanticSegmentationModule.weight_files == {
+        "encoder": "modules/semantic_segmentation/weights/eo_encoder.pth",
+        "head": "modules/semantic_segmentation/weights/segmenter_head.pth",
+        "qwen_head": "modules/semantic_segmentation/weights/qwen_segmenter_head.pth",
+    }
+
+
 def test_segmentation_mock_returns_lossless_original_size_mask(tmp_path: Path) -> None:
     image = tmp_path / "scene.png"
     Image.new("RGB", (37, 29), color=(20, 40, 80)).save(image)

@@ -31,7 +31,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--backend", choices=["shared_eo", "qwen_tokens"], default="shared_eo")
     parser.add_argument("--data-root", default="datasets/NWPU-RESISC45")
     parser.add_argument("--manifest", default="datasets/manifests/scene_classification/val.jsonl")
-    parser.add_argument("--encoder-checkpoint", default="shared/weights/eo_encoder.pth")
+    parser.add_argument(
+        "--encoder-checkpoint",
+        default="modules/scene_classification/weights/eo_encoder.pth",
+    )
     parser.add_argument("--checkpoint", default="modules/scene_classification/weights/scene_classifier.pth")
     parser.add_argument("--qwen-model-path")
     parser.add_argument("--qwen-feature-cache")

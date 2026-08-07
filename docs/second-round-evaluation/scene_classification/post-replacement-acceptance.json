@@ -1,0 +1,27 @@
+{
+  "status": "pass",
+  "module": "scene_classification",
+  "accepted_at": "2026-08-07T15:21:03.6488543+08:00",
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5060",
+    "python": "D:/anaconda3/envs/starvision/python.exe",
+    "config": "configs/default.yaml"
+  },
+  "checks": {
+    "train_script_dry_run": "pass",
+    "evaluate_script_dry_run": "pass",
+    "base_module_and_schema": "pass",
+    "default_path_strict_load": "pass",
+    "real_inference": "pass"
+  },
+  "sample": {
+    "dataset": "NWPU-RESISC45",
+    "input_identity": "airplane/airplane_001.jpg",
+    "input_is_not_committed": true
+  },
+  "performance": {
+    "inference_time_ms": 3700.08,
+    "cuda_peak_allocated_mib": 19.64,
+    "measurement_note": "single-process cold-start acceptance; not comparable to warm-batch training-machine throughput"
+  }
+}

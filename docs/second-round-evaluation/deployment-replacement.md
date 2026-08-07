@@ -1,7 +1,7 @@
 # 第二轮权重默认路径替换记录
 
-替换时间：2026-07-30
-状态：五个模块均已复制并通过默认路径真实验收
+替换时间：2026-07-30；新增模块集成：2026-08-07
+状态：七个本轮模块均已复制并通过默认路径真实验收
 
 ## 路径原则
 
@@ -18,6 +18,8 @@
 | VQA | `weights/selected/adapter/` | `modules/visual_qa/weights/lora_adapter/` | `adapter` 目录复制并重命名为 `lora_adapter`；权重文件名不变 | `modules/visual_qa/weights/lora_adapter` |
 | 视觉定位 | `grounding_head_best_mean_iou_seed3407.pth` | `modules/visual_grounding/weights/grounding_head.pth` | 复制并重命名为 `grounding_head.pth` | `modules/visual_grounding/weights/grounding_head.pth` |
 | 目标计数 | `object_detector.pth`（distill seed17） | `modules/object_counting/weights/object_detector.pth` | 文件名不变 | `modules/object_counting/weights/object_detector.pth` |
+| 场景分类 | `scene_classification/{eo_encoder,scene_classifier}.pth` | `modules/scene_classification/weights/` | 两个文件按原名复制并严格配对 | `modules/scene_classification/weights/{eo_encoder,scene_classifier}.pth` |
+| 语义分割 | `semantic_segmentation/{eo_encoder,segmenter_head}.pth` | `modules/semantic_segmentation/weights/` | 两个文件按原名复制并严格配对 | `modules/semantic_segmentation/weights/{eo_encoder,segmenter_head}.pth` |
 
 目标计数 fallback `object_detector_distill_seed73.pth` 未复制到默认路径，只保留在第二轮训练交付中。
 变化检测原有 `change_detector_best.pth`、`change_detector_ca_best_distill.pth` 和目标计数原有
@@ -46,6 +48,10 @@
 | VQA | `4ccb07719df1d5b0647f30dcf7d240da25581c66b685f60da27142b2c268b93a` |
 | 视觉定位 | `ffe3a6d662a775e0bedeaa6360a24381d6276e6a1f2968e2bf4de22808e8df17` |
 | 目标计数 | `da05d710e5e0b523bf51257aa140f4a1ab6578259e41acc013cb503f63840776` |
+| 场景分类 encoder | `db0d11168302e3796f2f8af6653aa35f6b528649bd4b52b8bb9d300c629c78f3` |
+| 场景分类 head | `194192f17e4ac2f6345650a15c4645b2d7e6aaf1e3df290c5fb3dafb826d0a15` |
+| 语义分割 encoder | `0f12d3f8cc26fdaad13d8229f7bd3d28d1e346c7ccb6bb0efeba642833df65f3` |
+| 语义分割 head | `4ef1090fcdc82dfefc0d72238ef47a29f3cc91c273cba8be3fda5ec1856b3ef2` |
 
 ## 默认路径真实验收
 
@@ -59,6 +65,8 @@
 | VQA | PASS | 480.39 ms | 1800.09 MiB | `visual_qa/post-replacement-acceptance.json` |
 | 视觉定位 | PASS | 77.75 ms | 1558.24 MiB | `visual_grounding/post-replacement-acceptance.json` |
 | 目标计数 | PASS | 20.00 ms | 25.76 MiB | `object_counting/post-replacement-acceptance.json` |
+| 场景分类 | PASS | 3700.08 ms（冷启动） | 19.64 MiB | `scene_classification/post-replacement-acceptance.json` |
+| 语义分割 | PASS | 3296.12 ms（1024×1024 冷启动） | 47.93 MiB | `semantic_segmentation/post-replacement-acceptance.json` |
 
 ## 可恢复备份
 

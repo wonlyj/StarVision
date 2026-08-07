@@ -59,8 +59,8 @@ assert_source_identity() {
     die "branch must be main"
   git -C "$ROOT" merge-base --is-ancestor "$REQUIRED_ANCESTOR" HEAD ||
     die "required training baseline is not an ancestor of HEAD"
-  assert_blob "configs/default.yaml" "95083847001a2b57bcbb5d158510e5ba248358df"
-  assert_blob "configs/loader.py" "d3842d49d4f9fc1c4fee5f3661b32f13d0469328"
+  assert_blob "configs/default.yaml" "cdbd17a76faac8e8be4a1578b612e545a8494a1a"
+  assert_blob "configs/loader.py" "bedd82aec9d48dfc00f3460f3bac08440831e252"
   assert_blob "shared/vision_encoder.py" "61feb904fe0cbd4345b11473f49d83489225879b"
   assert_blob "shared/mllm_runtime.py" "87c09b0bf11f199111dd04fb90c1460748faae4f"
   assert_blob "modules/visual_grounding/configs/default.yaml" "8843ca6ae176b3efa0e1b8e4b140785714ea47d1"

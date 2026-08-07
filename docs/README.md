@@ -1,6 +1,6 @@
 # StarVision 文档索引
 
-> 当前状态日期：2026-07-31。项目治理以根目录 `CLAUDE.md` 为准；本页用于区分当前结论、
+> 当前状态日期：2026-08-07。项目治理以根目录 `CLAUDE.md` 为准；本页用于区分当前结论、
 > 历史证据、训练执行包和研究资料，避免把旧计划当成生产状态。
 
 ## 当前状态与交付证据
@@ -8,8 +8,8 @@
 | 入口 | 用途 |
 | --- | --- |
 | [`../README.md`](../README.md) | 项目总览、快速开始和当前模块状态 |
-| [`second-round-evaluation/README.md`](second-round-evaluation/README.md) | 五个第二轮模块的候选、审批、样例和默认路径验收 |
-| [`training-results/`](training-results/) | 原六模块训练结果与第一轮/第二轮口径；两个新增模块尚待正式训练 |
+| [`second-round-evaluation/README.md`](second-round-evaluation/README.md) | 七个本轮模块的候选、审批、样例和默认路径验收 |
+| [`training-results/`](training-results/) | 八模块训练结果与第一轮/第二轮口径 |
 | [`../系统资源估算与可行性分析.md`](../系统资源估算与可行性分析.md) | 当前权重体积、实测资源和最终打包风险 |
 
 ## 规范与接口
@@ -28,7 +28,7 @@
 | 入口 | 状态 |
 | --- | --- |
 | [`training-guide.md`](training-guide.md) | 通用训练与验收指南 |
-| [`training-execution/README.md`](training-execution/README.md) | 五套受控第二轮执行包总索引 |
+| [`training-execution/README.md`](training-execution/README.md) | 六套受控执行包总索引（其中一套同时覆盖两个新模块） |
 | [`second-round-improvement/`](second-round-improvement/) | 第二轮设计依据；现作为历史方案保留 |
 | [`first-round-evaluation/README.md`](first-round-evaluation/README.md) | 第一轮固定样本基线与验收证据 |
 | [`archive/training-plans/`](archive/training-plans/) | 已执行或已被新结论替代的历史训练计划 |

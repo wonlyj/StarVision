@@ -1,11 +1,10 @@
-# Development overlay for the two new P0 modules.
-# Keep configs/default.yaml unchanged until real weights are approved.
+# Explicit overlay for the two approved P0 Route-B modules.
 modules:
   scene_classification:
     enabled: true
     mock_mode: false
     backend: "shared_eo"       # shared_eo (Route B) | qwen_tokens (Route A)
-    encoder_checkpoint: "shared/weights/eo_encoder.pth"
+    encoder_checkpoint: "modules/scene_classification/weights/eo_encoder.pth"
     checkpoint: "modules/scene_classification/weights/scene_classifier.pth"
     qwen_checkpoint: "modules/scene_classification/weights/qwen_scene_head.pth"
     vision_encoder:
@@ -20,7 +19,7 @@ modules:
     enabled: true
     mock_mode: false
     backend: "shared_eo"       # Route B is the final fine-boundary mainline
-    encoder_checkpoint: "shared/weights/eo_encoder.pth"
+    encoder_checkpoint: "modules/semantic_segmentation/weights/eo_encoder.pth"
     checkpoint: "modules/semantic_segmentation/weights/segmenter_head.pth"
     qwen_checkpoint: "modules/semantic_segmentation/weights/qwen_segmenter_head.pth"
     vision_encoder:

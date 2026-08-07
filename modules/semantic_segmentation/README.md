@@ -27,3 +27,6 @@ P0 `POTSDAM` 副本已经物理包含 `4_12`、`6_7` 的修复标签；`--pre-re
 
 正式 4090 训练使用 `docs/training-execution/scene-segmentation-round1/`，支持 A0/B0/B1、
 Qwen 离线特征缓存、身份绑定断点恢复以及 Route A/B 整 tile 评测。
+
+正式选中的 B1 seed42 `eo_encoder.pth` 与 `segmenter_head.pth` 已落位到本模块 `weights/`，
+head 会校验配对 encoder 的 SHA256。该 encoder 与场景分类仅共享架构，不共享训练后参数实例。

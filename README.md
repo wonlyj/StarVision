@@ -5,7 +5,7 @@
 
 ---
 
-## 当前状态（2026-08-03）
+## 当前状态（2026-08-07）
 
 原有六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
 队长候选审批、RTX 5060 本机部署测评、默认路径替换和默认路径真实验收；`image_captioning`
@@ -19,13 +19,13 @@
 | `visual_qa` | clean_weak_rebalance_v1 seed42 → `weights/lora_adapter` | 第二轮 adapter 已替换，48 条本机部署测评和默认路径验收通过。 |
 | `visual_grounding` | seed3407 best-mean-IoU → `grounding_head.pth` | 第二轮权重已替换，100 条本机部署测评和默认路径验收通过。 |
 | `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重已替换，200 条本机部署测评和默认路径验收通过；seed73 保留为 fallback。 |
-| `scene_classification` | 共享 EO encoder + 分类头 | 代码、NWPU 分层清单、训练/评测和 mock 闭环已实现；尚无正式 4090 权重或真实 Accuracy。 |
-| `semantic_segmentation` | 共享 EO encoder + 多尺度分割头 | LOGCAN++ Potsdam 非破坏性修复、tile 隔离划分、训练/评测和滑窗推理已实现；尚无正式 mIoU。 |
+| `scene_classification` | B1 seed17，任务专属 MiT-B0 + 分类头 | NWPU-RESISC45 test Accuracy 0.948254；默认路径真实验收通过。 |
+| `semantic_segmentation` | B1 seed42，任务专属 MiT-B0 + 多尺度分割头 | Potsdam 整 tile mIoU 0.682298；默认路径真实验收通过。 |
 
-两个新增模块在正式权重审批前使用 `configs/scene-segmentation.yaml` 开发 overlay；历史
-`configs/default.yaml` 继续对应已冻结的六模块部署身份。
+两个新增模块已经纳入 `configs/default.yaml`；`configs/scene-segmentation.yaml` 保留为显式
+联调 overlay。两个 MiT-B0 encoder 共享架构但训练后 SHA256 不同，当前按两份参数实例计费。
 
-当前证据总入口是 `docs/second-round-evaluation/README.md`，原六模块训练记录位于
+当前证据总入口是 `docs/second-round-evaluation/README.md`，八模块训练记录位于
 `docs/training-results/`。本机固定样本结果主要证明部署兼容性；除变化检测的 1,333 条复测外，
 不得将其写成队长本机官方全量质量测评。训练机完整 val 与本机部署验收应分栏引用。
 
@@ -79,7 +79,7 @@ python scripts/run.py \
 python scripts/train_module.py --module change_detection --precision fp16
 python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
 
-# 五个第二轮模块的重新训练不得使用上述泛用分发命令；
+# 七个受控训练模块的重新训练不得使用上述泛用分发命令；
 # 以 docs/training-execution/<module>-round2/ 的冻结受控执行包为入口。
 
 # 仅检查分发计划，不实际执行
@@ -145,7 +145,7 @@ StarVision/
 │   ├── training-guide.md      # 8-bit QLoRA 训练指南
 │   ├── training-execution/    # 受控 4090 训练执行包
 │   ├── git-management.md      # Git 仓库管理约束
-│   ├── training-results/      # 六模块训练摘要和轮次口径
+│   ├── training-results/      # 八模块训练摘要和轮次口径
 │   ├── first-round-evaluation/
 │   ├── second-round-evaluation/
 │   ├── second-round-improvement/

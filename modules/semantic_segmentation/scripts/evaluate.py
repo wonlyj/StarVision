@@ -40,7 +40,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--processed-root", default="datasets/POTSDAM")
     parser.add_argument("--prepared-root", default="datasets/potsdam_manifests")
     parser.add_argument("--manifest", default="datasets/potsdam_manifests/manifests/val.jsonl")
-    parser.add_argument("--encoder-checkpoint", default="shared/weights/eo_encoder.pth")
+    parser.add_argument(
+        "--encoder-checkpoint",
+        default="modules/semantic_segmentation/weights/eo_encoder.pth",
+    )
     parser.add_argument("--checkpoint", default="modules/semantic_segmentation/weights/segmenter_head.pth")
     parser.add_argument("--qwen-model-path")
     parser.add_argument("--qwen-feature-cache")

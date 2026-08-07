@@ -69,9 +69,9 @@ class SemanticSegmentationModule(BaseModule):
     }
     supported_datasets = ["ISPRS Potsdam"]
     weight_files = {
-        "encoder": "shared/weights/eo_encoder.pth",
-        "head": "weights/segmenter_head.pth",
-        "qwen_head": "weights/qwen_segmenter_head.pth",
+        "encoder": "modules/semantic_segmentation/weights/eo_encoder.pth",
+        "head": "modules/semantic_segmentation/weights/segmenter_head.pth",
+        "qwen_head": "modules/semantic_segmentation/weights/qwen_segmenter_head.pth",
     }
 
     def _load_model(self) -> Any:

@@ -40,6 +40,8 @@ def test_run_list_tools_discovers_integrated_mock_modules(capsys):
     assert set(json.loads(capsys.readouterr().out)) == {
         "change_detection",
         "change_captioning",
+        "scene_classification",
+        "semantic_segmentation",
     }
 
 
@@ -70,14 +72,14 @@ def test_evaluation_dry_run_supports_all_modules(capsys):
 
     assert code == 0
     plans = json.loads(capsys.readouterr().out)
-    assert len(plans) == 6
+    assert len(plans) == 8
     assert all(
         plan["arguments"][-2:] == ["--dataset", "VRSBench"]
         for plan in plans
     )
 
 
-def test_evaluation_overlay_exposes_all_eight_modules(capsys):
+def test_evaluation_overlay_keeps_all_eight_modules(capsys):
     code = evaluate_main([
         "--module",
         "all",

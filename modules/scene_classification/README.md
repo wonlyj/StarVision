@@ -21,5 +21,6 @@ NWPU-RESISC45 场景分类模块。它继承 `BaseModule`，支持冻结 Qwen �
 `docs/training-execution/scene-segmentation-round1/`，路线 A 先离线缓存冻结 Qwen 特征；路线 B
 支持冻结 MiT-B0 或只解冻最后一级，并为中断恢复保存优化器、GradScaler 和 RNG 状态。
 
-正式选中的 `eo_encoder.pth` 与 `scene_classifier.pth` 经指标、SHA256 和真实验收后，分别落位到
-`shared/weights/` 与本模块 `weights/`；权重不提交普通 Git。
+正式选中的 B1 seed17 `eo_encoder.pth` 与 `scene_classifier.pth` 已完成指标、SHA256 和真实验收，
+均落位到本模块 `weights/`；权重不提交普通 Git。它与语义分割采用相同 MiT-B0 架构，但不是
+同一份训练后权重。
