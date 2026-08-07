@@ -6,8 +6,8 @@
 
 - 路线 A（`qwen_tokens`）：复用冻结的 Qwen2-VL 视觉 token，只训练极小解码头。它用于量化
   “零新增骨干”的资源收益和精度上限；由于 token 网格较粗，不能默认宣称具备精细边界能力。
-- 路线 B（`shared_eo`）：默认使用 SegFormer-B0/MiT-B0 四级空间特征，与场景分类共享最终
-  选定的 EO 编码器。分割头进行多尺度融合，大图推理使用重叠滑窗与 Hann 权重拼接，输出与
+- 路线 B（`shared_eo`）：默认使用 SegFormer-B0/MiT-B0 四级空间特征。分割头进行多尺度
+  融合，大图推理使用重叠滑窗与 Hann 权重拼接，输出与
   原图同尺寸的无损类别索引 PNG。这是最终分割主线。
 
 仓库内的 `lightweight_eo_v1` 是快速单测/消融骨干，不是未经评测即可提交的最终候选。
@@ -33,13 +33,14 @@
 - 损失：Cross Entropy + Dice，缓解类别不均衡并提高小目标/边界学习。
 - 主指标：在完整源 tile 重建结果上计算 mIoU；同时报告 pixel accuracy 与六类 IoU。
   patch/crop 指标只能作为诊断，不与完整 tile 官方口径横向混报。
-- 训练头 checkpoint 绑定共享编码器 SHA256。
-- 当前代码与测试完成后仍需正式 4090 训练、固定 val 评测、默认路径落权重和真实验收，才能称为生产可用。
+- 分割头 checkpoint 绑定配对编码器 SHA256。
+- 当前默认候选为 Route B1 seed42：按完整源 tile 重建评测 mIoU 0.682298、Pixel Accuracy
+  0.820926；默认路径真实验收已经通过。
 - `--init-encoder-checkpoint <path> --freeze-encoder` 可在固定共享骨干上只训练分割头；两个 GPU
-  可以并行探索独立候选，但最终部署只能选择一个共享 encoder，并对另一个头执行冻结骨干恢复训练。
+  可以并行探索独立候选。当前选择保留两份任务专属 encoder 权重；若后续切换为一个物理共享
+  encoder，必须对另一个任务头执行冻结骨干恢复训练并重新比较指标。
 
-系统联调使用 `configs/scene-segmentation.yaml` overlay；历史冻结执行包绑定的
-`configs/default.yaml` 在真实权重审批前保持不变。
+系统默认配置与 `configs/scene-segmentation.yaml` overlay 均已指向两个模块各自的已批准权重。
 
 路线 A 训练使用 `--backend qwen_tokens --qwen-model-path <LOCAL_QWEN_PATH>`；路线 B 正式训练
 应提供 `--pretrained-encoder-path <LOCAL_SEGFORMER_B0>`。两张 4090 可并行跑 A/B 候选，但最终

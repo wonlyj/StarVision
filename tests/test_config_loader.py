@@ -10,16 +10,23 @@ from configs.loader import (
 )
 
 
-def test_scene_segmentation_overlay_adds_new_modules_without_changing_default():
+def test_scene_segmentation_modules_are_enabled_by_default_with_task_specific_encoders():
     default = load_config()
     overlay = load_config("configs/scene-segmentation.yaml")
 
-    assert "scene_classification" not in default["modules"]
-    assert "semantic_segmentation" not in default["modules"]
+    assert default["modules"]["scene_classification"]["enabled"] is True
+    assert default["modules"]["semantic_segmentation"]["enabled"] is True
     assert overlay["modules"]["scene_classification"]["enabled"] is True
     assert overlay["modules"]["semantic_segmentation"]["enabled"] is True
-    assert overlay["modules"]["scene_classification"]["encoder_checkpoint"] == (
-        "shared/weights/eo_encoder.pth"
+    assert Path(default["modules"]["scene_classification"]["encoder_checkpoint"]) == (
+        PROJECT_ROOT / "modules" / "scene_classification" / "weights" / "eo_encoder.pth"
+    )
+    assert Path(default["modules"]["semantic_segmentation"]["encoder_checkpoint"]) == (
+        PROJECT_ROOT / "modules" / "semantic_segmentation" / "weights" / "eo_encoder.pth"
+    )
+    assert (
+        default["modules"]["scene_classification"]["encoder_checkpoint"]
+        != default["modules"]["semantic_segmentation"]["encoder_checkpoint"]
     )
 
 

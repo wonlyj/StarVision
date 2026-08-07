@@ -1,6 +1,6 @@
 # 第二轮权重本机部署审计
 
-审计日期：2026-07-30 至 2026-07-31
+审计日期：2026-07-30 至 2026-08-07
 执行环境：StarVision `starvision` Conda 环境，NVIDIA GeForce RTX 5060 8GB
 共享复现要求：从项目根目录运行，数据和权重使用仓库相对配置路径。
 
@@ -27,10 +27,15 @@
 | `visual_qa` | clean weak rebalance v1 seed42 | 48 | 100% | Accuracy 0.708333 | 624.482 ms | 2023.135 MiB | 已替换，默认路径验收通过 |
 | `visual_grounding` | best mean-IoU seed3407 | 100 | 100% | Acc@0.5 0.580000，mIoU 0.544276 | 140.406 ms | 1574.463 MiB | 已替换，默认路径验收通过 |
 | `object_counting` | distill seed17 | 200 | 100% | Accuracy 0.265000，MAE 1.855000 | 30.724 ms | 25.757 MiB | 已替换，默认路径验收通过 |
+| `scene_classification` | B1 seed17 | 6,300 test | 100% | Accuracy 0.948254，Macro-F1 0.948159 | 训练机完整评测 | 本机单样本 19.64 MiB | 已部署，默认路径验收通过 |
+| `semantic_segmentation` | B1 seed42 | 完整源 tile 重建 | 100% | mIoU 0.682298，Pixel Acc 0.820926 | 训练机完整评测 | 本机单样本 47.93 MiB | 已部署，默认路径验收通过 |
 
 五个候选均能在当前模块代码、当前数据目录和 RTX 5060 上真实加载并完成计划样本推理，
 没有格式或运行时接入阻塞。默认路径均使用仓库相对路径，名称映射、备份和替换验收见
 [`deployment-replacement.md`](deployment-replacement.md)。
+
+新增两个 B1 模块同样通过 RTX 5060 默认路径真实验收。它们共享 MiT-B0 架构和代码实现，
+但 encoder SHA256 不同，当前按两个独立参数实例计入系统资源。
 
 ## 权重身份
 
@@ -41,6 +46,10 @@
 | `visual_qa` | `visual_qa/weights/selected/adapter/adapter_model.safetensors` | `4ccb07719df1d5b0647f30dcf7d240da25581c66b685f60da27142b2c268b93a` |
 | `visual_grounding` | `visual_grounding/weights/replicate/grounding_head_best_mean_iou_seed3407.pth` | `ffe3a6d662a775e0bedeaa6360a24381d6276e6a1f2968e2bf4de22808e8df17` |
 | `object_counting` | `object_counting/weights/object_detector.pth` | `da05d710e5e0b523bf51257aa140f4a1ab6578259e41acc013cb503f63840776` |
+| `scene_classification` encoder | `modules/scene_classification/weights/eo_encoder.pth` | `db0d11168302e3796f2f8af6653aa35f6b528649bd4b52b8bb9d300c629c78f3` |
+| `scene_classification` head | `modules/scene_classification/weights/scene_classifier.pth` | `194192f17e4ac2f6345650a15c4645b2d7e6aaf1e3df290c5fb3dafb826d0a15` |
+| `semantic_segmentation` encoder | `modules/semantic_segmentation/weights/eo_encoder.pth` | `0f12d3f8cc26fdaad13d8229f7bd3d28d1e346c7ccb6bb0efeba642833df65f3` |
+| `semantic_segmentation` head | `modules/semantic_segmentation/weights/segmenter_head.pth` | `4ef1090fcdc82dfefc0d72238ef47a29f3cc91c273cba8be3fda5ec1856b3ef2` |
 
 ## 分模块处置
 
@@ -93,6 +102,8 @@ distill seed17 和 seed73 均在相同 200 条样本上成功：
 - VQA：[`visual_qa/`](visual_qa/)
 - 视觉定位：[`visual_grounding/`](visual_grounding/)
 - 目标计数：[`object_counting/`](object_counting/)
+- 场景分类：[`scene_classification/`](scene_classification/)
+- 语义分割：[`semantic_segmentation/`](semantic_segmentation/)
 - 替换记录：[`deployment-replacement.md`](deployment-replacement.md)
 
 各模块目录包含 evaluation、samples、deployment approval 和 post-replacement acceptance；

@@ -66,9 +66,9 @@ class SceneClassificationModule(BaseModule):
     }
     supported_datasets = ["NWPU-RESISC45"]
     weight_files = {
-        "encoder": "shared/weights/eo_encoder.pth",
-        "head": "weights/scene_classifier.pth",
-        "qwen_head": "weights/qwen_scene_head.pth",
+        "encoder": "modules/scene_classification/weights/eo_encoder.pth",
+        "head": "modules/scene_classification/weights/scene_classifier.pth",
+        "qwen_head": "modules/scene_classification/weights/qwen_scene_head.pth",
     }
 
     def _load_model(self) -> Any:

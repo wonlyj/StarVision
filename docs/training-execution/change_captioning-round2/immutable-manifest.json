@@ -37,7 +37,7 @@
       "modules/change_captioning/tests/test_scripts.py": "c4b378ffe33b4cb189ccf95c882b3291947d96a1",
       "modules/base_module.py": "46caea84c873ccbbe3f24fac9082d7974c178bb4",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
-      "configs/default.yaml": "95083847001a2b57bcbb5d158510e5ba248358df",
+      "configs/default.yaml": "cdbd17a76faac8e8be4a1578b612e545a8494a1a",
       "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328"
     },
     "regeneration_rule": "Any change to a locked Git object requires manifest review, new locked object IDs, and a new SHA256SUMS before execution"

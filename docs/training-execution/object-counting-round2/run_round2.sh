@@ -79,7 +79,7 @@ assert_source_identity() {
   [[ "$(git -C "$ROOT" branch --show-current)" == "main" ]] || die "branch must be main"
   git -C "$ROOT" merge-base --is-ancestor "$REQUIRED_ANCESTOR" HEAD || die "PR #21 baseline is not an ancestor of HEAD"
   assert_blob "modules/base_module.py" "46caea84c873ccbbe3f24fac9082d7974c178bb4"
-  assert_blob "configs/default.yaml" "95083847001a2b57bcbb5d158510e5ba248358df"
+  assert_blob "configs/default.yaml" "cdbd17a76faac8e8be4a1578b612e545a8494a1a"
   assert_blob "modules/object_counting/configs/default.yaml" "dbaca10de715daa4c420248c3a7f29bcaebe3a75"
   assert_blob "modules/object_counting/configs/round2_supervised.yaml" "49f37dc96726bf012453f05a5e19f8344b7720a2"
   assert_blob "modules/object_counting/configs/round2_distillation.yaml" "ca4cb1d6a47a4b56cdf925c443209b34290debfa"

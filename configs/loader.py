@@ -344,7 +344,12 @@ def _normalize_paths(config: MutableMapping[str, Any]) -> None:
             orchestrator["mllm_model"] = str(local_model.resolve())
 
     for module_config in config["modules"].values():
-        for key in ("checkpoint", "adapter_path"):
+        for key in (
+            "checkpoint",
+            "encoder_checkpoint",
+            "qwen_checkpoint",
+            "adapter_path",
+        ):
             value = module_config.get(key)
             if isinstance(value, str) and value:
                 module_config[key] = str(_project_path(value))

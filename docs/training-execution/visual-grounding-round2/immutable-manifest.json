@@ -7,8 +7,8 @@
     "required_ancestor_commit": "d9c3a1e668c22fd6157db42332046e8525ed20a2",
     "required_clean_worktree": true,
     "locked_blobs": {
-      "configs/default.yaml": "95083847001a2b57bcbb5d158510e5ba248358df",
-      "configs/loader.py": "d3842d49d4f9fc1c4fee5f3661b32f13d0469328",
+      "configs/default.yaml": "cdbd17a76faac8e8be4a1578b612e545a8494a1a",
+      "configs/loader.py": "bedd82aec9d48dfc00f3460f3bac08440831e252",
       "shared/vision_encoder.py": "61feb904fe0cbd4345b11473f49d83489225879b",
       "shared/mllm_runtime.py": "87c09b0bf11f199111dd04fb90c1460748faae4f",
       "modules/visual_grounding/configs/default.yaml": "8843ca6ae176b3efa0e1b8e4b140785714ea47d1",

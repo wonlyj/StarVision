@@ -1,0 +1,33 @@
+{
+  "module": "scene_classification",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-08-07T15:21:03.6488543+08:00",
+  "selected": {
+    "route": "B1",
+    "seed": 17,
+    "best_epoch": 29,
+    "architecture": "nvidia/mit-b0",
+    "source_package": "<LOCAL_TRANSFER_ROOT>/scene-segmentation-B1-deployment-weights-20260806",
+    "encoder_sha256": "db0d11168302e3796f2f8af6653aa35f6b528649bd4b52b8bb9d300c629c78f3",
+    "checkpoint_sha256": "194192f17e4ac2f6345650a15c4645b2d7e6aaf1e3df290c5fb3dafb826d0a15",
+    "encoder_project_path": "modules/scene_classification/weights/eo_encoder.pth",
+    "checkpoint_project_path": "modules/scene_classification/weights/scene_classifier.pth"
+  },
+  "evaluation": {
+    "dataset": "NWPU-RESISC45",
+    "test_samples": 6300,
+    "accuracy": 0.9482539682539682,
+    "top5_accuracy": 0.9957142857142857,
+    "macro_f1": 0.9481590986251831
+  },
+  "parameter_accounting": {
+    "encoder_parameters": 3319392,
+    "head_parameters": 11565,
+    "weight_bytes": 13478654,
+    "shared_architecture": true,
+    "shared_weight_instance": false
+  },
+  "replacement_status": "copied_and_default_path_accepted",
+  "acceptance_report": "docs/second-round-evaluation/scene_classification/post-replacement-acceptance.json"
+}

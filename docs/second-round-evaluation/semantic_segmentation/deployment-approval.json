@@ -1,0 +1,40 @@
+{
+  "module": "semantic_segmentation",
+  "decision": "approved",
+  "approved_by": "team_lead",
+  "approved_at": "2026-08-07T15:21:03.6488543+08:00",
+  "selected": {
+    "route": "B1",
+    "seed": 42,
+    "best_epoch": 33,
+    "architecture": "nvidia/mit-b0",
+    "source_package": "<LOCAL_TRANSFER_ROOT>/scene-segmentation-B1-deployment-weights-20260806",
+    "encoder_sha256": "0f12d3f8cc26fdaad13d8229f7bd3d28d1e346c7ccb6bb0efeba642833df65f3",
+    "checkpoint_sha256": "4ef1090fcdc82dfefc0d72238ef47a29f3cc91c273cba8be3fda5ec1856b3ef2",
+    "encoder_project_path": "modules/semantic_segmentation/weights/eo_encoder.pth",
+    "checkpoint_project_path": "modules/semantic_segmentation/weights/segmenter_head.pth"
+  },
+  "evaluation": {
+    "dataset": "ISPRS Potsdam (LOGCAN++ processed copy with repaired 4_12 and 6_7 masks)",
+    "evaluation_unit": "reconstructed_source_tile",
+    "miou": 0.6822984379916219,
+    "pixel_accuracy": 0.8209257222222223,
+    "per_class_iou": [
+      0.8002264429241945,
+      0.8076197212695109,
+      0.6343031788441564,
+      0.6995749893464116,
+      0.7922424660128365,
+      0.3598238295526221
+    ]
+  },
+  "parameter_accounting": {
+    "encoder_parameters": 3319392,
+    "head_parameters": 180998,
+    "weight_bytes": 14156126,
+    "shared_architecture": true,
+    "shared_weight_instance": false
+  },
+  "replacement_status": "copied_and_default_path_accepted",
+  "acceptance_report": "docs/second-round-evaluation/semantic_segmentation/post-replacement-acceptance.json"
+}
