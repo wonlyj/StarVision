@@ -257,6 +257,21 @@ describe('StarVision API client', () => {
       .rejects.toThrow('任务不存在');
   });
 
+  it('propagates errors thrown by an SSE event consumer', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('event: task_started\ndata: {"state":"running"}\n\n'));
+        controller.close();
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+
+    await expect(streamTaskEvents(config, 'tsk_1', () => {
+      throw new Error('consumer failed');
+    }, new AbortController().signal)).rejects.toThrow('consumer failed');
+  });
+
   it('keeps full ErrorEnvelope fields on ApiError', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
       error: {

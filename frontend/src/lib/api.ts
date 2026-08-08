@@ -286,13 +286,13 @@ export async function streamTaskEvents(
       const eventId = id && /^\d+$/.test(id) ? Number(id) : undefined;
       const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
       if (!data) continue;
-      try {
-        onEvent({
-          ...(eventId === undefined ? {} : { event_id: eventId }),
-          type,
-          ...(JSON.parse(data) as Omit<TaskEvent, 'type'>),
-        });
-      } catch { /* Ignore malformed SSE frames. */ }
+      let payload: Omit<TaskEvent, 'type'>;
+      try { payload = JSON.parse(data) as Omit<TaskEvent, 'type'>; } catch { continue; }
+      onEvent({
+        ...(eventId === undefined ? {} : { event_id: eventId }),
+        type,
+        ...payload,
+      });
     }
     if (done) return;
   }
