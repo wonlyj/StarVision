@@ -2,8 +2,11 @@ import type { TaskState } from './task-state';
 
 export interface ApiConfig {
   baseUrl: string;
-  sessionId: string;
   conversationId: string;
+  /** Development-only header. Production authentication uses the HttpOnly session cookie. */
+  developmentSessionId?: string;
+  /** @deprecated Use developmentSessionId only for local backend development. */
+  sessionId?: string;
 }
 
 export interface AssetReference {
@@ -22,6 +25,8 @@ export interface TaskAccepted {
   state: TaskState;
   snapshot_url: string;
   events_url: string;
+  cancel_url?: string;
+  submitted_at?: string;
 }
 
 export interface TaskSnapshot {
@@ -35,6 +40,12 @@ export interface TaskSnapshot {
   created_at: string;
   updated_at: string;
   result: Record<string, unknown> | null;
+  source: string;
+  requested_module: string | null;
+  parameters: Record<string, unknown>;
+  retry_of_task_id: string | null;
+  retry_mode: string;
+  plan: Array<Record<string, unknown>>;
 }
 
 export interface TaskEvent {
@@ -111,8 +122,9 @@ function endpoint(config: ApiConfig, path: string): string {
 }
 
 function headers(config: ApiConfig, includeJson = false): HeadersInit {
+  const developmentSessionId = config.developmentSessionId ?? config.sessionId;
   return {
-    'X-Session-ID': config.sessionId,
+    ...(developmentSessionId ? { 'X-Session-ID': developmentSessionId } : {}),
     ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
   };
 }
@@ -248,9 +260,17 @@ export async function streamTaskEvents(
     for (const block of blocks) {
       const lines = block.split(/\r?\n/);
       const type = lines.find((line) => line.startsWith('event:'))?.slice(6).trim() ?? 'message';
+      const id = lines.find((line) => line.startsWith('id:'))?.slice(3).trim();
+      const eventId = id && /^\d+$/.test(id) ? Number(id) : undefined;
       const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
       if (!data) continue;
-      try { onEvent({ type, ...(JSON.parse(data) as Omit<TaskEvent, 'type'>) }); } catch { /* Ignore malformed SSE frames. */ }
+      try {
+        onEvent({
+          ...(eventId === undefined ? {} : { event_id: eventId }),
+          type,
+          ...(JSON.parse(data) as Omit<TaskEvent, 'type'>),
+        });
+      } catch { /* Ignore malformed SSE frames. */ }
     }
     if (done) return;
   }

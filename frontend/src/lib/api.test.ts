@@ -6,11 +6,13 @@ import {
   createSession,
   createTask,
   executeModule,
+  getTask,
   listModules,
+  streamTaskEvents,
   uploadAsset,
 } from './api';
 
-const config = { baseUrl: 'http://api.test', sessionId: 'session-1', conversationId: 'demo' };
+const config = { baseUrl: 'http://api.test', developmentSessionId: 'session-1', conversationId: 'demo' };
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('StarVision API client', () => {
@@ -167,5 +169,81 @@ describe('StarVision API client', () => {
       assets: [{ asset_id: 'ast_1', role: 'image' }],
       parameters: {},
     });
+  });
+
+  it('uses the session cookie without sending a development session header', async () => {
+    const cookieConfig = { baseUrl: 'http://api.test', conversationId: 'demo' };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ asset_id: 'ast_1', preview_url: '/api/v1/assets/ast_1/preview' }, 201))
+      .mockResolvedValueOnce(jsonResponse({ task_id: 'tsk_1', state: 'queued', snapshot_url: '/api/v1/tasks/tsk_1', events_url: '/api/v1/tasks/tsk_1/events' }, 202));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await uploadAsset(cookieConfig, new File(['x'], 'image.png', { type: 'image/png' }));
+    await executeModule(cookieConfig, 'scene_classification', {
+      clientRequestId: 'req-1', assets: [{ asset_id: 'ast_1', role: 'image' }], parameters: {},
+    });
+
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ credentials: 'include' }));
+    expect(fetchMock.mock.calls[1][1]).toEqual(expect.objectContaining({ credentials: 'include' }));
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('X-Session-ID');
+    expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('X-Session-ID');
+  });
+
+  it('preserves optional accepted-task and task-snapshot fields returned by the backend', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        task_id: 'tsk_1', state: 'queued', snapshot_url: '/api/v1/tasks/tsk_1', events_url: '/api/v1/tasks/tsk_1/events',
+        cancel_url: '/api/v1/tasks/tsk_1/cancel', submitted_at: '2026-08-08T00:00:00Z',
+      }, 202))
+      .mockResolvedValueOnce(jsonResponse({
+        task_id: 'tsk_1', conversation_id: 'demo', content: '说明港区变化', assets: [], state: 'completed', stage: 'completed',
+        cancel_requested: false, created_at: '2026-08-08T00:00:00Z', updated_at: '2026-08-08T00:01:00Z', result: {},
+        source: 'module', requested_module: 'change_detection', parameters: { threshold: 0.4 }, retry_of_task_id: 'tsk_0',
+        retry_mode: 'failed_steps', plan: [{ step_id: 'step_1', tool_name: 'change_detection' }],
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const accepted = await createMessageTask(config, { content: '说明港区变化', assets: [], clientRequestId: 'req-1' });
+    const snapshot = await getTask(config, 'tsk_1');
+
+    expect(accepted).toMatchObject({
+      cancel_url: '/api/v1/tasks/tsk_1/cancel', submitted_at: '2026-08-08T00:00:00Z',
+    });
+    expect(snapshot).toMatchObject({
+      source: 'module', requested_module: 'change_detection', parameters: { threshold: 0.4 },
+      retry_of_task_id: 'tsk_0', retry_mode: 'failed_steps', plan: [{ step_id: 'step_1', tool_name: 'change_detection' }],
+    });
+  });
+
+  it('streams fragmented SSE events with ids and ignores malformed event data', async () => {
+    const encoder = new TextEncoder();
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode('id: 12\nevent: task_started\ndata: {"state":"running"'));
+        controller.enqueue(encoder.encode('}\n\nid: 13\nevent: broken\ndata: {not-json}\n\nid: 14\nevent: task_completed\ndata: {"state":"completed"}\n\n'));
+        controller.close();
+      },
+    });
+    const fetchMock = vi.fn().mockResolvedValue(new Response(body, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const events: Array<Record<string, unknown>> = [];
+
+    await streamTaskEvents(config, 'tsk_1', (event) => events.push(event), new AbortController().signal, 11);
+
+    expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/v1/tasks/tsk_1/events', expect.objectContaining({
+      credentials: 'include',
+      headers: expect.objectContaining({ 'X-Session-ID': 'session-1', 'Last-Event-ID': '11' }),
+    }));
+    expect(events).toEqual([
+      { event_id: 12, type: 'task_started', state: 'running' },
+      { event_id: 14, type: 'task_completed', state: 'completed' },
+    ]);
+  });
+
+  it('surfaces an ErrorEnvelope when the SSE endpoint rejects the request', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ error: { message: '任务不存在' } }, 404)));
+
+    await expect(streamTaskEvents(config, 'missing', () => {}, new AbortController().signal))
+      .rejects.toThrow('任务不存在');
   });
 });
