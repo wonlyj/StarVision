@@ -189,6 +189,16 @@ describe('StarVision API client', () => {
     expect(fetchMock.mock.calls[1][1].headers).not.toHaveProperty('X-Session-ID');
   });
 
+  it('does not send the deprecated sessionId header in cookie authentication mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ items: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await listModules({ baseUrl: 'http://api.test', conversationId: 'demo', sessionId: 'local-demo-session' });
+
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ credentials: 'include' }));
+    expect(fetchMock.mock.calls[0][1].headers).not.toHaveProperty('X-Session-ID');
+  });
+
   it('preserves optional accepted-task and task-snapshot fields returned by the backend', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({
@@ -228,11 +238,11 @@ describe('StarVision API client', () => {
     vi.stubGlobal('fetch', fetchMock);
     const events: Array<Record<string, unknown>> = [];
 
-    await streamTaskEvents(config, 'tsk_1', (event) => events.push(event), new AbortController().signal, 11);
+    await streamTaskEvents(config, 'tsk_1', (event) => events.push(event), new AbortController().signal, 0);
 
     expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/v1/tasks/tsk_1/events', expect.objectContaining({
       credentials: 'include',
-      headers: expect.objectContaining({ 'X-Session-ID': 'session-1', 'Last-Event-ID': '11' }),
+      headers: expect.objectContaining({ 'X-Session-ID': 'session-1', 'Last-Event-ID': '0' }),
     }));
     expect(events).toEqual([
       { event_id: 12, type: 'task_started', state: 'running' },
@@ -245,5 +255,25 @@ describe('StarVision API client', () => {
 
     await expect(streamTaskEvents(config, 'missing', () => {}, new AbortController().signal))
       .rejects.toThrow('任务不存在');
+  });
+
+  it('keeps full ErrorEnvelope fields on ApiError', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      error: {
+        code: 'QUEUE_FULL', message: '任务队列已满', details: { queue_limit: 8 },
+        request_id: 'req_backend_1', retryable: true,
+      },
+    }, 429)));
+
+    await expect(executeModule(config, 'object_counting', {
+      clientRequestId: 'r', assets: [], parameters: {},
+    })).rejects.toMatchObject({
+      status: 429,
+      code: 'QUEUE_FULL',
+      details: { queue_limit: 8 },
+      requestId: 'req_backend_1',
+      retryable: true,
+      message: '任务队列已满',
+    });
   });
 });

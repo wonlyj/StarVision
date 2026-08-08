@@ -111,7 +111,14 @@ export interface DirectModuleInput {
 }
 
 export class ApiError extends Error {
-  constructor(public readonly status: number, message: string) {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code?: string,
+    public readonly details?: unknown,
+    public readonly requestId?: string,
+    public readonly retryable?: boolean,
+  ) {
     super(message);
     this.name = 'ApiError';
   }
@@ -122,17 +129,32 @@ function endpoint(config: ApiConfig, path: string): string {
 }
 
 function headers(config: ApiConfig, includeJson = false): HeadersInit {
-  const developmentSessionId = config.developmentSessionId ?? config.sessionId;
   return {
-    ...(developmentSessionId ? { 'X-Session-ID': developmentSessionId } : {}),
+    ...(config.developmentSessionId ? { 'X-Session-ID': config.developmentSessionId } : {}),
     ...(includeJson ? { 'Content-Type': 'application/json' } : {}),
   };
 }
 
 async function parseResponse<T>(response: Response): Promise<T> {
   if (response.ok) return response.json() as Promise<T>;
-  const data = await response.json().catch(() => null) as { error?: { message?: string } } | null;
-  throw new ApiError(response.status, data?.error?.message ?? `请求失败（HTTP ${response.status}）`);
+  const data = await response.json().catch(() => null) as {
+    error?: {
+      code?: string;
+      message?: string;
+      details?: unknown;
+      request_id?: string;
+      retryable?: boolean;
+    };
+  } | null;
+  const error = data?.error;
+  throw new ApiError(
+    response.status,
+    error?.message ?? `请求失败（HTTP ${response.status}）`,
+    error?.code,
+    error?.details,
+    error?.request_id,
+    error?.retryable,
+  );
 }
 
 export async function createSession(config: ApiConfig): Promise<ApiSession> {
@@ -242,7 +264,7 @@ export async function streamTaskEvents(
     headers: {
       ...headers(config),
       Accept: 'text/event-stream',
-      ...(lastEventId ? { 'Last-Event-ID': String(lastEventId) } : {}),
+      ...(lastEventId !== undefined ? { 'Last-Event-ID': String(lastEventId) } : {}),
     },
     credentials: 'include',
     signal,
