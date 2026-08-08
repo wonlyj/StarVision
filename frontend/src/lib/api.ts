@@ -175,7 +175,7 @@ export async function executeModule(
     credentials: 'include',
     body: JSON.stringify({
       client_request_id: input.clientRequestId,
-      conversation_id: input.conversationId ?? config.conversationId,
+      ...(input.conversationId === undefined ? {} : { conversation_id: input.conversationId }),
       assets: input.assets,
       parameters: input.parameters,
     }),

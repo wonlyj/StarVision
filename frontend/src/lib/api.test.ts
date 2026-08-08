@@ -59,6 +59,7 @@ describe('StarVision API client', () => {
     const asset = await uploadAsset(config, new File(['x'], 'image.png', { type: 'image/png' }));
     await executeModule(config, 'scene_classification', {
       clientRequestId: 'req-1',
+      conversationId: 'demo',
       assets: [{ asset_id: asset.asset_id, role: 'image' }],
       parameters: { top_k: 5 },
     });
@@ -147,5 +148,24 @@ describe('StarVision API client', () => {
     await expect(executeModule(config, 'object_counting', {
       clientRequestId: 'r', assets: [], parameters: {},
     })).rejects.toThrow('缺少目标类型');
+  });
+
+  it('omits conversation_id when an explicit module execution has no conversation', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      task_id: 'tsk_1', state: 'queued', snapshot_url: '/api/v1/tasks/tsk_1', events_url: '/api/v1/tasks/tsk_1/events',
+    }, 202));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await executeModule(config, 'scene_classification', {
+      clientRequestId: 'req-1',
+      assets: [{ asset_id: 'ast_1', role: 'image' }],
+      parameters: {},
+    });
+
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      client_request_id: 'req-1',
+      assets: [{ asset_id: 'ast_1', role: 'image' }],
+      parameters: {},
+    });
   });
 });
