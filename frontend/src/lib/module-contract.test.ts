@@ -39,11 +39,35 @@ describe('eight-module form contract', () => {
     expect(moduleFormFor('semantic_segmentation').defaults).toEqual({});
   });
 
+  it('exposes backend field types, enums and numeric ranges', () => {
+    expect(moduleFormFor('change_detection').fields).toEqual([
+      { name: 'return_mask_image', label: '返回掩膜图', type: 'boolean', required: false, defaultValue: true },
+      { name: 'confidence_threshold', label: '置信度阈值', type: 'number', required: false, minimum: 0, maximum: 1, defaultValue: 0.5 },
+    ]);
+    expect(moduleFormFor('change_captioning').fields).toEqual(expect.arrayContaining([
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+      { name: 'detailed', label: '详细描述', type: 'boolean', required: false, defaultValue: true },
+    ]));
+    expect(moduleFormFor('image_captioning').fields).toEqual(expect.arrayContaining([
+      { name: 'style', label: '描述风格', type: 'string', required: false, enum: ['detailed', 'concise', 'bullet_points'], defaultValue: 'detailed' },
+    ]));
+    expect(moduleFormFor('visual_qa').fields).toEqual(expect.arrayContaining([
+      { name: 'question_type', label: '问题类型', type: 'string', required: false, enum: ['object_category', 'presence', 'quantity', 'color', 'shape', 'size', 'position', 'direction', 'scene', 'reasoning'] },
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+    ]));
+    expect(moduleFormFor('object_counting').fields).toEqual([
+      { name: 'object_type', label: '目标类型', type: 'string', required: true },
+      { name: 'region', label: '指定区域', type: 'string', required: false },
+      { name: 'counting_mode', label: '计数模式', type: 'string', required: false, enum: ['overall', 'regional', 'with_reasoning'], defaultValue: 'overall' },
+    ]);
+    expect(moduleFormFor('scene_classification').fields).toEqual([
+      { name: 'top_k', label: '候选类别数量', type: 'integer', required: false, minimum: 1, maximum: 10, defaultValue: 5 },
+    ]);
+  });
+
   it('makes object type a visible required counting field', () => {
-    expect(moduleFormFor('object_counting')).toMatchObject({
-      fields: [{ name: 'object_type', required: true }],
-      defaults: { counting_mode: 'overall' },
-    });
+    expect(moduleFormFor('object_counting').fields[0]).toMatchObject({ name: 'object_type', required: true });
+    expect(moduleFormFor('object_counting').defaults).toEqual({ counting_mode: 'overall' });
   });
 
   it('uses trimmed instructions only for explicit question and referring-expression fields', () => {
@@ -57,13 +81,35 @@ describe('eight-module form contract', () => {
   });
 
   it('never guesses object type from the instruction', () => {
-    expect(parametersFor('object_counting', '请统计图中的飞机数量', {})).toEqual({
-      counting_mode: 'overall',
-      object_type: '',
-    });
+    expect(() => parametersFor('object_counting', '请统计图中的飞机数量', {})).toThrow('请填写目标类型');
     expect(parametersFor('object_counting', '请统计图中的飞机数量', { object_type: '  飞机 ' })).toEqual({
       counting_mode: 'overall',
       object_type: '飞机',
     });
+  });
+
+  it('throws a visible error before fetch when the counting target is blank', () => {
+    expect(() => parametersFor('object_counting', '统计图中的飞机', { object_type: '  ' })).toThrow('请填写目标类型');
+  });
+
+  it('merges parsed form values with defaults using backend parameter types', () => {
+    expect(parametersFor('change_detection', '', {
+      return_mask_image: 'false',
+      confidence_threshold: '0.75',
+    })).toEqual({ return_mask_image: false, confidence_threshold: 0.75 });
+    expect(parametersFor('object_counting', '', {
+      object_type: ' 飞机 ',
+      region: ' 码头区域 ',
+      counting_mode: 'regional',
+    })).toEqual({ object_type: '飞机', region: '码头区域', counting_mode: 'regional' });
+  });
+
+  it.each([
+    ['change_detection', { confidence_threshold: '1.1' }, '参数 confidence_threshold 不能大于 1'],
+    ['change_detection', { return_mask_image: 'yes' }, '参数 return_mask_image 必须为布尔值'],
+    ['scene_classification', { top_k: '3.5' }, '参数 top_k 必须为整数'],
+    ['visual_qa', { question_type: 'invalid' }, '参数 question_type 取值无效'],
+  ] as const)('rejects an invalid typed value for %s', (moduleName, values, message) => {
+    expect(() => parametersFor(moduleName, '问题', values)).toThrow(message);
   });
 });

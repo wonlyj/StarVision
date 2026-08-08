@@ -19,8 +19,12 @@ export interface AssetReference {
 export interface ModuleFormField {
   name: string;
   label: string;
+  type: 'string' | 'boolean' | 'number' | 'integer';
   required: boolean;
   defaultValue?: string | number | boolean;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
 }
 
 export interface ModuleForm {
@@ -32,22 +36,40 @@ export interface ModuleForm {
 const moduleForms: Record<ModuleName, ModuleForm> = {
   change_detection: {
     evidenceMode: 'temporal',
-    fields: [],
+    fields: [
+      { name: 'return_mask_image', label: '返回掩膜图', type: 'boolean', required: false, defaultValue: true },
+      { name: 'confidence_threshold', label: '置信度阈值', type: 'number', required: false, minimum: 0, maximum: 1, defaultValue: 0.5 },
+    ],
     defaults: { return_mask_image: true, confidence_threshold: 0.5 },
   },
   change_captioning: {
     evidenceMode: 'temporal',
-    fields: [],
+    fields: [
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+      { name: 'detailed', label: '详细描述', type: 'boolean', required: false, defaultValue: true },
+    ],
     defaults: { language: 'zh', detailed: true },
   },
   image_captioning: {
     evidenceMode: 'single',
-    fields: [],
+    fields: [
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+      { name: 'style', label: '描述风格', type: 'string', required: false, enum: ['detailed', 'concise', 'bullet_points'], defaultValue: 'detailed' },
+    ],
     defaults: { language: 'zh', style: 'detailed' },
   },
   visual_qa: {
     evidenceMode: 'single',
-    fields: [],
+    fields: [
+      {
+        name: 'question_type',
+        label: '问题类型',
+        type: 'string',
+        required: false,
+        enum: ['object_category', 'presence', 'quantity', 'color', 'shape', 'size', 'position', 'direction', 'scene', 'reasoning'],
+      },
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+    ],
     defaults: { language: 'zh' },
   },
   visual_grounding: {
@@ -57,12 +79,18 @@ const moduleForms: Record<ModuleName, ModuleForm> = {
   },
   object_counting: {
     evidenceMode: 'single',
-    fields: [{ name: 'object_type', label: '目标类型', required: true }],
+    fields: [
+      { name: 'object_type', label: '目标类型', type: 'string', required: true },
+      { name: 'region', label: '指定区域', type: 'string', required: false },
+      { name: 'counting_mode', label: '计数模式', type: 'string', required: false, enum: ['overall', 'regional', 'with_reasoning'], defaultValue: 'overall' },
+    ],
     defaults: { counting_mode: 'overall' },
   },
   scene_classification: {
     evidenceMode: 'single',
-    fields: [],
+    fields: [
+      { name: 'top_k', label: '候选类别数量', type: 'integer', required: false, minimum: 1, maximum: 10, defaultValue: 5 },
+    ],
     defaults: { top_k: 5 },
   },
   semantic_segmentation: {
@@ -92,20 +120,54 @@ export function assetRolesFor(moduleName: ModuleName, assetIds: string[]): Asset
 export function parametersFor(
   moduleName: ModuleName,
   content: string,
-  values: Record<string, string>,
+  values: Record<string, unknown>,
 ): Record<string, unknown> {
-  const defaults = moduleFormFor(moduleName).defaults;
+  const form = moduleFormFor(moduleName);
+  const parameters: Record<string, unknown> = { ...form.defaults };
   const trimmedContent = content.trim();
 
-  if (moduleName === 'visual_qa') {
-    return { ...defaults, question: trimmedContent };
-  }
-  if (moduleName === 'visual_grounding') {
-    return { ...defaults, referring_expression: trimmedContent };
-  }
-  if (moduleName === 'object_counting') {
-    return { ...defaults, object_type: (values.object_type ?? '').trim() };
+  for (const field of form.fields) {
+    const value = parseFieldValue(field, values[field.name]);
+    if (value !== undefined) parameters[field.name] = value;
   }
 
-  return { ...defaults };
+  if (moduleName === 'visual_qa') {
+    return { ...parameters, question: trimmedContent };
+  }
+  if (moduleName === 'visual_grounding') {
+    return { ...parameters, referring_expression: trimmedContent };
+  }
+
+  return parameters;
+}
+
+function parseFieldValue(field: ModuleFormField, rawValue: unknown): string | number | boolean | undefined {
+  if (rawValue === undefined || rawValue === null || (typeof rawValue === 'string' && rawValue.trim() === '')) {
+    if (field.required && field.name === 'object_type') throw new Error('请填写目标类型');
+    if (field.required) throw new Error(`请填写${field.label}`);
+    return undefined;
+  }
+
+  let value: string | number | boolean;
+  if (field.type === 'string') {
+    if (typeof rawValue !== 'string') throw new Error(`参数 ${field.name} 必须为文本`);
+    value = rawValue.trim();
+  } else if (field.type === 'boolean') {
+    if (typeof rawValue === 'boolean') value = rawValue;
+    else if (typeof rawValue === 'string' && rawValue.trim().toLowerCase() === 'true') value = true;
+    else if (typeof rawValue === 'string' && rawValue.trim().toLowerCase() === 'false') value = false;
+    else throw new Error(`参数 ${field.name} 必须为布尔值`);
+  } else {
+    const numberValue = typeof rawValue === 'number' ? rawValue : Number(rawValue);
+    if (!Number.isFinite(numberValue)) throw new Error(`参数 ${field.name} 必须为数字`);
+    if (field.type === 'integer' && !Number.isInteger(numberValue)) throw new Error(`参数 ${field.name} 必须为整数`);
+    if (field.minimum !== undefined && numberValue < field.minimum) throw new Error(`参数 ${field.name} 不能小于 ${field.minimum}`);
+    if (field.maximum !== undefined && numberValue > field.maximum) throw new Error(`参数 ${field.name} 不能大于 ${field.maximum}`);
+    value = numberValue;
+  }
+
+  if (field.enum && (typeof value !== 'string' || !field.enum.includes(value))) {
+    throw new Error(`参数 ${field.name} 取值无效`);
+  }
+  return value;
 }
