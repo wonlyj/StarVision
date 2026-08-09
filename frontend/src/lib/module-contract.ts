@@ -144,7 +144,7 @@ export function parametersFor(
 }
 
 function parseFieldValue(field: ModuleFormField, rawValue: unknown): string | number | boolean | undefined {
-  if (rawValue === undefined || rawValue === null || (typeof rawValue === 'string' && rawValue.trim() === '')) {
+  if (rawValue === undefined || (typeof rawValue === 'string' && rawValue.trim() === '')) {
     if (field.required && field.name === 'object_type') throw new Error('请填写目标类型');
     if (field.required) throw new Error(`请填写${field.label}`);
     return undefined;

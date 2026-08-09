@@ -114,7 +114,9 @@ describe('eight-module form contract', () => {
   it.each([
     ['change_detection', { confidence_threshold: '1.1' }, '参数 confidence_threshold 不能大于 1'],
     ['change_detection', { confidence_threshold: true }, '参数 confidence_threshold 必须为数字'],
+    ['change_detection', { confidence_threshold: null }, '参数 confidence_threshold 必须为数字'],
     ['change_detection', { return_mask_image: 'yes' }, '参数 return_mask_image 必须为布尔值'],
+    ['scene_classification', { top_k: null }, '参数 top_k 必须为数字'],
     ['scene_classification', { top_k: '3.5' }, '参数 top_k 必须为整数'],
     ['visual_qa', { question_type: 'invalid' }, '参数 question_type 取值无效'],
   ] as const)('rejects an invalid typed value for %s', (moduleName, values, message) => {
