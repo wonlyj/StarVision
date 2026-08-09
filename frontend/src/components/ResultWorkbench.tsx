@@ -1,0 +1,60 @@
+import type { ModuleName } from '../lib/module-contract';
+import type { ResultPresentation } from '../lib/result-presentation';
+
+interface ResultWorkbenchProps {
+  presentation: ResultPresentation;
+  instruction: string;
+}
+
+const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
+  change_detection: { eyebrow: '变化检测', title: '变化检测结果' },
+  change_captioning: { eyebrow: '变化描述', title: '时相变化分析结果' },
+  image_captioning: { eyebrow: '影像描述', title: '影像智能分析结果' },
+  visual_qa: { eyebrow: '视觉问答', title: '影像智能分析结果' },
+  visual_grounding: { eyebrow: '视觉定位', title: '目标定位结果' },
+  object_counting: { eyebrow: '目标计数', title: '目标计数结果' },
+  scene_classification: { eyebrow: '场景分类', title: '场景分类结果' },
+  semantic_segmentation: { eyebrow: '语义分割', title: '语义分割结果' },
+};
+
+export function ResultWorkbench({ presentation, instruction }: ResultWorkbenchProps) {
+  const meta = moduleMeta[presentation.module];
+  const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
+  const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
+
+  return <section className="result-workbench" aria-live="polite">
+    <header className="result-workbench-header">
+      <div><small>REAL MODEL RESULT · {meta.eyebrow}</small><h2>{meta.title}</h2></div>
+      <span>{!presentation.status || presentation.status === 'success' ? '● 推理完成' : `● ${presentation.status}`}</span>
+    </header>
+    <p className="result-instruction">任务：{instruction}</p>
+    <div className="result-workbench-divider" />
+    <div className="result-summary-card">
+      <small>主要发现</small>
+      <p>{presentation.text || presentation.summary || '模型暂未返回文字结论。'}</p>
+    </div>
+    {presentation.metrics?.length ? <dl className="result-metrics">
+      {presentation.metrics.map((metric) => <div key={`${metric.label}-${metric.value}`}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>)}
+    </dl> : null}
+    {presentation.topK?.length ? <section className="result-top-k" aria-label="候选场景">
+      <small>候选场景</small>
+      <ul>{presentation.topK.map((item) => <li key={item.label}><span>{item.label}</span>{item.confidence !== undefined ? <strong>{(item.confidence * 100).toFixed(1)}%</strong> : null}</li>)}</ul>
+    </section> : null}
+    {presentation.classStatistics?.length ? <section className="result-class-statistics" aria-label="类别统计">
+      <small>类别统计</small>
+      <ul>{presentation.classStatistics.map((item) => <li key={item.label}><span>{item.label}</span>{item.pixels !== undefined ? <span>{item.pixels} px</span> : null}{item.ratio !== undefined ? <span>{(item.ratio * 100).toFixed(1)}%</span> : null}</li>)}</ul>
+    </section> : null}
+    {presentation.maskUrl ? <figure className="result-mask-preview">
+      <img src={presentation.maskUrl} alt={maskLabel} />
+      <figcaption>{maskLabel}</figcaption>
+    </figure> : null}
+    {hasVisualEvidence ? <div className="result-visual-status">
+      <span>{presentation.maskUrl ? maskLabel : '空间标注'}</span>
+      <p>{presentation.maskUrl ? '已生成受保护的结果图层，可与原始遥感影像对照。' : `已收到 ${presentation.annotations?.length ?? 0} 个空间标注。`}</p>
+    </div> : null}
+    <footer className="result-workbench-footer">
+      <span>模型模块：{meta.eyebrow}</span>
+      {presentation.inferenceTimeMs !== undefined ? <span>推理耗时：{Math.round(presentation.inferenceTimeMs)} ms</span> : null}
+    </footer>
+  </section>;
+}
