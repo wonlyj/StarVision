@@ -92,6 +92,13 @@ describe('eight-module form contract', () => {
     expect(() => parametersFor('object_counting', '统计图中的飞机', { object_type: '  ' })).toThrow('请填写目标类型');
   });
 
+  it.each([
+    ['visual_qa', '   ', '请填写影像问题'],
+    ['visual_grounding', '\n\t', '请填写定位描述'],
+  ] as const)('rejects blank natural-language content for %s before fetch', (moduleName, content, message) => {
+    expect(() => parametersFor(moduleName, content, {})).toThrow(message);
+  });
+
   it('merges parsed form values with defaults using backend parameter types', () => {
     expect(parametersFor('change_detection', '', {
       return_mask_image: 'false',
@@ -106,6 +113,7 @@ describe('eight-module form contract', () => {
 
   it.each([
     ['change_detection', { confidence_threshold: '1.1' }, '参数 confidence_threshold 不能大于 1'],
+    ['change_detection', { confidence_threshold: true }, '参数 confidence_threshold 必须为数字'],
     ['change_detection', { return_mask_image: 'yes' }, '参数 return_mask_image 必须为布尔值'],
     ['scene_classification', { top_k: '3.5' }, '参数 top_k 必须为整数'],
     ['visual_qa', { question_type: 'invalid' }, '参数 question_type 取值无效'],

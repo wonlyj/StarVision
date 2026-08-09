@@ -132,9 +132,11 @@ export function parametersFor(
   }
 
   if (moduleName === 'visual_qa') {
+    if (!trimmedContent) throw new Error('请填写影像问题');
     return { ...parameters, question: trimmedContent };
   }
   if (moduleName === 'visual_grounding') {
+    if (!trimmedContent) throw new Error('请填写定位描述');
     return { ...parameters, referring_expression: trimmedContent };
   }
 
@@ -158,6 +160,9 @@ function parseFieldValue(field: ModuleFormField, rawValue: unknown): string | nu
     else if (typeof rawValue === 'string' && rawValue.trim().toLowerCase() === 'false') value = false;
     else throw new Error(`参数 ${field.name} 必须为布尔值`);
   } else {
+    if (typeof rawValue !== 'number' && typeof rawValue !== 'string') {
+      throw new Error(`参数 ${field.name} 必须为数字`);
+    }
     const numberValue = typeof rawValue === 'number' ? rawValue : Number(rawValue);
     if (!Number.isFinite(numberValue)) throw new Error(`参数 ${field.name} 必须为数字`);
     if (field.type === 'integer' && !Number.isInteger(numberValue)) throw new Error(`参数 ${field.name} 必须为整数`);
