@@ -111,6 +111,8 @@ button:disabled { cursor: not-allowed; }
 
 /* Task execution state */
 .task-main-column { position: relative; min-height: 956px; }
+.result-workbench-list { display: grid; gap: 16px; min-height: 0; margin-top: 19px; }
+.result-empty { display: grid; min-height: 260px; margin-top: 19px; padding: 28px; place-items: center; border: 1px solid rgba(13, 116, 155, .92); border-radius: 16px; color: #a9c8e2; background: linear-gradient(135deg, rgba(2, 29, 49, .97), rgba(1, 17, 32, .98)); font-size: 14px; }
 .task-hero code { position: absolute; right: 17px; top: 29px; color: #8fa8c4; font-size: 12px; }
 .task-hero small { display: block; margin-top: 25px; color: #8da7c6; font-size: 12px; }
 .execution-card { position: relative; height: 498px; margin-top: 19px; padding: 23px 23px 18px; overflow: hidden; border: 1px solid rgba(13, 79, 117, .95); border-radius: 15px; background: linear-gradient(130deg, rgba(3, 28, 49, .97), rgba(1, 19, 34, .97)); }

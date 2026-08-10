@@ -21,22 +21,25 @@ function asModuleResult(value: unknown): ModuleResult | null {
 }
 
 /** ExecutionOutcome stores one or more normalized step results under results[]. */
-function outcomeModuleResult(value: unknown, requestedModule: string | null | undefined): ModuleResult | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+function outcomeModuleResults(value: unknown, requestedModule: string | null | undefined): ModuleResult[] {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
   const results = (value as Record<string, unknown>).results;
-  if (!Array.isArray(results)) return null;
+  if (!Array.isArray(results)) return [];
   const candidates = results.flatMap((item) => {
     const result = asModuleResult(item);
     return result ? [result] : [];
   });
-  if (requestedModule) return candidates.find((result) => result.module_name === requestedModule) ?? null;
-  return candidates.length === 1 ? candidates[0] : null;
+  if (requestedModule) {
+    const selected = candidates.find((result) => result.module_name === requestedModule);
+    return selected ? [selected] : [];
+  }
+  return candidates;
 }
 
 export function TaskArtboard({ snapshot, onCancel, feedback }: TaskArtboardProps) {
   const [cancelling, setCancelling] = useState(false);
-  const result = outcomeModuleResult(snapshot?.result, snapshot?.requested_module);
-  const moduleName = result?.module_name ?? snapshot?.requested_module ?? '遥感任务';
+  const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
+  const moduleName = results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
   const current = describeStage(snapshot?.stage ?? 'queued', snapshot?.state);
   const cancel = async () => { if (!snapshot || cancelling || snapshot.cancel_requested || isTerminal(snapshot.state)) return; setCancelling(true); try { await onCancel(); } finally { setCancelling(false); } };
@@ -48,7 +51,7 @@ export function TaskArtboard({ snapshot, onCancel, feedback }: TaskArtboardProps
       <DashboardSidebar mode="task" onNewTask={() => { window.history.pushState({}, '', '/'); window.dispatchEvent(new PopStateEvent('popstate')); }} />
       <section className="task-main-column">
         <section className="hero-card task-hero"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{moduleName}</h1><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{snapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join('　·　') || '任务证据正在同步'}</small></div><code>{snapshot?.task_id ?? 'task_01J4XR9A7K2C'}</code></section>
-        {result && snapshot && isTerminal(snapshot.state) ? <ResultWorkbench presentation={toResultPresentation(result, '')} instruction={snapshot.content} /> : <section className="execution-card"><div className="execution-heading"><h2>{phase === 'failed' ? '任务执行失败' : phase === 'cancelled' ? '任务已停止' : '正在执行任务'}</h2><strong>{phase === 'succeeded' ? '100%' : phase === 'running' ? '68%' : '12%'}</strong></div><div className="progress-track"><i /></div>
+        {snapshot && isTerminal(snapshot.state) && results.length ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, '')} instruction={snapshot.content} />)}</section> : snapshot && isTerminal(snapshot.state) ? <section className="result-empty" role="status">没有可展示的模块结果。</section> : <section className="execution-card"><div className="execution-heading"><h2>{phase === 'failed' ? '任务执行失败' : phase === 'cancelled' ? '任务已停止' : '正在执行任务'}</h2><strong>{phase === 'succeeded' ? '100%' : phase === 'running' ? '68%' : '12%'}</strong></div><div className="progress-track"><i /></div>
           <ol className="stage-list">{stages.map((label, index) => { const active = phase === 'running' && index === 3; const done = index < 3 || phase === 'succeeded'; return <li className={done ? 'done' : active ? 'active' : ''} key={label}><span>{done && <img src={localAssets.checkmark} alt="已完成" />}</span><b>{label}</b><em>{done ? ['received', 'validating', 'planning', 'step_running'][index] : active ? snapshot?.stage ?? 'running' : 'queued'}</em><time>{done ? `00:0${index * 2 + 2}` : '--:--'}</time></li>; })}</ol>
           <div className="current-step"><img src={localAssets.currentStep} alt="" /><small>当前步骤</small><p><i className={`runtime-dot ${statusColor(snapshot?.state ?? 'queued')}`} />{current}</p></div>
         </section>}

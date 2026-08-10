@@ -32,9 +32,24 @@ describe('TaskArtboard', () => {
     expect(screen.queryByText('正在执行任务')).toBeNull();
   });
 
-  it('keeps the execution state when an outcome has no usable module result', () => {
+  it('renders every standard module result for an automatic multi-step outcome', () => {
+    render(<TaskArtboard snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      result: { response: '任务完成', results: [
+        { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
+        { module_name: 'visual_qa', status: 'success', summary: '问答完成', data: { answer: '可见货轮' }, artifacts: [] },
+      ] },
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('港区影像')).toBeTruthy();
+    expect(screen.getByText('可见货轮')).toBeTruthy();
+    expect(screen.getByLabelText('模块结果：image_captioning')).toBeTruthy();
+    expect(screen.getByLabelText('模块结果：visual_qa')).toBeTruthy();
+  });
+
+  it('shows an explicit empty-result state when an outcome has no usable module result', () => {
     render(<TaskArtboard snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
 
-    expect(screen.getByText('正在执行任务')).toBeTruthy();
+    expect(screen.getByText('没有可展示的模块结果。')).toBeTruthy();
   });
 });
