@@ -164,8 +164,12 @@ function topKFrom(data: Record<string, unknown>): TopKItem[] {
 }
 
 function classStatisticsFrom(data: Record<string, unknown>): ClassStatistic[] {
-  if (!Array.isArray(data.class_statistics)) return [];
-  return data.class_statistics.flatMap((item) => {
+  const rawStatistics = Array.isArray(data.class_statistics)
+    ? data.class_statistics
+    : Array.isArray(data.classes)
+      ? data.classes
+      : [];
+  return rawStatistics.flatMap((item) => {
     if (!isRecord(item)) return [];
     const label = stringValue(item.label) ?? stringValue(item.class_name) ?? stringValue(item.name);
     if (!label) return [];
@@ -182,16 +186,16 @@ function annotationsFrom(data: Record<string, unknown>): ResultAnnotation[] {
     : [];
   if (annotations.length) return annotations;
 
-  const box = boxValue(data.bbox) ?? boxValue(data.box);
+  const box = xyxyBoxValue(data.bbox) ?? xywhBoxValue(data.box);
   if (box) return [{ label: '', box }];
   const point = pointValue(data.point);
   if (point) return [{ label: '', point }];
-  return [];
+  return detectionAnnotations(data.detection_details);
 }
 
 function annotationFrom(raw: unknown): ResultAnnotation[] {
   if (!isRecord(raw)) return [];
-  const box = boxValue(raw.box) ?? boxValue(raw.bbox);
+  const box = xywhBoxValue(raw.box) ?? xyxyBoxValue(raw.bbox);
   const point = pointValue(raw.point);
   if (!box && !point) return [];
   const label = stringValue(raw.label) ?? '';
@@ -204,10 +208,33 @@ function annotationFrom(raw: unknown): ResultAnnotation[] {
   }];
 }
 
-function boxValue(value: unknown): [number, number, number, number] | undefined {
-  return Array.isArray(value) && value.length === 4 && value.every((item) => typeof item === 'number' && Number.isFinite(item))
-    ? value as [number, number, number, number]
-    : undefined;
+function detectionAnnotations(value: unknown): ResultAnnotation[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const box = xyxyBoxValue(item.bbox);
+    return box ? [{ label: '', box }] : [];
+  });
+}
+
+function xywhBoxValue(value: unknown): [number, number, number, number] | undefined {
+  if (!isFiniteQuad(value)) return undefined;
+  const [x, y, width, height] = value;
+  return width > 0 && height > 0 ? [x, y, width, height] : undefined;
+}
+
+function xyxyBoxValue(value: unknown): [number, number, number, number] | undefined {
+  if (!isFiniteQuad(value)) return undefined;
+  const [x1, y1, x2, y2] = value;
+  const width = x2 - x1;
+  const height = y2 - y1;
+  return width > 0 && height > 0 ? [x1, y1, width, height] : undefined;
+}
+
+function isFiniteQuad(value: unknown): value is [number, number, number, number] {
+  return Array.isArray(value)
+    && value.length === 4
+    && value.every((item) => typeof item === 'number' && Number.isFinite(item));
 }
 
 function pointValue(value: unknown): [number, number] | undefined {

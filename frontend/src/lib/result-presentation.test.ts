@@ -52,7 +52,10 @@ describe('toResultPresentation', () => {
       artifacts: [],
     }, 'http://api.example');
 
-    expect(presentation.annotations).toMatchObject([{ box: [0.1, 0.2, 0.3, 0.4] }]);
+    expect(presentation.annotations?.[0]?.box?.[0]).toBeCloseTo(0.1);
+    expect(presentation.annotations?.[0]?.box?.[1]).toBeCloseTo(0.2);
+    expect(presentation.annotations?.[0]?.box?.[2]).toBeCloseTo(0.2);
+    expect(presentation.annotations?.[0]?.box?.[3]).toBeCloseTo(0.2);
     expect(toResultPresentation({
       module_name: 'object_counting',
       status: 'success',
@@ -89,6 +92,78 @@ describe('toResultPresentation', () => {
     expect(segmentation.maskUrl).toBe('http://api.example/api/v1/artifacts/art_seg_1/content');
     expect(segmentation.classStatistics).toEqual([{ label: 'building', pixels: 123, ratio: 0.25 }]);
     expect(segmentation.annotations).toBeUndefined();
+  });
+
+  it('maps the semantic segmentation worker classes payload into class statistics and metrics', () => {
+    const segmentation = toResultPresentation({
+      module_name: 'semantic_segmentation',
+      status: 'success',
+      summary: '语义分割完成。',
+      data: { classes: [{ class_id: 2, label: 'building', pixel_count: 512, ratio: 0.25 }] },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(segmentation.classStatistics).toEqual([{ label: 'building', pixels: 512, ratio: 0.25 }]);
+    expect(segmentation.metrics).toEqual(expect.arrayContaining([
+      { label: 'building 像素', value: 512 },
+      { label: 'building 占比', value: 0.25 },
+    ]));
+  });
+
+  it('converts normalized xyxy counting detections into evidence boxes without creating absent detections', () => {
+    const counting = toResultPresentation({
+      module_name: 'object_counting',
+      status: 'success',
+      summary: '目标计数完成。',
+      data: {
+        count: 1,
+        detection_details: [{ bbox: [0.1, 0.2, 0.5, 0.7], confidence: 0.88 }],
+      },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(counting.annotations?.[0]?.box?.[0]).toBeCloseTo(0.1);
+    expect(counting.annotations?.[0]?.box?.[1]).toBeCloseTo(0.2);
+    expect(counting.annotations?.[0]?.box?.[2]).toBeCloseTo(0.4);
+    expect(counting.annotations?.[0]?.box?.[3]).toBeCloseTo(0.5);
+    expect(counting.annotations).toHaveLength(1);
+  });
+
+  it('converts visual grounding xyxy output into the xywh coordinates required by the evidence layer', () => {
+    const grounding = toResultPresentation({
+      module_name: 'visual_grounding',
+      status: 'success',
+      summary: '已完成目标定位。',
+      data: { bbox: [0.2, 0.1, 0.8, 0.6], iou_confidence: 0.9 },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(grounding.annotations?.[0]?.box?.[0]).toBeCloseTo(0.2);
+    expect(grounding.annotations?.[0]?.box?.[1]).toBeCloseTo(0.1);
+    expect(grounding.annotations?.[0]?.box?.[2]).toBeCloseTo(0.6);
+    expect(grounding.annotations?.[0]?.box?.[3]).toBeCloseTo(0.5);
+  });
+
+  it('ignores non-positive xyxy boxes while retaining explicitly returned annotations', () => {
+    const counting = toResultPresentation({
+      module_name: 'object_counting',
+      status: 'success',
+      summary: '目标计数完成。',
+      data: {
+        detection_details: [{ bbox: [0.3, 0.4, 0.3, 0.8], confidence: 0.88 }],
+        annotations: [{ label: '后端标注', box: [0.1, 0.2, 0.3, 0.4] }],
+      },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(counting.annotations).toEqual([{ label: '后端标注', box: [0.1, 0.2, 0.3, 0.4] }]);
+    expect(toResultPresentation({
+      module_name: 'object_counting',
+      status: 'success',
+      summary: '目标计数完成。',
+      data: { detection_details: [{ bbox: [0.3, 0.4, 0.3, 0.8], confidence: 0.88 }] },
+      artifacts: [],
+    }, 'http://api.example').annotations).toBeUndefined();
   });
 
   it.each([
