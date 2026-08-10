@@ -4,7 +4,9 @@ import { TaskArtboard } from './components/TaskArtboard';
 import {
   ApiError,
   cancelTask,
+  createConversation,
   createMessageTask,
+  createSession,
   executeModule,
   getTask,
   makeClientRequestId,
@@ -15,14 +17,16 @@ import {
   type TaskSnapshot,
 } from './lib/api';
 import { assetRolesFor, parametersFor } from './lib/module-contract';
-import { isTerminal } from './lib/task-state';
+import { applyTaskEvent, isTerminal } from './lib/task-state';
 import { getHomeLayoutMode, getWideHomeColumns } from './lib/layout';
 import { getViewportTransform } from './lib/viewport';
 
-const config: ApiConfig = {
+const bootstrapConfig: ApiConfig = {
   baseUrl: import.meta.env.VITE_API_BASE_URL ?? '',
-  sessionId: import.meta.env.VITE_SESSION_ID ?? 'local-demo-session',
-  conversationId: import.meta.env.VITE_CONVERSATION_ID ?? 'starvision-home',
+  conversationId: '',
+  ...(import.meta.env.VITE_DEVELOPMENT_SESSION_ID
+    ? { developmentSessionId: import.meta.env.VITE_DEVELOPMENT_SESSION_ID }
+    : {}),
 };
 
 function taskIdFromPath(): string | null {
@@ -53,10 +57,16 @@ export default function App() {
   const [taskId, setTaskId] = useState(taskIdFromPath);
   const [snapshot, setSnapshot] = useState<TaskSnapshot | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
   const [homeColumns, setHomeColumns] = useState(() => getWideHomeColumns(getBrowserViewport().width));
   const isTaskPage = Boolean(taskId);
+  const taskConfig = useMemo<ApiConfig | null>(() => conversationId
+    ? { ...bootstrapConfig, conversationId }
+    : null, [conversationId]);
 
   useEffect(() => {
     const handle = () => setTaskId(taskIdFromPath());
@@ -79,19 +89,39 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    let disposed = false;
+    const bootstrap = async () => {
+      try {
+        const session = await createSession(bootstrapConfig);
+        const conversation = await createConversation(bootstrapConfig, 'StarVision 首页');
+        if (disposed) return;
+        setSessionId(session.session_id);
+        setConversationId(conversation.conversation_id);
+        setBootstrapError(null);
+      } catch (error) {
+        if (disposed) return;
+        setBootstrapError(error instanceof ApiError ? error.message : '无法建立后端会话，请检查 API 服务。');
+      }
+    };
+    void bootstrap();
+    return () => { disposed = true; };
+  }, []);
+
   const submitHomeTask = useCallback(async (request: HomeTaskSubmitRequest) => {
+    if (!taskConfig || !sessionId) throw new Error(bootstrapError ?? '正在建立服务会话，请稍后再发送任务。');
     const files = request.slots.filter((file): file is File => file !== null);
-    const assets = await Promise.all(files.map((file) => uploadAsset(config, file)));
+    const assets = await Promise.all(files.map((file) => uploadAsset(taskConfig, file)));
     const assetIds = assets.map((asset) => asset.asset_id);
     const accepted = request.moduleName === 'auto'
-      ? await createMessageTask(config, {
+      ? await createMessageTask(taskConfig, {
         content: request.content,
         assets: autoAssetRoles(assetIds),
         clientRequestId: makeClientRequestId(),
       })
-      : await executeModule(config, request.moduleName, {
+      : await executeModule(taskConfig, request.moduleName, {
         clientRequestId: makeClientRequestId(),
-        conversationId: config.conversationId,
+        conversationId: taskConfig.conversationId,
         assets: assetRolesFor(request.moduleName, assetIds),
         parameters: parametersFor(request.moduleName, request.content, request.parameterValues),
       });
@@ -102,7 +132,7 @@ export default function App() {
       taskId: accepted.task_id,
       assetPreviews: [assets[0]?.preview_url ?? null, assets[1]?.preview_url ?? null] as [string | null, string | null],
     };
-  }, []);
+  }, [bootstrapError, sessionId, taskConfig]);
 
   useEffect(() => {
     if (!taskId) { setSnapshot(null); return; }
@@ -111,17 +141,22 @@ export default function App() {
     const load = async () => {
       setFeedback('正在读取任务快照…');
       try {
-        const first = await getTask(config, taskId);
-        setSnapshot(first);
-        setFeedback(isTerminal(first.state) ? '任务状态已同步。' : '已连接任务状态流。');
-        if (isTerminal(first.state)) return;
-        await streamTaskEvents(config, taskId, (event) => {
-          if (typeof event.event_id === 'number') lastEventId = event.event_id;
-          setSnapshot((previous) => previous ? { ...previous, stage: String(event.type), updated_at: String(event.timestamp ?? previous.updated_at) } : previous);
-          setFeedback(`已收到后台事件：${event.type}`);
-        }, controller.signal, lastEventId);
-        const finalSnapshot = await getTask(config, taskId);
-        setSnapshot(finalSnapshot);
+        let current = await getTask(bootstrapConfig, taskId);
+        setSnapshot(current);
+        setFeedback(isTerminal(current.state) ? '任务状态已同步。' : '已连接任务状态流。');
+        while (!controller.signal.aborted && !isTerminal(current.state)) {
+          await streamTaskEvents(bootstrapConfig, taskId, (event) => {
+            const update = applyTaskEvent(current, event, lastEventId);
+            if (!update.accepted) return;
+            current = update.snapshot;
+            lastEventId = update.lastEventId;
+            setSnapshot(current);
+            setFeedback(`已收到后台事件：${event.type}`);
+          }, controller.signal, lastEventId);
+          if (controller.signal.aborted) return;
+          current = await getTask(bootstrapConfig, taskId);
+          setSnapshot(current);
+        }
         setFeedback('任务状态已同步。');
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -136,7 +171,7 @@ export default function App() {
     if (!taskId) return;
     setFeedback('正在请求停止任务…');
     try {
-      const next = await cancelTask(config, taskId);
+      const next = await cancelTask(bootstrapConfig, taskId);
       setSnapshot(next);
       setFeedback(next.cancel_requested ? '已向后端提交停止请求，Worker 会在安全边界结束。' : '任务已停止。');
     } catch (error) {
