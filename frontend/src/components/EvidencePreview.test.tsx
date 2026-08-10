@@ -126,7 +126,7 @@ describe('EvidencePreview', () => {
       evidenceMode="single"
       slots={[file('scene.png'), null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'change_detection', maskUrl: 'file:///C:/models/mask.png', maskDataUrl: 'data:image/png;base64,private-mask' }}
+      presentation={{ module: 'change_detection', maskUrl: 'file:///C:/models/mask.png' }}
     />);
 
     expect(container.querySelector('.evidence-mask')).toBeNull();

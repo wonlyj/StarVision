@@ -90,10 +90,6 @@ button:disabled { cursor: not-allowed; }
 .send-task-button:disabled { opacity: .55; }
 .composer-hint, .composer-feedback { margin: 14px 0 0; color: #94adca; font-size: 12px; }
 .composer-feedback { color: #28e4db; }
-.model-test-result { max-height: 130px; margin-top: 8px; padding: 8px 12px; overflow: auto; border: 1px solid rgba(22, 183, 210, .72); border-radius: 9px; background: rgba(3, 28, 48, .82); color: #c9e8ff; font-size: clamp(10px, .7vw, 13px); }
-.model-test-result strong { color: #25e6dc; }
-.model-test-result p { margin: 5px 0 0; }
-.model-test-result img { display: block; max-width: 220px; max-height: 120px; margin-top: 6px; object-fit: contain; }
 .evidence-column { position: relative; min-height: 953px; overflow: hidden; border: 1px solid rgba(13, 79, 117, .75); border-radius: 16px; background: #021426; }
 .right-background { position: absolute; top: 0; right: 0; left: 0; width: 100%; height: 622px; object-fit: cover; object-position: top center; opacity: 1; }
 .evidence-column-content { position: relative; padding: 29px 18px 18px; }

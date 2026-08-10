@@ -120,6 +120,63 @@ describe('StarVision front-end task workflow', () => {
     expect(taskReads).toBeGreaterThanOrEqual(3);
   });
 
+  it('reconnects once after a non-abort SSE network error and retains Last-Event-ID', async () => {
+    window.history.replaceState({}, '', '/tasks/task-reconnect');
+    let taskReads = 0;
+    let streamReads = 0;
+    const finalOutcome = { response: '任务完成', results: [{ module_name: 'image_captioning', status: 'success', summary: '完成', data: { caption: '重连后的权威结果' }, artifacts: [] }] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/tasks/task-reconnect')) {
+        taskReads += 1;
+        return response(snapshot('task-reconnect', taskReads < 4 ? 'running' : 'completed', taskReads < 4 ? {} : finalOutcome));
+      }
+      if (url.endsWith('/api/v1/tasks/task-reconnect/events')) {
+        streamReads += 1;
+        if (streamReads === 1) return sse('id: 7\nevent: task_started\ndata: {"state":"running"}\n\n');
+        if (streamReads === 2) throw new Error('network disconnected');
+        return sse('id: 8\nevent: task_completed\ndata: {"state":"completed"}\n\n');
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { findByText } = render(<App />);
+    await waitFor(() => expect(streamReads).toBe(3));
+    const reconnect = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/events'))[2] as unknown as [RequestInfo | URL, RequestInit];
+    expect(reconnect[1].headers).toMatchObject({ 'Last-Event-ID': '7' });
+    await expect(findByText('重连后的权威结果')).resolves.toBeTruthy();
+    expect(taskReads).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not reconnect the event stream after a cancellation event', async () => {
+    window.history.replaceState({}, '', '/tasks/task-cancelled');
+    let streamReads = 0;
+    let taskReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/tasks/task-cancelled')) {
+        taskReads += 1;
+        return response(snapshot('task-cancelled', taskReads === 1 ? 'running' : 'cancel_requested'));
+      }
+      if (url.endsWith('/api/v1/tasks/task-cancelled/events')) {
+        streamReads += 1;
+        return sse('id: 4\nevent: task_cancelled\ndata: {"state":"cancel_requested"}\n\n');
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await waitFor(() => expect(streamReads).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(streamReads).toBe(1);
+  });
+
   it('cancels a running backend task through its owned task endpoint', async () => {
     window.history.replaceState({}, '', '/tasks/task-cancel');
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

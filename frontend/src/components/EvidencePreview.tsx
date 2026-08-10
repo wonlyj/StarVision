@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import { localAssets } from '../assets';
 import type { EvidenceMode } from '../lib/home-task';
-import type { ResultAnnotation } from '../lib/model-test';
-import type { ResultPresentation } from '../lib/result-presentation';
+import type { ResultAnnotation, ResultPresentation } from '../lib/result-presentation';
 
 export type EvidenceSlots = [File | null, File | null];
 
@@ -35,7 +34,7 @@ function ImageFrame({
   label,
   sourceUrl,
   annotations,
-  maskDataUrl,
+  maskUrl,
   maskAlt,
   onSelect,
   onRemove,
@@ -44,7 +43,7 @@ function ImageFrame({
   label: string;
   sourceUrl?: string;
   annotations: ResultAnnotation[];
-  maskDataUrl?: string;
+  maskUrl?: string;
   maskAlt: string;
   onSelect: () => void;
   onRemove?: () => void;
@@ -70,7 +69,7 @@ function ImageFrame({
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="cover">
         {displayUrl && !previewFailed ? <img className="evidence-source-image" src={displayUrl} alt={`${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
-        {maskDataUrl ? <img className="evidence-mask" src={maskDataUrl} alt={maskAlt} /> : null}
+        {maskUrl ? <img className="evidence-mask" src={maskUrl} alt={maskAlt} /> : null}
         {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
       </div>
     </div>
@@ -107,7 +106,7 @@ export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl
         label={label}
         sourceUrl={assetPreviewUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
         annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : 0)) === index)}
-        maskDataUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
+        maskUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt={maskAlt}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}

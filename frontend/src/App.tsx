@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HomeArtboard, type HomeTaskSubmitRequest } from './components/HomeArtboard';
 import { TaskArtboard } from './components/TaskArtboard';
 import {
@@ -62,6 +62,7 @@ export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const cancelRequestedRef = useRef(false);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
   const [homeColumns, setHomeColumns] = useState(() => getWideHomeColumns(getBrowserViewport().width));
@@ -145,31 +146,48 @@ export default function App() {
 
   useEffect(() => {
     if (!taskId) { setSnapshot(null); return; }
+    cancelRequestedRef.current = false;
     const controller = new AbortController();
     let lastEventId: number | undefined;
+    let reconnectAttempts = 0;
     const load = async () => {
       setFeedback('正在读取任务快照…');
       try {
         let current = await getTask(bootstrapConfig, taskId);
         setSnapshot(current);
         setFeedback(isTerminal(current.state) ? '任务状态已同步。' : '已连接任务状态流。');
-        while (!controller.signal.aborted && !isTerminal(current.state)) {
-          await streamTaskEvents(bootstrapConfig, taskId, (event) => {
-            const update = applyTaskEvent(current, event, lastEventId);
-            if (!update.accepted) return;
-            current = update.snapshot;
-            lastEventId = update.lastEventId;
+        let streamError: unknown;
+        while (!controller.signal.aborted && !isTerminal(current.state) && current.state !== 'cancel_requested' && !current.cancel_requested && !cancelRequestedRef.current) {
+          try {
+            await streamTaskEvents(bootstrapConfig, taskId, (event) => {
+              const update = applyTaskEvent(current, event, lastEventId);
+              if (!update.accepted) return;
+              current = update.snapshot;
+              lastEventId = update.lastEventId;
+              setSnapshot(current);
+              setFeedback(`已收到后台事件：${event.type}`);
+            }, controller.signal, lastEventId);
+            if (controller.signal.aborted) return;
+            current = await getTask(bootstrapConfig, taskId);
             setSnapshot(current);
-            setFeedback(`已收到后台事件：${event.type}`);
-          }, controller.signal, lastEventId);
-          if (controller.signal.aborted) return;
-          current = await getTask(bootstrapConfig, taskId);
-          setSnapshot(current);
+          } catch (error) {
+            if (controller.signal.aborted) return;
+            current = await getTask(bootstrapConfig, taskId);
+            setSnapshot(current);
+            if (isTerminal(current.state) || current.state === 'cancel_requested' || current.cancel_requested || cancelRequestedRef.current) break;
+            if (reconnectAttempts < 1) {
+              reconnectAttempts += 1;
+              setFeedback('任务状态流连接中断，正在使用最近事件续连…');
+              continue;
+            }
+            streamError = error;
+            break;
+          }
         }
         if (controller.signal.aborted) return;
         current = await getTask(bootstrapConfig, taskId);
         setSnapshot(current);
-        setFeedback('任务状态已同步。');
+        setFeedback(streamError ? '任务状态流重连失败，已回读最新任务快照。' : '任务状态已同步。');
       } catch (error) {
         if (controller.signal.aborted) return;
         setFeedback(error instanceof ApiError ? error.message : '任务状态流连接失败，请确认 API 与网络。');
@@ -184,6 +202,7 @@ export default function App() {
     setFeedback('正在请求停止任务…');
     try {
       const next = await cancelTask(bootstrapConfig, taskId);
+      cancelRequestedRef.current = next.cancel_requested || next.state === 'cancel_requested' || next.state === 'cancelled';
       setSnapshot(next);
       setFeedback(next.cancel_requested ? '已向后端提交停止请求，Worker 会在安全边界结束。' : '任务已停止。');
     } catch (error) {

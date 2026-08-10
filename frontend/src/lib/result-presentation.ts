@@ -1,12 +1,19 @@
 import type { ModuleName } from './module-contract';
-import type { ModelTestResult, ResultAnnotation as LegacyAnnotation } from './model-test';
 
 export interface ResultMetric {
   label: string;
   value: string | number;
 }
 
-export type ResultAnnotation = LegacyAnnotation;
+export interface ResultAnnotation {
+  label: string;
+  /** Zero-based index of the evidence image that owns the annotation. */
+  imageIndex?: number;
+  /** Normalized x, y, width and height values. */
+  box?: [number, number, number, number];
+  /** Normalized x and y values. */
+  point?: [number, number];
+}
 
 export interface ResultArtifact {
   artifact_id: string;
@@ -46,8 +53,6 @@ export interface ResultPresentation {
   summary?: string;
   text?: string;
   maskUrl?: string;
-  /** @deprecated Use maskUrl. Kept until the evidence preview migrates. */
-  maskDataUrl?: string;
   metrics?: ResultMetric[];
   annotations?: ResultAnnotation[];
   topK?: TopKItem[];
@@ -63,14 +68,10 @@ export interface ResultPresentation {
  * path, so the browser only ever requests the authorized v1 content endpoint.
  */
 export function toResultPresentation(result: ModuleResult, apiBaseUrl: string): ResultPresentation;
-/** @deprecated Transitional compatibility for the retired local model-test API. */
-export function toResultPresentation(result: ModelTestResult, apiBaseUrl?: string): ResultPresentation;
 export function toResultPresentation(
-  result: ModuleResult | ModelTestResult,
-  apiBaseUrl = '',
+  result: ModuleResult,
+  apiBaseUrl: string,
 ): ResultPresentation {
-  if (!isModuleResult(result)) return legacyPresentation(result);
-
   const data = result.data;
   const classStatistics = classStatisticsFrom(data);
   const mask = result.artifacts.find((artifact) => (
@@ -84,7 +85,6 @@ export function toResultPresentation(
     summary: result.summary,
     text: resultText(result.module_name, data, result.summary),
     maskUrl,
-    maskDataUrl: maskUrl,
     metrics: metricsFrom(data, classStatistics),
     annotations: annotationsFrom(data),
     topK: topKFrom(data),
@@ -92,25 +92,6 @@ export function toResultPresentation(
     refusal: booleanValue(data.refusal),
     artifacts: result.artifacts,
     inferenceTimeMs: numberValue(data.inference_time_ms),
-  });
-}
-
-function isModuleResult(result: ModuleResult | ModelTestResult): result is ModuleResult {
-  return 'module_name' in result;
-}
-
-function legacyPresentation(result: ModelTestResult): ResultPresentation {
-  return compactPresentation({
-    module: result.model as ModuleName,
-    status: 'success',
-    summary: result.text,
-    text: result.text,
-    maskUrl: result.mask_data_url ?? undefined,
-    maskDataUrl: result.mask_data_url ?? undefined,
-    metrics: result.metrics,
-    annotations: result.annotations as ResultAnnotation[] | undefined,
-    refusal: result.answerable === false,
-    inferenceTimeMs: result.inference_time_ms,
   });
 }
 
