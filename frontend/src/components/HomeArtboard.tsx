@@ -1,0 +1,248 @@
+import { type ChangeEvent, type FormEvent, useRef, useState } from 'react';
+import { localAssets } from '../assets';
+import { defaultHomeTask, homeTasks, type HomeTaskKey } from '../lib/home-task';
+import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
+import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
+import { EvidencePreview, type EvidenceSlots } from './EvidencePreview';
+
+export type ModuleSelection = ModuleName | 'auto';
+
+export interface HomeTaskSubmitRequest {
+  moduleName: ModuleSelection;
+  content: string;
+  slots: EvidenceSlots;
+  parameterValues: Record<string, unknown>;
+}
+
+export interface HomeTaskSubmitResult {
+  taskId: string;
+  assetPreviews: [string | null, string | null];
+}
+
+interface HomeArtboardProps {
+  onSubmitTask: (request: HomeTaskSubmitRequest) => Promise<HomeTaskSubmitResult>;
+}
+
+const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon: string }> = [
+  { key: 'change', title: '变化分析', text: '对比两期港区影像，标出新增建筑并生成变化描述', icon: localAssets.cardChange },
+  { key: 'vqa', title: '视觉问答', text: '这张卫星图中主要是什么地物？判断依据是什么？', icon: localAssets.cardVqa },
+  { key: 'count', title: '目标计数', text: '统计图中飞机数量，并在右侧影像中标注位置', icon: localAssets.cardCount },
+];
+
+const moduleLabels: Record<ModuleName, string> = {
+  change_detection: '变化检测',
+  change_captioning: '变化描述',
+  image_captioning: '影像描述',
+  visual_qa: '视觉问答',
+  visual_grounding: '视觉定位',
+  object_counting: '目标计数',
+  scene_classification: '场景分类',
+  semantic_segmentation: '语义分割',
+};
+
+const moduleNames = Object.keys(moduleLabels) as ModuleName[];
+const emptyEvidenceSlots = (): EvidenceSlots => [null, null];
+const defaultsFor = (moduleName: ModuleName): Record<string, unknown> => ({ ...moduleFormFor(moduleName).defaults });
+
+function evidenceModeFor(selection: ModuleSelection): EvidenceMode {
+  return selection === 'auto' ? 'temporal' : moduleFormFor(selection).evidenceMode;
+}
+
+function ParameterField({ field, value, onChange }: { field: ModuleFormField; value: unknown; onChange: (value: unknown) => void }) {
+  const id = `parameter-${field.name}`;
+  if (field.type === 'boolean') {
+    return <label className="module-parameter module-parameter--boolean" htmlFor={id}>
+      <input id={id} name={field.name} type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />
+      <span>{field.label}</span>
+    </label>;
+  }
+  if (field.enum) {
+    return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><select id={id} name={field.name} value={String(value ?? '')} onChange={(event) => onChange(event.target.value)}>
+      {!field.required && <option value="">默认</option>}
+      {field.enum.map((option) => <option key={option} value={option}>{option}</option>)}
+    </select></label>;
+  }
+  return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
+}
+
+export function HomeArtboard({ onSubmitTask }: HomeArtboardProps) {
+  const [content, setContent] = useState('');
+  const [selectedTask, setSelectedTask] = useState<HomeTaskKey>(defaultHomeTask.key);
+  const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
+  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
+  const [evidenceSlots, setEvidenceSlots] = useState<EvidenceSlots>(emptyEvidenceSlots);
+  const [assetPreviews, setAssetPreviews] = useState<[string | null, string | null]>([null, null]);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const requestedSlotRef = useRef<0 | 1 | null>(null);
+  const requestVersionRef = useRef(0);
+  const evidenceMode = evidenceModeFor(selectedModule);
+  const selectedFiles = evidenceSlots.filter((file): file is File => file !== null);
+  const explicitForm = selectedModule === 'auto' ? null : moduleFormFor(selectedModule);
+  const taskTitle = selectedModule === 'auto' ? '新建遥感任务' : `新建${moduleLabels[selectedModule]}任务`;
+
+  const invalidatePendingRequest = () => {
+    requestVersionRef.current += 1;
+    setPending(false);
+  };
+
+  const applyModule = (moduleName: ModuleSelection, presetTask?: HomeTaskKey) => {
+    invalidatePendingRequest();
+    setSelectedModule(moduleName);
+    if (presetTask) setSelectedTask(presetTask);
+    setParameterValues(moduleName === 'auto' ? {} : defaultsFor(moduleName));
+    setEvidenceSlots((slots) => evidenceModeFor(moduleName) === 'single' ? [slots[0], null] : slots);
+    setAssetPreviews((previews) => evidenceModeFor(moduleName) === 'single' ? [previews[0], null] : previews);
+    setFeedback(null);
+  };
+
+  const changeFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const maxFiles = evidenceMode === 'single' ? 1 : 2;
+    const files = Array.from(event.target.files ?? []).slice(0, maxFiles);
+    const selectionCount = event.target.files?.length ?? 0;
+    const requestedSlot = requestedSlotRef.current;
+    requestedSlotRef.current = null;
+    event.target.value = '';
+    if (!files.length) return;
+    const nextSlots = [...evidenceSlots] as EvidenceSlots;
+    if (requestedSlot !== null) {
+      nextSlots[requestedSlot] = files[0];
+    } else if (evidenceMode === 'single') {
+      nextSlots[0] = files[0];
+    } else {
+      for (const file of files) {
+        const emptyIndex = nextSlots.findIndex((slot) => slot === null);
+        if (emptyIndex === -1) break;
+        nextSlots[emptyIndex] = file;
+      }
+    }
+    invalidatePendingRequest();
+    setEvidenceSlots(nextSlots);
+    setAssetPreviews([null, null]);
+    setFeedback(selectionCount > maxFiles ? `一次最多上传 ${maxFiles} 张影像。` : null);
+  };
+
+  const selectEvidenceSlot = (index: 0 | 1) => {
+    requestedSlotRef.current = index;
+    inputRef.current?.click();
+  };
+
+  const removeEvidenceSlot = (index: 0 | 1) => {
+    if (!evidenceSlots[index]) return;
+    invalidatePendingRequest();
+    setEvidenceSlots((slots) => {
+      const next = [...slots] as EvidenceSlots;
+      next[index] = null;
+      return next;
+    });
+    setAssetPreviews((previews) => {
+      const next = [...previews] as [string | null, string | null];
+      next[index] = null;
+      return next;
+    });
+    setFeedback(null);
+  };
+
+  const selectTask = (key: HomeTaskKey) => applyModule(homeTasks[key].module, key);
+
+  const reset = () => {
+    const task = defaultHomeTask;
+    invalidatePendingRequest();
+    setSelectedTask(task.key);
+    setSelectedModule(task.module);
+    setParameterValues(defaultsFor(task.module));
+    setEvidenceSlots(emptyEvidenceSlots());
+    setAssetPreviews([null, null]);
+    setContent('');
+    setFeedback(null);
+    requestedSlotRef.current = null;
+  };
+
+  const validateEvidence = (): string | undefined => {
+    if (selectedModule === 'auto') {
+      return selectedFiles.length >= 1 && selectedFiles.length <= 2 ? undefined : '自动路由需要上传 1 或 2 张影像。';
+    }
+    if (evidenceMode === 'temporal') {
+      return evidenceSlots[0] && evidenceSlots[1] ? undefined : '该模块需要上传前时相与后时相两张影像。';
+    }
+    return evidenceSlots[0] ? undefined : '该模块需要上传 1 张输入影像。';
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const instruction = content.trim();
+    if (pending) return;
+    if (!instruction) {
+      setFeedback('请描述任务后再发送。');
+      return;
+    }
+    const evidenceError = validateEvidence();
+    if (evidenceError) {
+      setFeedback(evidenceError);
+      return;
+    }
+    if (selectedModule !== 'auto') {
+      try {
+        parametersFor(selectedModule, instruction, parameterValues);
+      } catch (error) {
+        setFeedback(error instanceof Error ? error.message : '模块参数校验失败。');
+        return;
+      }
+    }
+
+    const requestVersion = requestVersionRef.current;
+    setPending(true);
+    setFeedback(null);
+    try {
+      const result = await onSubmitTask({ moduleName: selectedModule, content: instruction, slots: evidenceSlots, parameterValues });
+      if (requestVersion === requestVersionRef.current) {
+        setAssetPreviews(result.assetPreviews);
+        setFeedback(`任务已创建：${result.taskId}`);
+      }
+    } catch (error) {
+      if (requestVersion === requestVersionRef.current) {
+        setFeedback(error instanceof Error ? error.message : '任务创建失败，请检查后端服务。');
+      }
+    } finally {
+      if (requestVersion === requestVersionRef.current) setPending(false);
+    }
+  };
+
+  return <main className="dashboard home-dashboard" aria-label="StarVision 新建遥感任务">
+    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle={taskTitle} selectedFileCount={selectedFiles.length} />
+    <div className="dashboard-grid">
+      <DashboardSidebar mode="home" onNewTask={reset} selectedTask={selectedTask} onTaskSelect={selectTask} />
+      <section className="home-main-column">
+        <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
+        <section className="mission-panel" aria-labelledby="mission-title">
+          <img className="mission-map" src={localAssets.topography} alt="" />
+          <div className="mission-content"><img className="target-icon" src={localAssets.target} alt="" /><h2 id="mission-title">今天想分析哪一片地表？</h2><p>上传单景或双时相影像，也可以先描述任务目标。</p>
+            <div className="capability-grid">{capabilities.map((item) => <button className="capability-card" type="button" key={item.key} aria-pressed={selectedModule === homeTasks[item.key].module} onClick={() => selectTask(item.key)}><img src={item.icon} alt="" /><h3>{item.title}</h3><p>{item.text}</p><b>›</b></button>)}</div>
+            <div className="privacy-note"><img className="privacy-note-icon" src={localAssets.info} alt="" />影像与任务记录默认保存在本地项目空间，不上传第三方服务。</div>
+          </div>
+        </section>
+        <form className="task-composer-panel" onSubmit={submit}>
+          <div className="module-config"><label>执行模块<select name="module" value={selectedModule} onChange={(event) => applyModule(event.target.value as ModuleSelection)}><option value="auto">自动路由（自然语言）</option>{moduleNames.map((moduleName) => <option key={moduleName} value={moduleName}>{moduleLabels[moduleName]}</option>)}</select></label>
+            {explicitForm ? <div className="module-parameter-fields">{explicitForm.fields.map((field) => <ParameterField key={field.name} field={field} value={parameterValues[field.name]} onChange={(value) => setParameterValues((values) => ({ ...values, [field.name]: value }))} />)}</div> : null}
+          </div>
+          <textarea aria-label="遥感任务描述" value={content} onChange={(event) => { invalidatePendingRequest(); setContent(event.target.value); setFeedback(null); }} placeholder="描述你的遥感任务…" />
+          <div className="composer-actions"><input ref={inputRef} aria-label="上传影像" className="visually-hidden" type="file" multiple={evidenceMode === 'temporal'} accept=".tif,.tiff,.png,.jpg,.jpeg" onChange={changeFile} />
+            <button className="composer-tool" type="button" onClick={() => { requestedSlotRef.current = null; inputRef.current?.click(); }}><img src={localAssets.composerUpload} alt="" />上传影像</button>
+            <button className="composer-tool" type="button" aria-pressed={selectedModule === 'auto'} onClick={() => applyModule('auto')}><img src={localAssets.composerModel} alt="" />自动选择模型</button>
+            <button className="send-task-button" type="submit" aria-label="发送任务" disabled={!content.trim() || !selectedFiles.length || pending}><img src={localAssets.composerSend} alt="" />{pending ? '创建中' : '发送任务'}</button>
+          </div>
+          <p className="composer-hint">{selectedFiles.length ? `已选择：${selectedFiles.map((file) => file.name).join('、')}` : '描述任务后上传影像；支持 GeoTIFF / PNG / JPG'}</p>
+          {feedback && <p className="composer-feedback" role="alert">{feedback}</p>}
+        </form>
+      </section>
+      <aside className="evidence-column" aria-label="影像与证据">
+        <img className="right-background" src={localAssets.rightBackground} alt="" />
+        <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
+          <EvidencePreview evidenceMode={evidenceMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
+          <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
+        </div>
+      </aside>
+    </div>
+  </main>;
+}

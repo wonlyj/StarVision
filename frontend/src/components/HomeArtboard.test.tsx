@@ -1,0 +1,99 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { HomeArtboard } from './HomeArtboard';
+
+const image = (name: string) => new File(['image'], name, { type: 'image/png' });
+const accepted = { taskId: 'task-1', assetPreviews: ['/api/v1/assets/asset-1/preview', null] as [string | null, string | null] };
+
+function upload(container: HTMLElement, files: File[]) {
+  fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files } });
+}
+
+function selectModule(container: HTMLElement, moduleName: string) {
+  fireEvent.change(container.querySelector<HTMLSelectElement>('select[name="module"]')!, { target: { value: moduleName } });
+}
+
+function taskText(container: HTMLElement, value: string) {
+  fireEvent.change(container.querySelector<HTMLTextAreaElement>('textarea')!, { target: { value } });
+}
+
+function submit(container: HTMLElement) {
+  fireEvent.click(container.querySelector<HTMLButtonElement>('button.send-task-button')!);
+}
+
+describe('HomeArtboard module task construction', () => {
+  it('shows eight explicit modules and presets the count shortcut to object_counting', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+
+    const moduleSelect = container.querySelector<HTMLSelectElement>('select[name="module"]')!;
+    expect([...moduleSelect.options].filter((option) => option.value !== 'auto')).toHaveLength(8);
+
+    fireEvent.click(container.querySelectorAll<HTMLButtonElement>('.capability-card')[2]);
+    expect(moduleSelect.value).toBe('object_counting');
+  });
+
+  it('renders module-contract fields and blocks an explicit module with a missing required parameter', () => {
+    const onSubmitTask = vi.fn();
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+
+    selectModule(container, 'object_counting');
+    expect(container.querySelector('[name="object_type"]')).toBeTruthy();
+    upload(container, [image('count.png')]);
+    taskText(container, 'count airplanes');
+    submit(container);
+
+    expect(onSubmitTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('目标类型');
+  });
+
+  it('enforces two ordered images for an explicit temporal module before submitting its parameter values', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+
+    selectModule(container, 'change_detection');
+    upload(container, [image('before.png')]);
+    taskText(container, 'detect changes');
+    submit(container);
+    expect(onSubmitTask).not.toHaveBeenCalled();
+
+    upload(container, [image('after.png')]);
+    submit(container);
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledWith(expect.objectContaining({
+      moduleName: 'change_detection',
+      content: 'detect changes',
+      parameterValues: { return_mask_image: true, confidence_threshold: 0.5 },
+    })));
+    const request = onSubmitTask.mock.calls[0][0];
+    expect(request.slots[0]?.name).toBe('before.png');
+    expect(request.slots[1]?.name).toBe('after.png');
+  });
+
+  it('keeps automatic routing as a natural-language submission with one or two images and no explicit parameters', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+
+    selectModule(container, 'auto');
+    expect(container.querySelector('.module-parameter-fields')).toBeNull();
+    upload(container, [image('scene.png')]);
+    taskText(container, 'describe the visible land cover');
+    submit(container);
+
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledWith(expect.objectContaining({
+      moduleName: 'auto',
+      content: 'describe the visible land cover',
+      parameterValues: {},
+    })));
+  });
+
+  it('replaces the local preview with the returned authorized asset preview URL after submission', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+
+    selectModule(container, 'image_captioning');
+    upload(container, [image('scene.png')]);
+    taskText(container, 'describe image');
+    submit(container);
+
+    await waitFor(() => expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).toBe('/api/v1/assets/asset-1/preview'));
+  });
+});
