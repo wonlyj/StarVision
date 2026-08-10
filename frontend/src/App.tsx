@@ -172,17 +172,18 @@ export default function App() {
             setSnapshot(current);
           } catch (error) {
             if (controller.signal.aborted) return;
+            streamError = error;
             current = await getTask(bootstrapConfig, taskId);
             setSnapshot(current);
-            if (isTerminal(current.state) || current.state === 'cancel_requested' || current.cancel_requested || cancelRequestedRef.current) break;
-            if (reconnectAttempts < 1) {
-              reconnectAttempts += 1;
-              setFeedback('任务状态流连接中断，正在使用最近事件续连…');
-              continue;
-            }
-            streamError = error;
-            break;
           }
+          if (isTerminal(current.state) || current.state === 'cancel_requested' || current.cancel_requested || cancelRequestedRef.current) break;
+          if (reconnectAttempts < 1) {
+            reconnectAttempts += 1;
+            setFeedback('任务状态流连接中断，正在使用最近事件续连…');
+            continue;
+          }
+          streamError ??= new Error('SSE stream ended before the task reached a terminal state');
+          break;
         }
         if (controller.signal.aborted) return;
         current = await getTask(bootstrapConfig, taskId);
