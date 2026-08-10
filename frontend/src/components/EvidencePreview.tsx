@@ -89,7 +89,7 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
 
 export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
   const temporal = evidenceMode === 'temporal';
-  const maskUrl = controlledContentUrl(presentation?.maskUrl, apiBaseUrl);
+  const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
   const maskAlt = presentation?.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化检测掩膜';
   const visibleSlots: Array<[File | null, string, 0 | 1]> = temporal
     ? [[slots[0], '前时相', 0], [slots[1], '后时相', 1]]
@@ -105,7 +105,7 @@ export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl
         key={index}
         file={file}
         label={label}
-        sourceUrl={controlledContentUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
+        sourceUrl={assetPreviewUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
         annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : 0)) === index)}
         maskDataUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt={maskAlt}
@@ -117,18 +117,24 @@ export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl
   </section>;
 }
 
-function controlledContentUrl(value: string | undefined, apiBaseUrl = ''): string | undefined {
+function assetPreviewUrl(value: string | undefined, apiBaseUrl: string | undefined): string | undefined {
+  return controlledApiUrl(value, apiBaseUrl, /^\/api\/v1\/assets\/[^/]+\/preview$/);
+}
+
+function artifactContentUrl(value: string | undefined, apiBaseUrl: string | undefined): string | undefined {
+  return controlledApiUrl(value, apiBaseUrl, /^\/api\/v1\/artifacts\/[^/]+\/content$/);
+}
+
+function controlledApiUrl(value: string | undefined, apiBaseUrl = '', endpointPattern: RegExp): string | undefined {
   if (!value) return undefined;
   try {
     const pageOrigin = typeof window === 'undefined' ? 'http://starvision.local' : window.location.origin;
     const apiOrigin = new URL(apiBaseUrl || pageOrigin, pageOrigin).origin;
     const isRelative = value.startsWith('/') && !value.startsWith('//');
     const url = new URL(value, apiOrigin);
-    const isArtifactContent = /^\/api\/v1\/artifacts\/[^/]+\/content$/.test(url.pathname);
-    const isAssetPreview = /^\/api\/v1\/assets\/[^/]+\/preview$/.test(url.pathname);
     const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
     const isAuthorizedOrigin = isRelative || url.origin === apiOrigin;
-    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && (isArtifactContent || isAssetPreview) ? value : undefined;
+    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && endpointPattern.test(url.pathname) ? value : undefined;
   } catch {
     return undefined;
   }

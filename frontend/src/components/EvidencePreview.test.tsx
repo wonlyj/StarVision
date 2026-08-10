@@ -108,7 +108,7 @@ describe('EvidencePreview', () => {
       apiBaseUrl="http://api.example"
       presentation={{ module: 'change_detection', maskUrl: '/api/v1/assets/asset-1/preview' }}
     />);
-    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/assets/asset-1/preview');
+    expect(container.querySelector('.evidence-mask')).toBeNull();
   });
 
   it('does not render Base64 or non-controlled server paths as a mask', () => {
@@ -162,7 +162,7 @@ describe('EvidencePreview', () => {
     }
     vi.stubGlobal('URL', TestURL);
 
-    const { container } = render(<EvidencePreview
+    const { container, rerender } = render(<EvidencePreview
       evidenceMode="single"
       slots={[file('scene.png'), null]}
       assetPreviews={['https://api.trusted.test/api/v1/assets/asset-1/preview', null]}
@@ -172,6 +172,15 @@ describe('EvidencePreview', () => {
 
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/assets/asset-1/preview');
+
+    rerender(<EvidencePreview
+      evidenceMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['https://api.trusted.test/api/v1/artifacts/mask-1/content', null]}
+      apiBaseUrl="https://api.trusted.test"
+      onSelectSlot={vi.fn()}
+    />);
+    expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).not.toBe('https://api.trusted.test/api/v1/artifacts/mask-1/content');
     vi.unstubAllGlobals();
   });
 
@@ -191,14 +200,14 @@ describe('EvidencePreview', () => {
       <EvidencePreview
         evidenceMode="single"
         slots={[file('landscape-200x100.png'), null]}
-        assetPreviews={['/api/v1/assets/landscape/content', null]}
+        assetPreviews={['/api/v1/assets/landscape/preview', null]}
         onSelectSlot={vi.fn()}
         presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
       />
       <EvidencePreview
         evidenceMode="single"
         slots={[file('portrait-100x200.png'), null]}
-        assetPreviews={['/api/v1/assets/portrait/content', null]}
+        assetPreviews={['/api/v1/assets/portrait/preview', null]}
         onSelectSlot={vi.fn()}
         presentation={{ module: 'change_detection', maskUrl: '/api/v1/artifacts/change-1/content', annotations: [{ label: 'portrait', point: [0.5, 0.5] }] }}
       />
