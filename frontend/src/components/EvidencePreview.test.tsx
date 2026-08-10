@@ -92,6 +92,7 @@ describe('EvidencePreview', () => {
       evidenceMode="single"
       slots={[file('scene.png'), null]}
       onSelectSlot={vi.fn()}
+      apiBaseUrl="http://api.example"
       presentation={{ module: 'change_detection', maskUrl: 'http://api.example/api/v1/artifacts/mask-1/content', annotations: [{ label: 'change', box: [0.1, 0.2, 0.3, 0.4] }] }}
     />);
 
@@ -104,6 +105,7 @@ describe('EvidencePreview', () => {
       evidenceMode="single"
       slots={[file('scene.png'), null]}
       onSelectSlot={vi.fn()}
+      apiBaseUrl="http://api.example"
       presentation={{ module: 'change_detection', maskUrl: '/api/v1/assets/asset-1/content' }}
     />);
     expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/assets/asset-1/content');
@@ -129,5 +131,75 @@ describe('EvidencePreview', () => {
 
     expect(container.querySelector('.evidence-mask')).toBeNull();
     expect(screen.queryByText(/private-mask/)).toBeNull();
+  });
+
+  it('rejects a controlled-looking absolute URL from an origin other than the configured API', () => {
+    const { container, rerender } = render(<EvidencePreview
+      evidenceMode="single"
+      slots={[file('scene.png'), null]}
+      onSelectSlot={vi.fn()}
+      apiBaseUrl="https://api.trusted.test"
+      presentation={{ module: 'change_detection', maskUrl: 'https://evil.test/api/v1/artifacts/mask-1/content' }}
+    />);
+
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+
+    rerender(<EvidencePreview
+      evidenceMode="single"
+      slots={[file('scene.png'), null]}
+      onSelectSlot={vi.fn()}
+      apiBaseUrl="https://api.trusted.test"
+      presentation={{ module: 'change_detection', maskUrl: 'https://api.trusted.test/api/v1/artifacts/mask-1/content' }}
+    />);
+    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/artifacts/mask-1/content');
+  });
+
+  it('uses an authorized uploaded asset preview before creating a local object URL', () => {
+    const createObjectURL = vi.fn();
+    class TestURL extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('URL', TestURL);
+
+    const { container } = render(<EvidencePreview
+      evidenceMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['https://api.trusted.test/api/v1/assets/asset-1/content', null]}
+      apiBaseUrl="https://api.trusted.test"
+      onSelectSlot={vi.fn()}
+    />);
+
+    expect(createObjectURL).not.toHaveBeenCalled();
+    expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/assets/asset-1/content');
+    vi.unstubAllGlobals();
+  });
+
+  it('keeps landscape and portrait image overlays in their shared cover stages', () => {
+    const { container } = render(<>
+      <EvidencePreview
+        evidenceMode="single"
+        slots={[file('landscape-200x100.png'), null]}
+        assetPreviews={['/api/v1/assets/landscape/content', null]}
+        onSelectSlot={vi.fn()}
+        presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
+      />
+      <EvidencePreview
+        evidenceMode="single"
+        slots={[file('portrait-100x200.png'), null]}
+        assetPreviews={['/api/v1/assets/portrait/content', null]}
+        onSelectSlot={vi.fn()}
+        presentation={{ module: 'change_detection', maskUrl: '/api/v1/artifacts/change-1/content', annotations: [{ label: 'portrait', point: [0.5, 0.5] }] }}
+      />
+    </>);
+
+    const stages = container.querySelectorAll('.evidence-image-stage[data-image-fit="cover"]');
+    expect(stages).toHaveLength(2);
+    stages.forEach((stage) => {
+      expect(stage.querySelector('.evidence-source-image')).toBeTruthy();
+      expect(stage.querySelector('.evidence-mask')).toBeTruthy();
+      expect(stage.querySelector('.evidence-annotation-box, .evidence-annotation-point')).toBeTruthy();
+    });
+    expect(container.querySelector('.evidence-mask')?.getAttribute('alt')).toBe('\u8bed\u4e49\u5206\u5272\u63a9\u819c');
   });
 });

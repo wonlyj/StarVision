@@ -9,6 +9,10 @@ export type EvidenceSlots = [File | null, File | null];
 interface EvidencePreviewProps {
   evidenceMode: EvidenceMode;
   slots: EvidenceSlots;
+  /** Authorized asset content URLs returned after upload; they replace local blobs when available. */
+  assetPreviews?: [string | null, string | null];
+  /** The configured API origin allowed to serve absolute asset/artifact URLs. */
+  apiBaseUrl?: string;
   presentation?: ResultPresentation | null;
   onSelectSlot: (index: 0 | 1) => void;
   onRemoveSlot?: (index: 0 | 1) => void;
@@ -29,34 +33,46 @@ function AnnotationLayer({ annotation }: { annotation: ResultAnnotation }) {
 function ImageFrame({
   file,
   label,
+  sourceUrl,
   annotations,
   maskDataUrl,
+  maskAlt,
   onSelect,
   onRemove,
 }: {
   file: File;
   label: string;
+  sourceUrl?: string;
   annotations: ResultAnnotation[];
   maskDataUrl?: string;
+  maskAlt: string;
   onSelect: () => void;
   onRemove?: () => void;
 }) {
-  const [url, setUrl] = useState('');
+  const [localUrl, setLocalUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
 
   useEffect(() => {
     setPreviewFailed(false);
+    if (sourceUrl) {
+      setLocalUrl('');
+      return undefined;
+    }
     if (typeof URL.createObjectURL !== 'function') return undefined;
     const nextUrl = URL.createObjectURL(file);
-    setUrl(nextUrl);
+    setLocalUrl(nextUrl);
     return () => URL.revokeObjectURL(nextUrl);
-  }, [file]);
+  }, [file, sourceUrl]);
+
+  const displayUrl = sourceUrl ?? localUrl;
 
   return <figure className="evidence-image-frame">
     <div className="evidence-image-viewport">
-      {url && !previewFailed ? <img src={url} alt={`${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
-      {maskDataUrl ? <img className="evidence-mask" src={maskDataUrl} alt="变化检测掩膜" /> : null}
-      {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
+      <div className="evidence-image-stage" data-image-fit="cover">
+        {displayUrl && !previewFailed ? <img className="evidence-source-image" src={displayUrl} alt={`${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
+        {maskDataUrl ? <img className="evidence-mask" src={maskDataUrl} alt={maskAlt} /> : null}
+        {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
+      </div>
     </div>
     <figcaption><b>{label}</b><span>{file.name}</span><div className="evidence-frame-actions"><button type="button" onClick={onSelect}>更换</button>{onRemove ? <button type="button" onClick={onRemove} aria-label={`移除${label}`}>移除</button> : null}</div></figcaption>
   </figure>;
@@ -71,9 +87,10 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
   </figure>;
 }
 
-export function EvidencePreview({ evidenceMode, slots, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
+export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
   const temporal = evidenceMode === 'temporal';
-  const maskUrl = controlledContentUrl(presentation?.maskUrl);
+  const maskUrl = controlledContentUrl(presentation?.maskUrl, apiBaseUrl);
+  const maskAlt = presentation?.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化检测掩膜';
   const visibleSlots: Array<[File | null, string, 0 | 1]> = temporal
     ? [[slots[0], '前时相', 0], [slots[1], '后时相', 1]]
     : [[slots[0], '输入影像', 0]];
@@ -88,8 +105,10 @@ export function EvidencePreview({ evidenceMode, slots, presentation, onSelectSlo
         key={index}
         file={file}
         label={label}
+        sourceUrl={controlledContentUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
         annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : 0)) === index)}
         maskDataUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
+        maskAlt={maskAlt}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
@@ -98,13 +117,17 @@ export function EvidencePreview({ evidenceMode, slots, presentation, onSelectSlo
   </section>;
 }
 
-function controlledContentUrl(value: string | undefined): string | undefined {
+function controlledContentUrl(value: string | undefined, apiBaseUrl = ''): string | undefined {
   if (!value) return undefined;
   try {
-    const url = new URL(value, 'http://starvision.local');
+    const pageOrigin = typeof window === 'undefined' ? 'http://starvision.local' : window.location.origin;
+    const apiOrigin = new URL(apiBaseUrl || pageOrigin, pageOrigin).origin;
+    const isRelative = value.startsWith('/') && !value.startsWith('//');
+    const url = new URL(value, apiOrigin);
     const isContentEndpoint = /^\/api\/v1\/(?:assets|artifacts)\/[^/]+\/content$/.test(url.pathname);
     const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
-    return isHttp && !url.username && !url.password && !url.search && !url.hash && isContentEndpoint ? value : undefined;
+    const isAuthorizedOrigin = isRelative || url.origin === apiOrigin;
+    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && isContentEndpoint ? value : undefined;
   } catch {
     return undefined;
   }
