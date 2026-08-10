@@ -242,13 +242,14 @@ function maskShapeFrom(value: unknown): [number, number] | undefined {
 }
 
 function changedObjectBox(value: unknown, shape: [number, number] | undefined): [number, number, number, number] | undefined {
-  if (!isFiniteQuad(value)) return undefined;
-  const normalized = value.every((coordinate) => coordinate >= 0 && coordinate <= 1)
-    ? value
-    : shape
-      ? [value[0] / shape[1], value[1] / shape[0], value[2] / shape[1], value[3] / shape[0]]
-      : undefined;
-  return normalized ? xyxyBoxValue(normalized) : undefined;
+  if (!isFiniteQuad(value) || !shape) return undefined;
+  const [height, width] = shape;
+  return xyxyBoxValue([
+    value[0] / width,
+    value[1] / height,
+    value[2] / width,
+    value[3] / height,
+  ]);
 }
 
 function annotationFrom(raw: unknown): ResultAnnotation[] {

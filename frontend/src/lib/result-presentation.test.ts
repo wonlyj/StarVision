@@ -138,6 +138,36 @@ describe('toResultPresentation', () => {
     expect(detection.annotations?.[0]?.box?.[3]).toBeCloseTo(0.4);
   });
 
+  it('treats a unit-sized changed-object bbox as pixels when mask dimensions are present', () => {
+    const detection = toResultPresentation({
+      module_name: 'change_detection',
+      status: 'success',
+      summary: '变化检测完成。',
+      data: {
+        change_mask_data: { mask_array_shape: [100, 200] },
+        changed_objects: [{ class_name: 'road', count: 1, bbox_list: [[0, 0, 1, 1]] }],
+      },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(detection.annotations?.[0]?.box?.[0]).toBeCloseTo(0);
+    expect(detection.annotations?.[0]?.box?.[1]).toBeCloseTo(0);
+    expect(detection.annotations?.[0]?.box?.[2]).toBeCloseTo(0.005);
+    expect(detection.annotations?.[0]?.box?.[3]).toBeCloseTo(0.01);
+  });
+
+  it('ignores changed-object bbox lists when the backend does not provide mask dimensions', () => {
+    const detection = toResultPresentation({
+      module_name: 'change_detection',
+      status: 'success',
+      summary: '变化检测完成。',
+      data: { changed_objects: [{ class_name: 'road', count: 1, bbox_list: [[0, 0, 1, 1]] }] },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(detection.annotations).toBeUndefined();
+  });
+
   it('preserves a visual QA refusal instead of presenting it as a normal answer', () => {
     const qa = toResultPresentation({
       module_name: 'visual_qa',
