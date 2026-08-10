@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   cancelTask,
   createConversation,
+  getCurrentSession,
   createMessageTask,
   createSession,
   createTask,
   executeModule,
   getTask,
   listModules,
+  listConversations,
   streamTaskEvents,
   uploadAsset,
 } from './api';
@@ -16,6 +18,19 @@ const config = { baseUrl: 'http://api.test', developmentSessionId: 'session-1', 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('StarVision API client', () => {
+  it('reads the current cookie-authenticated session and its existing conversations', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ session_id: 'session-1', locale: 'zh-CN', created_at: 'now', expires_at: 'later' }))
+      .mockResolvedValueOnce(jsonResponse({ items: [{ conversation_id: 'cnv_1', title: 'existing', created_at: 'now', updated_at: 'now' }], next_cursor: null, has_more: false }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getCurrentSession({ baseUrl: 'http://api.test', conversationId: 'demo' })).resolves.toMatchObject({ session_id: 'session-1' });
+    await expect(listConversations({ baseUrl: 'http://api.test', conversationId: 'demo' })).resolves.toMatchObject({ items: [{ conversation_id: 'cnv_1' }] });
+    expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/api/v1/sessions/current');
+    expect(fetchMock.mock.calls[1][0]).toBe('http://api.test/api/v1/conversations');
+    expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ credentials: 'include' }));
+  });
+
   it('creates a task with the backend-required session header and request body', async () => {
     const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
       task_id: 'task-1', state: 'queued', snapshot_url: '/api/v1/tasks/task-1', events_url: '/api/v1/tasks/task-1/events',

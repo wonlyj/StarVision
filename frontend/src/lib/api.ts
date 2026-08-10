@@ -71,6 +71,12 @@ export interface ApiConversation {
   updated_at: string;
 }
 
+export interface ConversationListResponse {
+  items: ApiConversation[];
+  next_cursor?: string | null;
+  has_more?: boolean;
+}
+
 export interface ApiAsset {
   asset_id: string;
   status?: string;
@@ -167,6 +173,14 @@ export async function createSession(config: ApiConfig): Promise<ApiSession> {
   return parseResponse<ApiSession>(response);
 }
 
+export async function getCurrentSession(config: ApiConfig): Promise<ApiSession> {
+  const response = await fetch(endpoint(config, '/api/v1/sessions/current'), {
+    headers: headers(config),
+    credentials: 'include',
+  });
+  return parseResponse<ApiSession>(response);
+}
+
 export async function createConversation(config: ApiConfig, title: string): Promise<ApiConversation> {
   const response = await fetch(endpoint(config, '/api/v1/conversations'), {
     method: 'POST',
@@ -175,6 +189,14 @@ export async function createConversation(config: ApiConfig, title: string): Prom
     body: JSON.stringify({ title }),
   });
   return parseResponse<ApiConversation>(response);
+}
+
+export async function listConversations(config: ApiConfig): Promise<ConversationListResponse> {
+  const response = await fetch(endpoint(config, '/api/v1/conversations'), {
+    headers: headers(config),
+    credentials: 'include',
+  });
+  return parseResponse<ConversationListResponse>(response);
 }
 
 export async function listModules(config: ApiConfig): Promise<ModuleCatalogResponse> {

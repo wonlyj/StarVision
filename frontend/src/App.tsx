@@ -9,6 +9,8 @@ import {
   createSession,
   executeModule,
   getTask,
+  getCurrentSession,
+  listConversations,
   makeClientRequestId,
   streamTaskEvents,
   uploadAsset,
@@ -93,8 +95,15 @@ export default function App() {
     let disposed = false;
     const bootstrap = async () => {
       try {
-        const session = await createSession(bootstrapConfig);
-        const conversation = await createConversation(bootstrapConfig, 'StarVision 首页');
+        let session;
+        try {
+          session = await getCurrentSession(bootstrapConfig);
+        } catch (error) {
+          if (!(error instanceof ApiError) || (error.status !== 401 && error.status !== 404)) throw error;
+          session = await createSession(bootstrapConfig);
+        }
+        const conversations = await listConversations(bootstrapConfig);
+        const conversation = conversations.items[0] ?? await createConversation(bootstrapConfig, 'StarVision 首页');
         if (disposed) return;
         setSessionId(session.session_id);
         setConversationId(conversation.conversation_id);
@@ -157,6 +166,9 @@ export default function App() {
           current = await getTask(bootstrapConfig, taskId);
           setSnapshot(current);
         }
+        if (controller.signal.aborted) return;
+        current = await getTask(bootstrapConfig, taskId);
+        setSnapshot(current);
         setFeedback('任务状态已同步。');
       } catch (error) {
         if (controller.signal.aborted) return;

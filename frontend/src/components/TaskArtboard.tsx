@@ -11,7 +11,7 @@ interface TaskArtboardProps { snapshot: TaskSnapshot | null; onCancel: () => Pro
 const stages = ['接收任务', '校验影像与参数', '解析意图并生成执行计划', '执行遥感分析', '生成任务结论', '整理结果与证据'];
 const moduleNames = new Set<ModuleName>(['change_detection', 'change_captioning', 'image_captioning', 'visual_qa', 'visual_grounding', 'object_counting', 'scene_classification', 'semantic_segmentation']);
 
-function moduleResult(value: unknown): ModuleResult | null {
+function asModuleResult(value: unknown): ModuleResult | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const result = value as Record<string, unknown>;
   if (typeof result.module_name !== 'string' || !moduleNames.has(result.module_name as ModuleName)) return null;
@@ -20,9 +20,22 @@ function moduleResult(value: unknown): ModuleResult | null {
   return result as unknown as ModuleResult;
 }
 
+/** ExecutionOutcome stores one or more normalized step results under results[]. */
+function outcomeModuleResult(value: unknown, requestedModule: string | null | undefined): ModuleResult | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const results = (value as Record<string, unknown>).results;
+  if (!Array.isArray(results)) return null;
+  const candidates = results.flatMap((item) => {
+    const result = asModuleResult(item);
+    return result ? [result] : [];
+  });
+  if (requestedModule) return candidates.find((result) => result.module_name === requestedModule) ?? null;
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 export function TaskArtboard({ snapshot, onCancel, feedback }: TaskArtboardProps) {
   const [cancelling, setCancelling] = useState(false);
-  const result = moduleResult(snapshot?.result);
+  const result = outcomeModuleResult(snapshot?.result, snapshot?.requested_module);
   const moduleName = result?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
   const current = describeStage(snapshot?.stage ?? 'queued', snapshot?.state);

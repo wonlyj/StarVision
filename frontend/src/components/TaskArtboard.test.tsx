@@ -17,16 +17,24 @@ describe('TaskArtboard', () => {
     expect(screen.getAllByText('image_captioning')).toHaveLength(2);
   });
 
-  it('renders a normalized completed result instead of the simulated execution card', () => {
+  it('selects the requested module from a real nested ExecutionOutcome result', () => {
     render(<TaskArtboard snapshot={snapshot({
       state: 'completed', stage: 'completed',
       result: {
-        module_name: 'image_captioning', status: 'success', summary: '影像描述完成',
-        data: { caption: '港区与货轮相邻。' }, artifacts: [],
+        response: '任务完成', results: [
+          { module_name: 'visual_qa', status: 'success', summary: '问答完成', data: { answer: '不应显示' }, artifacts: [] },
+          { module_name: 'image_captioning', status: 'success', summary: '影像描述完成', data: { caption: '港区与货轮相邻。' }, artifacts: [] },
+        ],
       },
     })} onCancel={vi.fn()} feedback={null} />);
 
     expect(screen.getByText('港区与货轮相邻。')).toBeTruthy();
     expect(screen.queryByText('正在执行任务')).toBeNull();
+  });
+
+  it('keeps the execution state when an outcome has no usable module result', () => {
+    render(<TaskArtboard snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('正在执行任务')).toBeTruthy();
   });
 });
