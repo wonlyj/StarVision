@@ -124,10 +124,11 @@ function controlledContentUrl(value: string | undefined, apiBaseUrl = ''): strin
     const apiOrigin = new URL(apiBaseUrl || pageOrigin, pageOrigin).origin;
     const isRelative = value.startsWith('/') && !value.startsWith('//');
     const url = new URL(value, apiOrigin);
-    const isContentEndpoint = /^\/api\/v1\/(?:assets|artifacts)\/[^/]+\/content$/.test(url.pathname);
+    const isArtifactContent = /^\/api\/v1\/artifacts\/[^/]+\/content$/.test(url.pathname);
+    const isAssetPreview = /^\/api\/v1\/assets\/[^/]+\/preview$/.test(url.pathname);
     const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
     const isAuthorizedOrigin = isRelative || url.origin === apiOrigin;
-    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && isContentEndpoint ? value : undefined;
+    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && (isArtifactContent || isAssetPreview) ? value : undefined;
   } catch {
     return undefined;
   }

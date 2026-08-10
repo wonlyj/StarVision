@@ -106,9 +106,9 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       onSelectSlot={vi.fn()}
       apiBaseUrl="http://api.example"
-      presentation={{ module: 'change_detection', maskUrl: '/api/v1/assets/asset-1/content' }}
+      presentation={{ module: 'change_detection', maskUrl: '/api/v1/assets/asset-1/preview' }}
     />);
-    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/assets/asset-1/content');
+    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/assets/asset-1/preview');
   });
 
   it('does not render Base64 or non-controlled server paths as a mask', () => {
@@ -165,14 +165,25 @@ describe('EvidencePreview', () => {
     const { container } = render(<EvidencePreview
       evidenceMode="single"
       slots={[file('scene.png'), null]}
-      assetPreviews={['https://api.trusted.test/api/v1/assets/asset-1/content', null]}
+      assetPreviews={['https://api.trusted.test/api/v1/assets/asset-1/preview', null]}
       apiBaseUrl="https://api.trusted.test"
       onSelectSlot={vi.fn()}
     />);
 
     expect(createObjectURL).not.toHaveBeenCalled();
-    expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/assets/asset-1/content');
+    expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/assets/asset-1/preview');
     vi.unstubAllGlobals();
+  });
+
+  it('rejects the asset content endpoint because uploads only expose the preview URL', () => {
+    const { container } = render(<EvidencePreview
+      evidenceMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/asset-1/content', null]}
+      onSelectSlot={vi.fn()}
+    />);
+
+    expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).not.toBe('/api/v1/assets/asset-1/content');
   });
 
   it('keeps landscape and portrait image overlays in their shared cover stages', () => {
