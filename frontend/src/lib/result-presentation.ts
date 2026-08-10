@@ -52,6 +52,7 @@ export interface ResultPresentation {
   annotations?: ResultAnnotation[];
   topK?: TopKItem[];
   classStatistics?: ClassStatistic[];
+  refusal?: boolean;
   artifacts?: ResultArtifact[];
   inferenceTimeMs?: number;
 }
@@ -88,6 +89,7 @@ export function toResultPresentation(
     annotations: annotationsFrom(data),
     topK: topKFrom(data),
     classStatistics,
+    refusal: booleanValue(data.refusal),
     artifacts: result.artifacts,
     inferenceTimeMs: numberValue(data.inference_time_ms),
   });
@@ -107,6 +109,7 @@ function legacyPresentation(result: ModelTestResult): ResultPresentation {
     maskDataUrl: result.mask_data_url ?? undefined,
     metrics: result.metrics,
     annotations: result.annotations as ResultAnnotation[] | undefined,
+    refusal: result.answerable === false,
     inferenceTimeMs: result.inference_time_ms,
   });
 }
@@ -141,6 +144,11 @@ function metricsFrom(data: Record<string, unknown>, classStatistics: ClassStatis
   appendMetric(metrics, '定位置信度', data.iou_confidence);
   appendMetric(metrics, '目标数量', data.count);
   appendMetric(metrics, 'MIoU', data.estimated_miou);
+
+  for (const changedObject of changedObjects(data)) {
+    if (changedObject.count !== undefined) metrics.push({ label: `${changedObject.label} 变化目标`, value: changedObject.count });
+    if (changedObject.areaPixels !== undefined) metrics.push({ label: `${changedObject.label} 变化像素`, value: changedObject.areaPixels });
+  }
 
   for (const statistic of classStatistics) {
     if (statistic.pixels !== undefined) metrics.push({ label: `${statistic.label} 像素`, value: statistic.pixels });
@@ -184,13 +192,63 @@ function annotationsFrom(data: Record<string, unknown>): ResultAnnotation[] {
   const annotations = Array.isArray(data.annotations)
     ? data.annotations.flatMap(annotationFrom)
     : [];
-  if (annotations.length) return annotations;
+  const changed = changedObjectAnnotations(data);
+  if (annotations.length || changed.length) return [...annotations, ...changed];
 
   const box = xyxyBoxValue(data.bbox) ?? xywhBoxValue(data.box);
   if (box) return [{ label: '', box }];
   const point = pointValue(data.point);
   if (point) return [{ label: '', point }];
   return detectionAnnotations(data.detection_details);
+}
+
+interface ChangedObject {
+  label: string;
+  count?: number;
+  areaPixels?: number;
+  boxes: unknown[];
+}
+
+function changedObjects(data: Record<string, unknown>): ChangedObject[] {
+  if (!Array.isArray(data.changed_objects)) return [];
+  return data.changed_objects.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const label = stringValue(item.class_name);
+    if (!label) return [];
+    return [{
+      label,
+      ...(numberValue(item.count) === undefined ? {} : { count: numberValue(item.count) }),
+      ...(numberValue(item.total_area_pixels) === undefined ? {} : { areaPixels: numberValue(item.total_area_pixels) }),
+      boxes: Array.isArray(item.bbox_list) ? item.bbox_list : [],
+    }];
+  });
+}
+
+function changedObjectAnnotations(data: Record<string, unknown>): ResultAnnotation[] {
+  const maskShape = maskShapeFrom(data.change_mask_data);
+  return changedObjects(data).flatMap((item) => item.boxes.flatMap((rawBox) => {
+    const box = changedObjectBox(rawBox, maskShape);
+    return box ? [{ label: item.label, box }] : [];
+  }));
+}
+
+function maskShapeFrom(value: unknown): [number, number] | undefined {
+  if (!isRecord(value) || !Array.isArray(value.mask_array_shape) || value.mask_array_shape.length !== 2) return undefined;
+  const [height, width] = value.mask_array_shape;
+  return typeof height === 'number' && Number.isFinite(height) && height > 0
+    && typeof width === 'number' && Number.isFinite(width) && width > 0
+    ? [height, width]
+    : undefined;
+}
+
+function changedObjectBox(value: unknown, shape: [number, number] | undefined): [number, number, number, number] | undefined {
+  if (!isFiniteQuad(value)) return undefined;
+  const normalized = value.every((coordinate) => coordinate >= 0 && coordinate <= 1)
+    ? value
+    : shape
+      ? [value[0] / shape[1], value[1] / shape[0], value[2] / shape[1], value[3] / shape[0]]
+      : undefined;
+  return normalized ? xyxyBoxValue(normalized) : undefined;
 }
 
 function annotationFrom(raw: unknown): ResultAnnotation[] {
@@ -249,6 +307,10 @@ function stringValue(value: unknown): string | undefined {
 
 function numberValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+}
+
+function booleanValue(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

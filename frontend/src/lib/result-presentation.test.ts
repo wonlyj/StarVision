@@ -110,6 +110,47 @@ describe('toResultPresentation', () => {
     ]));
   });
 
+  it('maps changed-object metrics and pixel-space bbox lists using the returned mask dimensions', () => {
+    const detection = toResultPresentation({
+      module_name: 'change_detection',
+      status: 'success',
+      summary: '变化检测完成。',
+      data: {
+        change_mask_data: { mask_array_shape: [100, 200] },
+        changed_objects: [{
+          class_name: 'building',
+          count: 2,
+          bbox_list: [[20, 10, 80, 50]],
+          total_area_pixels: 2400,
+        }],
+      },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(detection.metrics).toEqual(expect.arrayContaining([
+      { label: 'building 变化目标', value: 2 },
+      { label: 'building 变化像素', value: 2400 },
+    ]));
+    expect(detection.annotations?.[0]?.label).toBe('building');
+    expect(detection.annotations?.[0]?.box?.[0]).toBeCloseTo(0.1);
+    expect(detection.annotations?.[0]?.box?.[1]).toBeCloseTo(0.1);
+    expect(detection.annotations?.[0]?.box?.[2]).toBeCloseTo(0.3);
+    expect(detection.annotations?.[0]?.box?.[3]).toBeCloseTo(0.4);
+  });
+
+  it('preserves a visual QA refusal instead of presenting it as a normal answer', () => {
+    const qa = toResultPresentation({
+      module_name: 'visual_qa',
+      status: 'success',
+      summary: '模型拒绝回答。',
+      data: { answer: '无法从当前影像可靠判断。', refusal: true, confidence: 0.2 },
+      artifacts: [],
+    }, 'http://api.example');
+
+    expect(qa.refusal).toBe(true);
+    expect(qa.text).toBe('无法从当前影像可靠判断。');
+  });
+
   it('converts normalized xyxy counting detections into evidence boxes without creating absent detections', () => {
     const counting = toResultPresentation({
       module_name: 'object_counting',

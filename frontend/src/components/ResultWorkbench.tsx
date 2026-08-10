@@ -29,10 +29,14 @@ export function ResultWorkbench({ presentation, instruction }: ResultWorkbenchPr
     </header>
     <p className="result-instruction">任务：{instruction}</p>
     <div className="result-workbench-divider" />
-    <div className="result-summary-card">
+    {presentation.refusal ? <div className="result-refusal" role="status">
+      <small>模型拒答</small>
+      <p>{presentation.text || presentation.summary || '当前影像不足以支持可靠回答。'}</p>
+    </div> : null}
+    {!presentation.refusal ? <div className="result-summary-card">
       <small>主要发现</small>
       <p>{presentation.text || presentation.summary || '模型暂未返回文字结论。'}</p>
-    </div>
+    </div> : null}
     {presentation.metrics?.length ? <dl className="result-metrics">
       {presentation.metrics.map((metric) => <div key={`${metric.label}-${metric.value}`}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>)}
     </dl> : null}

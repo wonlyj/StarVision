@@ -39,4 +39,14 @@ describe('ResultWorkbench', () => {
     expect(screen.getByText('building')).toBeTruthy();
     expect(screen.getByRole('img', { name: '语义分割掩膜' }).getAttribute('src')).toBe('http://api/artifacts/seg/content');
   });
+
+  it('visibly marks a visual QA refusal instead of a completed answer', () => {
+    render(<ResultWorkbench presentation={{
+      module: 'visual_qa', status: 'success', summary: '模型拒绝回答。',
+      text: '无法从当前影像可靠判断。', refusal: true,
+    }} instruction="图中有多少架飞机？" />);
+
+    expect(screen.getByText('模型拒答')).toBeTruthy();
+    expect(screen.getByText('无法从当前影像可靠判断。')).toBeTruthy();
+  });
 });
