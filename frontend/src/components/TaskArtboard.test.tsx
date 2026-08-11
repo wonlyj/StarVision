@@ -17,6 +17,15 @@ describe('TaskArtboard', () => {
     expect(screen.getAllByText('image_captioning')).toHaveLength(2);
   });
 
+  it('shows a server-controlled source preview while a persisted task is running', () => {
+    const { container } = render(<TaskArtboard snapshot={snapshot({
+      assets: [{ asset_id: 'asset-live', role: 'image' }],
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelector('.task-evidence-column .evidence-source-image')?.getAttribute('src'))
+      .toBe('https://api.example/api/v1/assets/asset-live/preview');
+  });
+
   it('selects the requested module from a real nested ExecutionOutcome result', () => {
     render(<TaskArtboard snapshot={snapshot({
       state: 'completed', stage: 'completed',
@@ -51,5 +60,33 @@ describe('TaskArtboard', () => {
     render(<TaskArtboard snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
 
     expect(screen.getByText('没有可展示的模块结果。')).toBeTruthy();
+  });
+
+  it('rebuilds temporal evidence previews and result overlays from a persisted task snapshot', () => {
+    const { container } = render(<TaskArtboard snapshot={snapshot({
+      state: 'completed',
+      requested_module: 'change_detection',
+      assets: [
+        { asset_id: 'asset-before', role: 'image_t1' },
+        { asset_id: 'asset-after', role: 'image_t2' },
+      ],
+      result: {
+        response: '任务完成',
+        results: [{
+          module_name: 'change_detection',
+          status: 'success',
+          summary: '变化完成',
+          data: { annotations: [{ label: '变化区域', image_index: 1, box: [0.1, 0.2, 0.3, 0.4] }] },
+          artifacts: [{ artifact_id: 'mask-after', kind: 'change_mask' }],
+        }],
+      },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    const sources = container.querySelectorAll('.task-evidence-column .evidence-source-image');
+    expect(sources).toHaveLength(2);
+    expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-before/preview');
+    expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
+    expect(container.querySelector('.task-evidence-column .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
+    expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 });

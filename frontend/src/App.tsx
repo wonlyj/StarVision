@@ -212,7 +212,7 @@ export default function App() {
   }, [taskId]);
 
   const screen = useMemo(() => isTaskPage
-    ? <TaskArtboard snapshot={snapshot} onCancel={cancel} feedback={feedback} />
+    ? <TaskArtboard snapshot={snapshot} onCancel={cancel} feedback={feedback} apiBaseUrl={bootstrapConfig.baseUrl} />
     : <HomeArtboard onSubmitTask={submitHomeTask} />, [cancel, feedback, isTaskPage, snapshot, submitHomeTask]);
   if (!isTaskPage) {
     return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px` } as CSSProperties}>{screen}</div>;
