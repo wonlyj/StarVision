@@ -17,6 +17,18 @@ StarVision 是独立的 React + TypeScript 前端，提供新建遥感任务、�
 - 结果页只消费后端 ModuleResult：module_name、status、summary、data、artifacts；
   支持文字、指标、Top-K、框/点标注和安全 artifact 掩膜。
 
+## 统一工作台行为
+
+- 任务提交后仍停留在 pathname `/`，同一个三栏工作台内展示任务状态和结果，不跳转到
+  `/tasks/...` 路由。任务状态只展示后端可验证的粗粒度状态，不推算百分比，也不展示伪进度阶段。
+- 左侧提供八模块快捷入口；模块目录加载失败时可以重试。
+- 资源舱展示后端返回的真实 modules，以及当前本地待上传证据、当前会话证据和当前任务证据；
+  历史任务按需懒加载。后端目前没有全局资产 list 接口，因此资源舱不是跨任务的素材复用库。
+- auto 模式根据用户实际上传的 1 或 2 份证据显示通用输入；显式双时相模块明确标记“前时相”和
+  “后时相”。semantic_segmentation 的输入预览和语义分割输出并排展示。
+- 已成功加载的输入影像和 semantic_segmentation 输出可以点击打开 lightbox，按 Escape 关闭。
+- “新建”和“重新分析”只重置前端当前工作状态，不删除后端历史任务。
+
 ## 本地启动
 
 在仓库根目录启动前端：
@@ -49,10 +61,16 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。
 
 ## 验证
 
+2026-08-12 本地完整门禁结果：前端 16 个测试文件、187 项测试通过；生产构建通过；
+后端 49 项测试通过、2 条 warning（Starlette `httpx` 弃用提示，以及当前环境无法写入
+`.pytest_cache` 的权限提示）。
+
 ~~~powershell
 cd frontend
 npm test -- --run
 npm run build
+cd ..
+python -m pytest backend/tests -q --import-mode=importlib --basetemp .tmp/backend-unified-workbench
 ~~~
 
 后端 API、Fake/Real Worker、权重配置、已知实时模型限制与真实 E2E 前置条件均见
