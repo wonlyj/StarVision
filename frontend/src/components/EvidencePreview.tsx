@@ -6,6 +6,42 @@ import { ImageLightbox } from './ImageLightbox';
 export type EvidenceSlots = [File | null, File | null];
 export type EvidenceDisplayMode = 'single' | 'generic' | 'explicit-temporal';
 
+const fileIdentityIds = new WeakMap<File, number>();
+let nextFileIdentityId = 1;
+
+function fileSignature(file: File | null, controlledPreview: string | null | undefined): string | null {
+  if (!file) return null;
+  const metadata = `${file.name}:${file.size}:${file.type}:${file.lastModified}`;
+  if (controlledPreview) return metadata;
+  let identity = fileIdentityIds.get(file);
+  if (!identity) {
+    identity = nextFileIdentityId;
+    nextFileIdentityId += 1;
+    fileIdentityIds.set(file, identity);
+  }
+  return `${identity}:${metadata}`;
+}
+
+function previewContextSignature(
+  displayMode: EvidenceDisplayMode,
+  slots: EvidenceSlots,
+  assetPreviews: [string | null, string | null] | undefined,
+  presentation: ResultPresentation | null | undefined,
+): string {
+  return JSON.stringify({
+    displayMode,
+    slots: slots.map((file, index) => fileSignature(file, assetPreviews?.[index])),
+    assetPreviews: assetPreviews ?? [null, null],
+    presentation: presentation ? {
+      module: presentation.module,
+      status: presentation.status ?? null,
+      summary: presentation.summary ?? null,
+      maskUrl: presentation.maskUrl ?? null,
+      annotations: presentation.annotations ?? [],
+    } : null,
+  });
+}
+
 interface EvidencePreviewProps {
   displayMode: EvidenceDisplayMode;
   slots: EvidenceSlots;
@@ -59,6 +95,7 @@ function ImageFrame({
 }) {
   const [localUrl, setLocalUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const activePreviewSrcRef = useRef(activePreviewSrc);
   activePreviewSrcRef.current = activePreviewSrc;
 
@@ -81,6 +118,7 @@ function ImageFrame({
   const displayUrl = sourceUrl ?? localUrl;
 
   useEffect(() => {
+    setLoadedSrc(null);
     if (!displayUrl) return undefined;
     return () => onPreviewUnavailable(displayUrl);
   }, [displayUrl, onPreviewUnavailable]);
@@ -88,7 +126,7 @@ function ImageFrame({
   return <figure className="evidence-image-frame">
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="cover">
-        {displayUrl && !previewFailed ? <button type="button" className="evidence-zoom-trigger" aria-label={`放大${label}`} onClick={(event) => { event.currentTarget.focus(); onOpenPreview(displayUrl, label); }}><img className="evidence-source-image" src={displayUrl} alt={imageAlt ?? `${label}输入影像`} onError={() => { setPreviewFailed(true); onPreviewUnavailable(displayUrl); }} /></button> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
+        {displayUrl && !previewFailed ? <><img className="evidence-source-image" src={displayUrl} alt={imageAlt ?? `${label}输入影像`} onLoad={() => setLoadedSrc(displayUrl)} onError={() => { setLoadedSrc(null); setPreviewFailed(true); onPreviewUnavailable(displayUrl); }} />{loadedSrc === displayUrl ? <button type="button" className="evidence-zoom-trigger" aria-label={`放大${label}`} onClick={(event) => { event.currentTarget.focus(); onOpenPreview(displayUrl, label); }} /> : null}</> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
         {maskUrl ? <img className="evidence-mask" src={maskUrl} alt={maskAlt} /> : null}
         {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
       </div>
@@ -108,6 +146,7 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
 
 export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
+  const contextSignature = previewContextSignature(displayMode, slots, assetPreviews, presentation);
   const temporal = displayMode === 'explicit-temporal';
   const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
   const semanticComparison = presentation?.module === 'semantic_segmentation';
@@ -126,6 +165,8 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
     ? 1
     : visibleSlots[0][2];
   const closeIfUnavailable = useCallback((src: string) => setLightbox((current) => current?.src === src ? null : current), []);
+
+  useEffect(() => setLightbox(null), [contextSignature]);
 
   return <section className={`evidence-preview evidence-preview--${semanticComparison ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
@@ -156,9 +197,11 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
 
 function SemanticOutputFrame({ url, status, summary, onOpenPreview, onPreviewUnavailable }: { url?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
   const [outputFailed, setOutputFailed] = useState(false);
+  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
 
   useEffect(() => {
     setOutputFailed(false);
+    setLoadedSrc(null);
     if (!url) return undefined;
     return () => onPreviewUnavailable(url);
   }, [url, onPreviewUnavailable]);
@@ -173,7 +216,7 @@ function SemanticOutputFrame({ url, status, summary, onOpenPreview, onPreviewUna
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="contain">
         {url && !outputFailed
-          ? <button type="button" className="evidence-zoom-trigger" aria-label="放大语义分割结果" onClick={(event) => { event.currentTarget.focus(); onOpenPreview(url, '语义分割结果'); }}><img className="evidence-result-image" src={url} alt="语义分割结果" onError={() => { setOutputFailed(true); onPreviewUnavailable(url); }} /></button>
+          ? <><img className="evidence-result-image" src={url} alt="语义分割结果" onLoad={() => setLoadedSrc(url)} onError={() => { setLoadedSrc(null); setOutputFailed(true); onPreviewUnavailable(url); }} />{loadedSrc === url ? <button type="button" className="evidence-zoom-trigger" aria-label="放大语义分割结果" onClick={(event) => { event.currentTarget.focus(); onOpenPreview(url, '语义分割结果'); }} /> : null}</>
           : <div className="evidence-image-fallback evidence-result-fallback"><span>{fallback}</span></div>}
       </div>
     </div>

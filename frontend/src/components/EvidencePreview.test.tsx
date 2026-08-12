@@ -225,6 +225,8 @@ describe('EvidencePreview', () => {
       onSelectSlot={vi.fn()}
     />);
 
+    fireEvent.load(screen.getByRole('img', { name: '前时相输入影像' }));
+    fireEvent.load(screen.getByRole('img', { name: '后时相输入影像' }));
     const beforeTrigger = screen.getByRole('button', { name: '放大前时相' });
     const afterTrigger = screen.getByRole('button', { name: '放大后时相' });
     fireEvent.click(beforeTrigger);
@@ -249,6 +251,7 @@ describe('EvidencePreview', () => {
       presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
     />);
 
+    fireEvent.load(screen.getByRole('img', { name: '语义分割结果' }));
     const trigger = screen.getByRole('button', { name: '放大语义分割结果' });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: '语义分割结果' });
@@ -284,6 +287,59 @@ describe('EvidencePreview', () => {
     expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
   });
 
+  it('only offers source enlargement after the current URL loads successfully', () => {
+    const props = {
+      displayMode: 'single' as const,
+      slots: [file('scene.tif'), null] as [File | null, File | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview
+      {...props}
+      assetPreviews={['/api/v1/assets/scene-one/preview', null]}
+    />);
+
+    expect(screen.queryByRole('button', { name: '放大输入影像' })).toBeNull();
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    expect(screen.getByRole('button', { name: '放大输入影像' })).toBeTruthy();
+    fireEvent.error(screen.getByRole('img', { name: '输入影像输入影像' }));
+    expect(screen.queryByRole('button', { name: '放大输入影像' })).toBeNull();
+
+    rerender(<EvidencePreview
+      {...props}
+      assetPreviews={['/api/v1/assets/scene-two/preview', null]}
+    />);
+    expect(screen.queryByRole('button', { name: '放大输入影像' })).toBeNull();
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    expect(screen.getByRole('button', { name: '放大输入影像' })).toBeTruthy();
+  });
+
+  it('only offers semantic-output enlargement after the current URL loads successfully', () => {
+    const props = {
+      displayMode: 'single' as const,
+      slots: [file('scene.png'), null] as [File | null, File | null],
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-one/content' }}
+    />);
+
+    expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
+    fireEvent.load(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.getByRole('button', { name: '放大语义分割结果' })).toBeTruthy();
+    fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
+
+    rerender(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-two/content' }}
+    />);
+    expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
+    fireEvent.load(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.getByRole('button', { name: '放大语义分割结果' })).toBeTruthy();
+  });
+
   it('closes an open preview before a replaced local object URL is revoked', async () => {
     const createObjectURL = vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new');
     const revokeObjectURL = vi.fn();
@@ -295,6 +351,7 @@ describe('EvidencePreview', () => {
     const props = { displayMode: 'single' as const, onSelectSlot: vi.fn() };
     const { rerender } = render(<EvidencePreview {...props} slots={[file('old.png'), null]} />);
 
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
     fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
     expect(screen.getByRole('dialog', { name: '输入影像' }).querySelector('img')?.getAttribute('src')).toBe('blob:old');
     rerender(<EvidencePreview {...props} slots={[file('new.png'), null]} />);
@@ -302,6 +359,70 @@ describe('EvidencePreview', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:old'));
     vi.unstubAllGlobals();
+  });
+
+  it('closes an open preview when the slot identity changes despite an unchanged source URL', () => {
+    const props = {
+      displayMode: 'single' as const,
+      assetPreviews: ['/api/v1/assets/shared/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview {...props} slots={[file('first.png'), null]} />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} slots={[file('second.png'), null]} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps an open preview across equivalent controlled-asset File wrappers', () => {
+    const props = {
+      displayMode: 'single' as const,
+      assetPreviews: ['/api/v1/assets/shared/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const controlledFile = () => new File([], 'asset-shared', { type: 'image/*', lastModified: 1234 });
+    const { rerender } = render(<EvidencePreview {...props} slots={[controlledFile(), null]} />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} slots={[controlledFile(), null]} />);
+    expect(screen.getByRole('dialog', { name: '输入影像' })).toBeTruthy();
+  });
+
+  it('closes an open preview on meaningful presentation changes but not equivalent object rerenders', () => {
+    const slots: [File | null, File | null] = [file('scene.png'), null];
+    const props = {
+      displayMode: 'single' as const,
+      slots,
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const firstPresentation = { module: 'object_counting' as const, status: 'running', summary: 'counting', annotations: [{ label: 'plane', imageIndex: 0, box: [0.1, 0.2, 0.3, 0.4] as [number, number, number, number] }] };
+    const { rerender } = render(<EvidencePreview {...props} presentation={firstPresentation} />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} presentation={{ ...firstPresentation, annotations: firstPresentation.annotations.map((annotation) => ({ ...annotation })) }} />);
+    expect(screen.getByRole('dialog', { name: '输入影像' })).toBeTruthy();
+
+    rerender(<EvidencePreview {...props} presentation={{ ...firstPresentation, status: 'completed', annotations: [{ ...firstPresentation.annotations[0], label: 'ship' }] }} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('closes an open preview when display mode changes despite an unchanged source URL', () => {
+    const slots: [File | null, File | null] = [file('scene.png'), null];
+    const props = {
+      slots,
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview {...props} displayMode="single" />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} displayMode="generic" />);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('limits a semantic comparison to one source even if generic evidence contains two images', () => {
