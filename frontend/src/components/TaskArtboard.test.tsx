@@ -27,6 +27,7 @@ describe('TaskArtboard', () => {
   });
 
   it('selects the requested module from a real nested ExecutionOutcome result', () => {
+    const onNewTask = vi.fn();
     render(<TaskMainContent snapshot={snapshot({
       state: 'completed', stage: 'completed',
       result: {
@@ -35,9 +36,14 @@ describe('TaskArtboard', () => {
           { module_name: 'image_captioning', status: 'success', summary: '影像描述完成', data: { caption: '港区与货轮相邻。' }, artifacts: [] },
         ],
       },
-    })} onCancel={vi.fn()} feedback={null} />);
+    })} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);
 
     expect(screen.getByText('港区与货轮相邻。')).toBeTruthy();
+    expect(screen.getByLabelText('模块结果：image_captioning')).toBeTruthy();
+    const actions = screen.getAllByRole('button', { name: '重新分析' });
+    expect(actions).toHaveLength(1);
+    fireEvent.click(actions[0]);
+    expect(onNewTask).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('正在执行任务')).toBeNull();
   });
 
