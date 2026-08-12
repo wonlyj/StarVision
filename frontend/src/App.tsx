@@ -354,7 +354,10 @@ export default function App() {
   const resourceEvidence = useMemo(() => {
     const seen = new Set<string>();
     const snapshotRoles = new Set(snapshotEvidence.map((item) => item.role));
-    return [...snapshotEvidence, ...conversationEvidence, ...localEvidence.filter((item) => !snapshotRoles.has(item.role))].filter((item) => {
+    const visibleConversationEvidence = conversationEvidence.filter((item) => !snapshotRoles.has(item.role));
+    const conversationRoles = new Set(conversationEvidence.map((item) => item.role));
+    const visibleLocalEvidence = localEvidence.filter((item) => !snapshotRoles.has(item.role) && !conversationRoles.has(item.role));
+    return [...snapshotEvidence, ...visibleConversationEvidence, ...visibleLocalEvidence].filter((item) => {
       const key = `${item.assetId}:${item.role}`;
       if (seen.has(key)) return false;
       seen.add(key);

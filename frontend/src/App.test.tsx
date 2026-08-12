@@ -165,14 +165,14 @@ describe('StarVision front-end task workflow', () => {
     unmount();
   });
 
-  it('collects deduplicated current-conversation assets and prefers snapshot roles over local evidence', async () => {
+  it('selects evidence sources by role while preserving different-role assets', async () => {
     const currentSnapshot = { ...snapshot('task-evidence'), content: '证据任务', assets: [{ asset_id: 'persisted-new', role: 'image' }], updated_at: '2026-08-12T09:00:00Z' };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
       if (url.endsWith('/api/v1/modules')) return response({ items: [] });
-      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ task_id: 'task-evidence', assets: [{ asset_id: 'persisted-old', role: 'image' }, { asset_id: 'persisted-old', role: 'image' }] }] });
+      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ task_id: 'task-evidence', assets: [{ asset_id: 'persisted-old', role: 'image' }, { asset_id: 'persisted-old', role: 'image' }, { asset_id: 'temporal-context', role: 'image_t1' }] }] });
       if (url.endsWith('/api/v1/tasks/task-evidence')) return response(currentSnapshot);
       throw new Error(`unexpected request ${url}`);
     });
@@ -186,13 +186,18 @@ describe('StarVision front-end task workflow', () => {
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
     await screen.findByText('persisted-old');
     expect(screen.getAllByText('persisted-old')).toHaveLength(1);
+    expect(screen.getByText('temporal-context')).toBeTruthy();
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
 
     fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
     await screen.findByText('证据任务');
     fireEvent.click(screen.getByRole('button', { name: /证据任务.*打开任务/ }));
     await waitFor(() => expect(screen.getByText('persisted-new')).toBeTruthy());
-    expect(screen.queryByText('local.png')).toBeNull();
-    expect(screen.getAllByText('persisted-new')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('persisted-old');
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
+    expect(screen.getByText('temporal-context')).toBeTruthy();
+    expect(screen.getByRole('tabpanel').textContent?.match(/persisted-new/g)).toHaveLength(1);
   });
 
   it('retries a failed module catalog without disturbing history retry state', async () => {
