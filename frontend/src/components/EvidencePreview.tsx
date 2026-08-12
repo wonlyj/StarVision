@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { localAssets } from '../assets';
 import type { ResultAnnotation, ResultPresentation } from '../lib/result-presentation';
+import { ImageLightbox } from './ImageLightbox';
 
 export type EvidenceSlots = [File | null, File | null];
 export type EvidenceDisplayMode = 'single' | 'generic' | 'explicit-temporal';
@@ -37,6 +38,9 @@ function ImageFrame({
   maskUrl,
   maskAlt,
   imageAlt,
+  onOpenPreview,
+  onPreviewUnavailable,
+  activePreviewSrc,
   onSelect,
   onRemove,
 }: {
@@ -47,11 +51,16 @@ function ImageFrame({
   maskUrl?: string;
   maskAlt: string;
   imageAlt?: string;
+  onOpenPreview: (src: string, title: string) => void;
+  onPreviewUnavailable: (src: string) => void;
+  activePreviewSrc?: string;
   onSelect: () => void;
   onRemove?: () => void;
 }) {
   const [localUrl, setLocalUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
+  const activePreviewSrcRef = useRef(activePreviewSrc);
+  activePreviewSrcRef.current = activePreviewSrc;
 
   useEffect(() => {
     setPreviewFailed(false);
@@ -62,15 +71,24 @@ function ImageFrame({
     if (typeof URL.createObjectURL !== 'function') return undefined;
     const nextUrl = URL.createObjectURL(file);
     setLocalUrl(nextUrl);
-    return () => URL.revokeObjectURL(nextUrl);
-  }, [file, sourceUrl]);
+    return () => {
+      onPreviewUnavailable(nextUrl);
+      if (activePreviewSrcRef.current === nextUrl) queueMicrotask(() => URL.revokeObjectURL(nextUrl));
+      else URL.revokeObjectURL(nextUrl);
+    };
+  }, [file, sourceUrl, onPreviewUnavailable]);
 
   const displayUrl = sourceUrl ?? localUrl;
+
+  useEffect(() => {
+    if (!displayUrl) return undefined;
+    return () => onPreviewUnavailable(displayUrl);
+  }, [displayUrl, onPreviewUnavailable]);
 
   return <figure className="evidence-image-frame">
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="cover">
-        {displayUrl && !previewFailed ? <img className="evidence-source-image" src={displayUrl} alt={imageAlt ?? `${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
+        {displayUrl && !previewFailed ? <button type="button" className="evidence-zoom-trigger" aria-label={`放大${label}`} onClick={(event) => { event.currentTarget.focus(); onOpenPreview(displayUrl, label); }}><img className="evidence-source-image" src={displayUrl} alt={imageAlt ?? `${label}输入影像`} onError={() => { setPreviewFailed(true); onPreviewUnavailable(displayUrl); }} /></button> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
         {maskUrl ? <img className="evidence-mask" src={maskUrl} alt={maskAlt} /> : null}
         {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
       </div>
@@ -89,6 +107,7 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
 }
 
 export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
+  const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const temporal = displayMode === 'explicit-temporal';
   const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
   const semanticComparison = presentation?.module === 'semantic_segmentation';
@@ -106,6 +125,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
   const maskImageIndex = presentation?.module === 'change_detection' && visibleSlots.some(([, , index]) => index === 1)
     ? 1
     : visibleSlots[0][2];
+  const closeIfUnavailable = useCallback((src: string) => setLightbox((current) => current?.src === src ? null : current), []);
 
   return <section className={`evidence-preview evidence-preview--${semanticComparison ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
@@ -121,21 +141,27 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         maskUrl={!semanticComparison && maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt={maskAlt}
         imageAlt={semanticComparison ? '输入影像' : undefined}
+        onOpenPreview={(src, title) => setLightbox({ src, title })}
+        onPreviewUnavailable={closeIfUnavailable}
+        activePreviewSrc={lightbox?.src}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
-      {semanticComparison ? <SemanticOutputFrame url={maskUrl} status={presentation.status} summary={presentation.summary} /> : null}
+      {semanticComparison ? <SemanticOutputFrame url={maskUrl} status={presentation.status} summary={presentation.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
     </div>
     {!semanticComparison && maskUrl && <p className="evidence-layer-label">{layerLabel}</p>}
+    {lightbox ? <ImageLightbox {...lightbox} onClose={() => setLightbox(null)} /> : null}
   </section>;
 }
 
-function SemanticOutputFrame({ url, status, summary }: { url?: string; status?: string; summary?: string }) {
+function SemanticOutputFrame({ url, status, summary, onOpenPreview, onPreviewUnavailable }: { url?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
   const [outputFailed, setOutputFailed] = useState(false);
 
   useEffect(() => {
     setOutputFailed(false);
-  }, [url]);
+    if (!url) return undefined;
+    return () => onPreviewUnavailable(url);
+  }, [url, onPreviewUnavailable]);
 
   const fallback = outputFailed
     ? '语义分割结果加载失败'
@@ -147,7 +173,7 @@ function SemanticOutputFrame({ url, status, summary }: { url?: string; status?: 
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="contain">
         {url && !outputFailed
-          ? <img className="evidence-result-image" src={url} alt="语义分割结果" onError={() => setOutputFailed(true)} />
+          ? <button type="button" className="evidence-zoom-trigger" aria-label="放大语义分割结果" onClick={(event) => { event.currentTarget.focus(); onOpenPreview(url, '语义分割结果'); }}><img className="evidence-result-image" src={url} alt="语义分割结果" onError={() => { setOutputFailed(true); onPreviewUnavailable(url); }} /></button>
           : <div className="evidence-image-fallback evidence-result-fallback"><span>{fallback}</span></div>}
       </div>
     </div>

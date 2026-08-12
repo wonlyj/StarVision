@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { EvidencePreview } from './EvidencePreview';
 
@@ -68,7 +68,7 @@ describe('EvidencePreview', () => {
     expect(screen.getAllByText('scene.tif')).not.toHaveLength(0);
   });
 
-  it('creates an object URL for each local image and releases it when the file is replaced or unmounted', () => {
+  it('creates an object URL for each local image and releases it when the file is replaced or unmounted', async () => {
     const createObjectURL = vi.fn()
       .mockReturnValueOnce('blob:scene-one')
       .mockReturnValueOnce('blob:scene-two');
@@ -79,11 +79,11 @@ describe('EvidencePreview', () => {
     expect(container.querySelector('.evidence-image-viewport img:not(.evidence-mask)')?.getAttribute('src')).toBe('blob:scene-one');
 
     rerender(<EvidencePreview displayMode="single" slots={[file('two.png'), null]} onSelectSlot={vi.fn()} />);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:scene-one');
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:scene-one'));
     expect(container.querySelector('.evidence-image-viewport img:not(.evidence-mask)')?.getAttribute('src')).toBe('blob:scene-two');
 
     unmount();
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:scene-two');
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:scene-two'));
     vi.unstubAllGlobals();
   });
 
@@ -215,6 +215,93 @@ describe('EvidencePreview', () => {
     expect(frames[0].querySelector('.evidence-mask')).toBeNull();
     expect(screen.getByLabelText('landscape').closest('.evidence-image-viewport')).toBe(input.closest('.evidence-image-viewport'));
     expect(screen.getByText('模型输出')).toBeTruthy();
+  });
+
+  it('opens each successful source preview with the matching URL and restores focus after Escape', () => {
+    render(<EvidencePreview
+      displayMode="explicit-temporal"
+      slots={[file('before.png'), file('after.png')]}
+      assetPreviews={['/api/v1/assets/before/preview', '/api/v1/assets/after/preview']}
+      onSelectSlot={vi.fn()}
+    />);
+
+    const beforeTrigger = screen.getByRole('button', { name: '放大前时相' });
+    const afterTrigger = screen.getByRole('button', { name: '放大后时相' });
+    fireEvent.click(beforeTrigger);
+    expect(screen.getByRole('dialog', { name: '前时相' }).querySelector('img')?.getAttribute('src')).toBe('/api/v1/assets/before/preview');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(beforeTrigger);
+
+    fireEvent.click(afterTrigger);
+    expect(screen.getByRole('dialog', { name: '后时相' }).querySelector('img')?.getAttribute('src')).toBe('/api/v1/assets/after/preview');
+    fireEvent.click(screen.getByRole('button', { name: '关闭后时相预览' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(afterTrigger);
+  });
+
+  it('opens the controlled semantic result and restores focus after backdrop closure', () => {
+    render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/scene/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+    />);
+
+    const trigger = screen.getByRole('button', { name: '放大语义分割结果' });
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: '语义分割结果' });
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('/api/v1/artifacts/segment/content');
+    fireEvent.click(dialog);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('does not offer enlargement for rejected URLs or images that fail to load', () => {
+    const { rerender } = render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['file:///C:/private/scene.png', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', maskUrl: 'https://evil.test/api/v1/artifacts/segment/content' }}
+    />);
+
+    expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
+    const source = screen.getByRole('img', { name: '输入影像' });
+    fireEvent.error(source);
+    expect(screen.queryByRole('button', { name: '放大输入影像' })).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    rerender(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/scene/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+    />);
+    fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
+  });
+
+  it('closes an open preview before a replaced local object URL is revoked', async () => {
+    const createObjectURL = vi.fn().mockReturnValueOnce('blob:old').mockReturnValueOnce('blob:new');
+    const revokeObjectURL = vi.fn();
+    class TestURL extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = revokeObjectURL;
+    }
+    vi.stubGlobal('URL', TestURL);
+    const props = { displayMode: 'single' as const, onSelectSlot: vi.fn() };
+    const { rerender } = render(<EvidencePreview {...props} slots={[file('old.png'), null]} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+    expect(screen.getByRole('dialog', { name: '输入影像' }).querySelector('img')?.getAttribute('src')).toBe('blob:old');
+    rerender(<EvidencePreview {...props} slots={[file('new.png'), null]} />);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:old'));
+    vi.unstubAllGlobals();
   });
 
   it('limits a semantic comparison to one source even if generic evidence contains two images', () => {
