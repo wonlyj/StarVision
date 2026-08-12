@@ -43,9 +43,7 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay }: Dash
   );
 }
 
-type SidebarMode = 'home' | 'task';
 interface DashboardSidebarProps {
-  mode: SidebarMode;
   onNewTask?: () => void;
   selectedModule?: ModuleName | 'auto';
   onModuleSelect?: (module: ModuleName) => void;
@@ -63,13 +61,12 @@ const moduleIconFor: Record<ModuleName, string> = {
   semantic_segmentation: iconFor.change,
 };
 
-export function DashboardSidebar({ mode, onNewTask, selectedModule = 'auto', onModuleSelect }: DashboardSidebarProps) {
-  const taskMode = mode === 'task';
+export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleSelect }: DashboardSidebarProps) {
   return (
     <aside className="dashboard-sidebar" aria-label="任务导航">
       <button className="new-task-button" type="button" onClick={onNewTask}><img src={localAssets.newTask} alt="" />新建遥感任务</button>
-      <p className="sidebar-caption">{taskMode ? '正在进行' : '场景快速入口'}</p>
-      {taskMode ? <button className="scene-entry is-selected" type="button" aria-pressed="true"><img src={iconFor.change} alt="" /><span>港区双时相变化分析<small>● 运行中 · 68%</small></span></button> : <nav aria-label="模块快捷入口" style={{ maxHeight: '544px', overflowY: 'auto' }}>{quickModuleEntries.map((entry) => <button
+      <p className="sidebar-caption">场景快速入口</p>
+      <nav aria-label="模块快捷入口" style={{ maxHeight: '544px', overflowY: 'auto' }}>{quickModuleEntries.map((entry) => <button
         aria-label={`选择${entry.label}模块`}
         aria-pressed={selectedModule === entry.module}
         className={`scene-entry ${selectedModule === entry.module ? 'is-active' : ''}`}
@@ -77,15 +74,15 @@ export function DashboardSidebar({ mode, onNewTask, selectedModule = 'auto', onM
         type="button"
         key={entry.module}
         onClick={() => onModuleSelect?.(entry.module)}
-      ><img className={entry.module === 'object_counting' ? 'scene-icon--count' : entry.module === 'visual_qa' ? 'scene-icon--vqa' : undefined} src={moduleIconFor[entry.module]} alt="" /><span>{entry.label}<small>{entry.detail}</small></span></button>)}</nav>}
+      ><img className={entry.module === 'object_counting' ? 'scene-icon--count' : entry.module === 'visual_qa' ? 'scene-icon--vqa' : undefined} src={moduleIconFor[entry.module]} alt="" /><span>{entry.label}<small>{entry.detail}</small></span></button>)}</nav>
       <div className="sidebar-divider" />
-      <p className="sidebar-caption">{taskMode ? '最近完成' : '最近对话'}</p>
-      <div className={`recent-list ${taskMode ? 'with-icons' : ''}`}>
-        <div>{taskMode && <img src={iconFor.count} alt="" />}<span>{taskMode ? '机场目标统计' : '港区变化检测'}<small>{taskMode ? '已完成' : '2 分钟前'}</small></span></div>
-        <div>{taskMode && <img src={iconFor.vqa} alt="" />}<span>{taskMode ? '林区影像问答' : '机场目标统计'}<small>{taskMode ? '已完成' : '昨天'}</small></span></div>
-        {!taskMode && <div className="text-only"><span>林区覆盖问答<small>07 月 18 日</small></span></div>}
+      <p className="sidebar-caption">最近对话</p>
+      <div className="recent-list">
+        <div><span>港区变化检测<small>2 分钟前</small></span></div>
+        <div><span>机场目标统计<small>昨天</small></span></div>
+        <div className="text-only"><span>林区覆盖问答<small>07 月 18 日</small></span></div>
       </div>
-      {!taskMode && <button className="all-conversations" type="button">查看全部对话 <b>→</b></button>}
+      <button className="all-conversations" type="button">查看全部对话 <b>→</b></button>
       <div className="workspace-label"><img src={localAssets.workspace} alt="" />团队工作区 · 本地部署 <b>→</b></div>
     </aside>
   );

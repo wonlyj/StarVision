@@ -130,8 +130,6 @@ button:disabled { cursor: not-allowed; }
 .execution-heading { display: flex; justify-content: space-between; align-items: baseline; }
 .execution-heading h2 { margin: 0; font-size: 22px; }
 .execution-heading strong { color: #2ba6ff; font-size: 26px; }
-.progress-track { height: 6px; margin-top: 15px; border-radius: 6px; background: #12324c; }
-.progress-track i { display: block; width: 68%; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #2f9cf1, #6ddcff); box-shadow: 0 0 9px #4ebcff; }
 .stage-list { display: grid; gap: 19px; margin: 30px 0 0; padding: 0; list-style: none; }
 .stage-list li { position: relative; display: grid; grid-template-columns: 28px 1fr 160px 50px; align-items: center; min-height: 32px; color: #9db1c9; font-size: 14px; }
 .stage-list li::before { position: absolute; top: -20px; left: 12px; width: 2px; height: 33px; content: ''; background: #1b3e59; }

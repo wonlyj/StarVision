@@ -15,17 +15,19 @@ describe('DashboardSidebar module shortcuts', () => {
     ['semantic_segmentation', '语义分割'],
   ] as const;
 
-  it('exposes exactly eight named module buttons in task navigation', () => {
-    render(<DashboardSidebar mode="home" />);
+  it('keeps the eight-module navigation instead of legacy simulated task progress', () => {
+    render(<DashboardSidebar />);
 
     const moduleButtons = shortcuts.map(([, label]) => screen.getByRole('button', { name: `选择${label}模块` }));
     expect(moduleButtons).toHaveLength(8);
     expect(screen.getByRole('button', { name: '新建遥感任务' })).not.toBe(moduleButtons[0]);
+    expect(screen.queryByText('68%')).toBeNull();
+    expect(screen.queryByText(/^运行中 ·/)).toBeNull();
   });
 
   it('announces selection and dispatches the selected module', () => {
     const onModuleSelect = vi.fn();
-    render(<DashboardSidebar mode="home" selectedModule="visual_grounding" onModuleSelect={onModuleSelect} />);
+    render(<DashboardSidebar selectedModule="visual_grounding" onModuleSelect={onModuleSelect} />);
 
     const selected = screen.getByRole('button', { name: '选择视觉定位模块' });
     expect(selected.getAttribute('aria-pressed')).toBe('true');
@@ -36,7 +38,7 @@ describe('DashboardSidebar module shortcuts', () => {
   });
 
   it('keeps deterministic icon sizing hooks for count and visual question answering', () => {
-    const { container } = render(<DashboardSidebar mode="home" />);
+    const { container } = render(<DashboardSidebar />);
 
     expect(container.querySelector('.scene-icon--count')).not.toBeNull();
     expect(container.querySelector('.scene-icon--vqa')).not.toBeNull();
