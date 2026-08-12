@@ -30,6 +30,7 @@ interface HomeArtboardProps {
   onNewTask?: () => void;
   apiBaseUrl?: string;
   resourceBay?: ReactNode;
+  onLocalEvidenceChange?: (slots: EvidenceSlots) => void;
 }
 
 const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon: string }> = [
@@ -63,7 +64,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -79,6 +80,11 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   const explicitForm = selectedModule === 'auto' ? null : moduleFormFor(selectedModule);
   const taskTitle = selectedModule === 'auto' ? '新建遥感任务' : `新建${moduleLabels[selectedModule]}任务`;
 
+  const updateEvidenceSlots = (next: EvidenceSlots) => {
+    setEvidenceSlots(next);
+    onLocalEvidenceChange?.(next);
+  };
+
   const invalidatePendingRequest = () => {
     requestVersionRef.current += 1;
     setPending(false);
@@ -88,7 +94,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     invalidatePendingRequest();
     setSelectedModule(moduleName);
     setParameterValues(moduleName === 'auto' ? {} : defaultsFor(moduleName));
-    setEvidenceSlots((slots) => evidenceModeFor(moduleName) === 'single' ? [slots[0], null] : slots);
+    updateEvidenceSlots(evidenceModeFor(moduleName) === 'single' ? [evidenceSlots[0], null] : evidenceSlots);
     setAssetPreviews((previews) => evidenceModeFor(moduleName) === 'single' ? [previews[0], null] : previews);
     setFeedback(null);
   };
@@ -114,7 +120,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
       }
     }
     invalidatePendingRequest();
-    setEvidenceSlots(nextSlots);
+    updateEvidenceSlots(nextSlots);
     setAssetPreviews([null, null]);
     setFeedback(selectionCount > maxFiles ? `一次最多上传 ${maxFiles} 张影像。` : null);
   };
@@ -127,11 +133,9 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   const removeEvidenceSlot = (index: 0 | 1) => {
     if (!evidenceSlots[index]) return;
     invalidatePendingRequest();
-    setEvidenceSlots((slots) => {
-      const next = [...slots] as EvidenceSlots;
-      next[index] = null;
-      return next;
-    });
+    const nextSlots = [...evidenceSlots] as EvidenceSlots;
+    nextSlots[index] = null;
+    updateEvidenceSlots(nextSlots);
     setAssetPreviews((previews) => {
       const next = [...previews] as [string | null, string | null];
       next[index] = null;
@@ -145,7 +149,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     invalidatePendingRequest();
     setSelectedModule(task.module);
     setParameterValues(defaultsFor(task.module));
-    setEvidenceSlots(emptyEvidenceSlots());
+    updateEvidenceSlots(emptyEvidenceSlots());
     setAssetPreviews([null, null]);
     setContent('');
     setFeedback(null);

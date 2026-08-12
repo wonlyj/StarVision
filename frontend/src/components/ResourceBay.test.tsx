@@ -14,7 +14,7 @@ describe('ResourceBay', () => {
     expect(screen.getByText('image_captioning')).toBeTruthy();
     expect(screen.getByText('ready')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
-    expect(screen.getByText('当前任务没有后端持久化影像。')).toBeTruthy();
+    expect(screen.getByText('当前没有可展示的影像证据。')).toBeTruthy();
   });
 
   it('loads history only on its first activation and dispatches the selected task', async () => {
@@ -48,5 +48,24 @@ describe('ResourceBay', () => {
 
     await waitFor(() => expect(onLoadHistory).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('暂无后端历史任务。')).toBeTruthy();
+  });
+
+  it('retries the module catalog independently and renders its live result', async () => {
+    const onRetryModules = vi.fn();
+    const { rerender } = render(<ResourceBay modules={[]} evidence={[]} modulesLoading={false} modulesError="模块目录离线" onRetryModules={onRetryModules} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
+
+    expect(screen.getByRole('alert').textContent).toContain('模块目录离线');
+    fireEvent.click(screen.getByRole('button', { name: '重试模块目录' }));
+    expect(onRetryModules).toHaveBeenCalledTimes(1);
+
+    rerender(<ResourceBay modules={modules} evidence={[]} modulesLoading={false} modulesError={null} onRetryModules={onRetryModules} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
+    expect(screen.getByText('image_captioning')).toBeTruthy();
+  });
+
+  it('labels presentation-only local evidence without treating it as persisted', () => {
+    render(<ResourceBay modules={[]} evidence={[{ assetId: 'local:0', role: 'image', previewUrl: 'blob:pending', filename: 'pending.png', persisted: false }]} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    expect(screen.getByText('pending.png')).toBeTruthy();
+    expect(screen.getByText('待上传')).toBeTruthy();
   });
 });

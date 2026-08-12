@@ -23,6 +23,22 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('reports local evidence selection, removal, and reset to its owner', () => {
+    const onLocalEvidenceChange = vi.fn();
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} onLocalEvidenceChange={onLocalEvidenceChange} />);
+    const local = image('pending-scene.png');
+
+    upload(container, [local]);
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([local, null]);
+
+    fireEvent.click(screen.getByRole('button', { name: '移除前时相' }));
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([null, null]);
+
+    upload(container, [local]);
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([null, null]);
+  });
+
   it('keeps the provided resource bay in the shared header in edit and task states', () => {
     const { rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} resourceBay={<p>共享资源舱内容</p>} />);
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));

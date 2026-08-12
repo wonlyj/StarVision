@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HomeArtboard, type HomeTaskSubmitRequest } from './components/HomeArtboard';
-import { ResourceBay, type ResourceHistoryItem } from './components/ResourceBay';
+import { ResourceBay, type ResourceEvidenceItem, type ResourceHistoryItem } from './components/ResourceBay';
+import type { EvidenceSlots } from './components/EvidencePreview';
 import {
   ApiError,
   cancelTask,
@@ -63,16 +64,63 @@ export default function App() {
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const [modules, setModules] = useState<ModuleCapability[]>([]);
   const [moduleError, setModuleError] = useState<string | null>(null);
+  const [modulesLoading, setModulesLoading] = useState(false);
+  const [conversationEvidence, setConversationEvidence] = useState<ResourceEvidenceItem[]>([]);
+  const [localEvidence, setLocalEvidence] = useState<ResourceEvidenceItem[]>([]);
   const cancelRequestedRef = useRef(false);
   const taskStreamAbortRef = useRef<AbortController | null>(null);
   const taskRequestVersionRef = useRef(0);
   const taskIdRef = useRef<string | null>(null);
+  const moduleRequestVersionRef = useRef(0);
+  const localEvidenceRef = useRef<Array<{ file: File; url: string } | null>>([null, null]);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
   const [homeColumns, setHomeColumns] = useState(() => getWideHomeColumns(getBrowserViewport().width));
   const taskConfig = useMemo<ApiConfig | null>(() => conversationId
     ? { ...bootstrapConfig, conversationId }
     : null, [conversationId]);
+
+  const loadModuleCatalog = useCallback(async () => {
+    const requestVersion = ++moduleRequestVersionRef.current;
+    setModulesLoading(true);
+    setModuleError(null);
+    try {
+      const catalog = await listModules(bootstrapConfig);
+      if (requestVersion === moduleRequestVersionRef.current) setModules(catalog.items);
+    } catch (error) {
+      if (requestVersion === moduleRequestVersionRef.current) setModuleError(error instanceof ApiError ? error.message : '模块目录加载失败。');
+    } finally {
+      if (requestVersion === moduleRequestVersionRef.current) setModulesLoading(false);
+    }
+  }, []);
+
+  const loadConversationEvidence = useCallback(async (currentConversationId: string) => {
+    try {
+      const response = await listMessages(bootstrapConfig, currentConversationId, 20);
+      const seen = new Set<string>();
+      const evidence: ResourceEvidenceItem[] = [];
+      for (const message of response.items ?? []) for (const asset of message.assets ?? []) {
+        const key = `${asset.asset_id}:${asset.role}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        evidence.push({ assetId: asset.asset_id, role: asset.role, previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`, persisted: true, ...(message.task_id ? { taskId: message.task_id } : {}) });
+      }
+      setConversationEvidence(evidence);
+    } catch { /* Supplemental evidence must not break the workspace. */ }
+  }, []);
+
+  const updateLocalEvidence = useCallback((slots: EvidenceSlots) => {
+    const next = slots.map((file, index) => {
+      const current = localEvidenceRef.current[index];
+      if (!file) { if (current) URL.revokeObjectURL(current.url); return null; }
+      if (current?.file === file) return current;
+      if (current) URL.revokeObjectURL(current.url);
+      return { file, url: URL.createObjectURL(file) };
+    }) as Array<{ file: File; url: string } | null>;
+    localEvidenceRef.current = next;
+    const count = next.filter(Boolean).length;
+    setLocalEvidence(next.flatMap((entry, index) => entry ? [{ assetId: `local:${index}`, role: count === 1 ? 'image' as const : index === 0 ? 'image_t1' as const : 'image_t2' as const, previewUrl: entry.url, filename: entry.file.name, persisted: false }] : []));
+  }, []);
 
   useEffect(() => {
     const updateScale = () => {
@@ -106,12 +154,7 @@ export default function App() {
         setSessionId(session.session_id);
         setConversationId(conversation.conversation_id);
         setBootstrapError(null);
-        try {
-          const catalog = await listModules(bootstrapConfig);
-          if (!disposed) { setModules(catalog.items); setModuleError(null); }
-        } catch (error) {
-          if (!disposed) setModuleError(error instanceof ApiError ? error.message : '模块目录加载失败。');
-        }
+        if (!disposed) void loadModuleCatalog();
       } catch (error) {
         if (disposed) return;
         setBootstrapError(error instanceof ApiError ? error.message : '无法建立后端会话，请检查 API 服务。');
@@ -119,7 +162,17 @@ export default function App() {
     };
     void bootstrap();
     return () => { disposed = true; };
+  }, [loadModuleCatalog]);
+
+  useEffect(() => () => {
+    moduleRequestVersionRef.current += 1;
+    for (const entry of localEvidenceRef.current) if (entry) URL.revokeObjectURL(entry.url);
+    localEvidenceRef.current = [null, null];
   }, []);
+
+  useEffect(() => {
+    if (conversationId) void loadConversationEvidence(conversationId);
+  }, [conversationId, loadConversationEvidence]);
 
   const submitHomeTask = useCallback(async (request: HomeTaskSubmitRequest) => {
     if (!taskConfig || !sessionId) throw new Error(bootstrapError ?? '正在建立服务会话，请稍后再发送任务。');
@@ -147,6 +200,7 @@ export default function App() {
       if (requestVersion !== taskRequestVersionRef.current) throw new Error('任务创建已停止。');
       taskIdRef.current = accepted.task_id;
       setTaskId(accepted.task_id);
+      void loadConversationEvidence(taskConfig.conversationId);
       return {
         taskId: accepted.task_id,
         assetPreviews: [assets[0]?.preview_url ?? null, assets[1]?.preview_url ?? null] as [string | null, string | null],
@@ -154,7 +208,7 @@ export default function App() {
     } finally {
       if (requestVersion === taskRequestVersionRef.current) setCreatingTask(false);
     }
-  }, [bootstrapError, sessionId, taskConfig]);
+  }, [bootstrapError, loadConversationEvidence, sessionId, taskConfig]);
 
   const startNewTask = useCallback(() => {
     taskStreamAbortRef.current?.abort();
@@ -289,14 +343,26 @@ export default function App() {
     setTaskId(nextTaskId);
   }, []);
 
-  const resourceEvidence = useMemo(() => (snapshot?.assets ?? []).map((asset) => ({
+  const snapshotEvidence = useMemo<ResourceEvidenceItem[]>(() => (snapshot?.assets ?? []).map((asset) => ({
     assetId: asset.asset_id,
     role: asset.role,
     previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`,
     taskId: snapshot?.task_id,
+    persisted: true,
   })), [snapshot]);
 
-  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} moduleError={moduleError} onLoadHistory={loadResourceHistory} onSelectTask={selectHistoryTask} />;
+  const resourceEvidence = useMemo(() => {
+    const seen = new Set<string>();
+    const snapshotRoles = new Set(snapshotEvidence.map((item) => item.role));
+    return [...snapshotEvidence, ...conversationEvidence, ...localEvidence.filter((item) => !snapshotRoles.has(item.role))].filter((item) => {
+      const key = `${item.assetId}:${item.role}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [conversationEvidence, localEvidence, snapshotEvidence]);
 
-  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} /></div>;
+  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} onLoadHistory={loadResourceHistory} onSelectTask={selectHistoryTask} />;
+
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} onLocalEvidenceChange={updateLocalEvidence} /></div>;
 }
