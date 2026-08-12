@@ -96,12 +96,16 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     setPending(false);
   };
 
-  const applyModule = (moduleName: ModuleSelection) => {
+  const applyModule = (moduleName: ModuleSelection, preserveEvidence = true) => {
     invalidatePendingRequest();
     setSelectedModule(moduleName);
     setParameterValues(moduleName === 'auto' ? {} : defaultsFor(moduleName));
-    updateEvidenceSlots(evidenceModeFor(moduleName) === 'single' ? [evidenceSlots[0], null] : evidenceSlots);
-    setAssetPreviews((previews) => evidenceModeFor(moduleName) === 'single' ? [previews[0], null] : previews);
+    const sourceSlots = preserveEvidence ? evidenceSlots : emptyEvidenceSlots();
+    updateEvidenceSlots(evidenceModeFor(moduleName) === 'single' ? [sourceSlots[0], null] : sourceSlots);
+    setAssetPreviews((previews) => {
+      const sourcePreviews: [string | null, string | null] = preserveEvidence ? previews : [null, null];
+      return evidenceModeFor(moduleName) === 'single' ? [sourcePreviews[0], null] : sourcePreviews;
+    });
     setFeedback(null);
   };
 
@@ -169,16 +173,22 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
 
   const selectTask = (key: HomeTaskKey) => {
     if (taskActive) {
-      resetLocal();
+      applyModule(homeTasks[key].module, false);
+      setContent('');
+      requestedSlotRef.current = null;
       onNewTask?.();
+      return;
     }
     applyModule(homeTasks[key].module);
   };
 
   const selectQuickModule = (moduleName: ModuleName) => {
     if (taskActive) {
-      resetLocal();
+      applyModule(moduleName, false);
+      setContent('');
+      requestedSlotRef.current = null;
       onNewTask?.();
+      return;
     }
     applyModule(moduleName);
   };

@@ -80,6 +80,54 @@ describe('HomeArtboard module task construction', () => {
     expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('object_counting');
   });
 
+  it.each([
+    ['scene_classification', '选择场景分类模块'],
+    ['change_detection', '选择变化检测模块'],
+  ])('does not restore stale evidence when leaving task mode through the %s shortcut', (moduleName, shortcutLabel) => {
+    const onLocalEvidenceChange = vi.fn();
+    function ControlledHome() {
+      const [taskActive, setTaskActive] = useState(false);
+      return <>
+        <button type="button" onClick={() => setTaskActive(true)}>进入任务态</button>
+        <HomeArtboard
+          onSubmitTask={vi.fn()}
+          taskActive={taskActive}
+          taskSnapshot={null}
+          taskFeedback={null}
+          onNewTask={() => setTaskActive(false)}
+          onLocalEvidenceChange={onLocalEvidenceChange}
+        />
+      </>;
+    }
+    const { container } = render(<ControlledHome />);
+
+    selectModule(container, 'auto');
+    upload(container, [image('first.png'), image('second.png')]);
+    onLocalEvidenceChange.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '进入任务态' }));
+    fireEvent.click(screen.getByRole('button', { name: shortcutLabel }));
+
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe(moduleName);
+    expect(container.querySelector('.evidence-source-image')).toBeNull();
+    expect(onLocalEvidenceChange).toHaveBeenCalledTimes(1);
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([null, null]);
+  });
+
+  it('preserves the existing edit-mode evidence policy when changing modules', () => {
+    const onLocalEvidenceChange = vi.fn();
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} onLocalEvidenceChange={onLocalEvidenceChange} />);
+    const first = image('first.png');
+    const second = image('second.png');
+
+    selectModule(container, 'auto');
+    upload(container, [first, second]);
+    selectModule(container, 'change_detection');
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([first, second]);
+
+    selectModule(container, 'scene_classification');
+    expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([first, null]);
+  });
+
   it('resets files and errors when a new remote-sensing task is started', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
     selectModule(container, 'object_counting');
