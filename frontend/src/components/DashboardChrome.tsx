@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { localAssets } from '../assets';
 import { quickModuleEntries } from '../lib/home-task';
 import type { ModuleName } from '../lib/module-contract';
@@ -8,22 +8,15 @@ interface DashboardHeaderProps {
   connectionLabel: string;
   taskTitle?: string;
   selectedFileCount?: number;
+  resourceBay?: ReactNode;
 }
 
-const resourceStatuses = [
-  ['image_captioning', '已连接'],
-  ['change_captioning', '已连接'],
-  ['change_detection', '已连接'],
-  ['visual_qa', '待接入'],
-  ['visual_grounding', '待接入'],
-  ['object_counting', '待接入'],
-] as const;
-
-export function DashboardHeader({ subtitle, connectionLabel, taskTitle = '当前遥感任务', selectedFileCount = 0 }: DashboardHeaderProps) {
+export function DashboardHeader({ subtitle, connectionLabel, resourceBay }: DashboardHeaderProps) {
   const [resourceOpen, setResourceOpen] = useState(false);
   const resourceTriggerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
+  const panelId = useId();
   const closeResourcePanel = () => {
     restoreFocusRef.current = true;
     setResourceOpen(false);
@@ -41,12 +34,11 @@ export function DashboardHeader({ subtitle, connectionLabel, taskTitle = '当前
   return (
     <header className="dashboard-header">
       <div className="brand"><img src={localAssets.logo} alt="StarVision" /><strong>StarVision</strong><span>{subtitle}</span></div>
-      <div className="header-actions"><span className="connection"><img src={localAssets.statusDot} alt="" />{connectionLabel}</span><button ref={resourceTriggerRef} className="resource-button" type="button" aria-haspopup="dialog" aria-expanded={resourceOpen} onClick={() => setResourceOpen((open) => !open)}><img src={localAssets.resource} alt="" />资源舱</button></div>
-      {resourceOpen ? <section className="resource-status-panel" role="dialog" aria-label="资源状态" aria-modal="false" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeResourcePanel(); } }}>
-        <header className="resource-status-heading"><div><small>资源舱</small><h2>资源状态</h2></div><button ref={closeButtonRef} type="button" aria-label="关闭资源状态" onClick={closeResourcePanel}>×</button></header>
-        <dl className="resource-context"><div><dt>当前任务</dt><dd>{taskTitle}</dd></div><div><dt>已选择影像{' '}</dt><dd>{selectedFileCount} 个</dd></div></dl>
-        <ul className="resource-status-list">{resourceStatuses.map(([module, status]) => <li key={module}><code>{module}</code><span className={status === '已连接' ? 'is-connected' : 'is-pending'}>{status}</span></li>)}</ul>
-      </section> : null}
+      <div className="header-actions"><span className="connection"><img src={localAssets.statusDot} alt="" />{connectionLabel}</span><button ref={resourceTriggerRef} className="resource-button" type="button" aria-haspopup="dialog" aria-expanded={resourceOpen} aria-controls={panelId} onClick={() => setResourceOpen((open) => !open)}><img src={localAssets.resource} alt="" />资源舱</button></div>
+      <section id={panelId} hidden={!resourceOpen} className="resource-status-panel" role="dialog" aria-label="资源舱" aria-modal="false" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeResourcePanel(); } }}>
+        <header className="resource-status-heading"><div><small>资源舱</small><h2>真实资源状态</h2></div><button ref={closeButtonRef} type="button" aria-label="关闭资源舱" onClick={closeResourcePanel}>×</button></header>
+        {resourceBay ?? <p className="resource-empty">暂无后端资源数据。</p>}
+      </section>
     </header>
   );
 }

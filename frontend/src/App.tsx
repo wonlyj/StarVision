@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HomeArtboard, type HomeTaskSubmitRequest } from './components/HomeArtboard';
+import { ResourceBay, type ResourceHistoryItem } from './components/ResourceBay';
 import {
   ApiError,
   cancelTask,
@@ -10,11 +11,14 @@ import {
   getTask,
   getCurrentSession,
   listConversations,
+  listMessages,
+  listModules,
   makeClientRequestId,
   streamTaskEvents,
   uploadAsset,
   type ApiConfig,
   type AssetReference,
+  type ModuleCapability,
   type TaskSnapshot,
 } from './lib/api';
 import { assetRolesFor, parametersFor } from './lib/module-contract';
@@ -57,6 +61,8 @@ export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [modules, setModules] = useState<ModuleCapability[]>([]);
+  const [moduleError, setModuleError] = useState<string | null>(null);
   const cancelRequestedRef = useRef(false);
   const taskStreamAbortRef = useRef<AbortController | null>(null);
   const taskRequestVersionRef = useRef(0);
@@ -100,6 +106,12 @@ export default function App() {
         setSessionId(session.session_id);
         setConversationId(conversation.conversation_id);
         setBootstrapError(null);
+        try {
+          const catalog = await listModules(bootstrapConfig);
+          if (!disposed) { setModules(catalog.items); setModuleError(null); }
+        } catch (error) {
+          if (!disposed) setModuleError(error instanceof ApiError ? error.message : '模块目录加载失败。');
+        }
       } catch (error) {
         if (disposed) return;
         setBootstrapError(error instanceof ApiError ? error.message : '无法建立后端会话，请检查 API 服务。');
@@ -235,5 +247,55 @@ export default function App() {
     }
   }, [taskId]);
 
-  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} /></div>;
+  const loadResourceHistory = useCallback(async (): Promise<ResourceHistoryItem[]> => {
+    const conversations = (await listConversations(bootstrapConfig)).items.slice(0, 10);
+    if (!conversations.length) return [];
+    const messageResults = await Promise.allSettled(conversations.map((item) => listMessages(bootstrapConfig, item.conversation_id, 20)));
+    const successfulMessages = messageResults.filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof listMessages>>> => result.status === 'fulfilled');
+    if (!successfulMessages.length) throw new Error('所有会话消息读取失败。');
+    const taskIds: string[] = [];
+    const seen = new Set<string>();
+    for (const result of successfulMessages) {
+      for (const message of result.value.items) {
+        if (!message.task_id || seen.has(message.task_id)) continue;
+        seen.add(message.task_id);
+        taskIds.push(message.task_id);
+        if (taskIds.length === 20) break;
+      }
+      if (taskIds.length === 20) break;
+    }
+    if (!taskIds.length) return [];
+    const taskResults = await Promise.allSettled(taskIds.map((id) => getTask(bootstrapConfig, id)));
+    const tasks = taskResults.filter((result): result is PromiseFulfilledResult<TaskSnapshot> => result.status === 'fulfilled').map((result) => result.value);
+    if (!tasks.length) throw new Error('所有历史任务快照读取失败。');
+    return tasks.map((task) => ({
+      taskId: task.task_id,
+      title: task.content.trim() || task.requested_module || task.task_id,
+      state: task.state,
+      updatedAt: task.updated_at,
+    })).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  }, []);
+
+  const selectHistoryTask = useCallback((nextTaskId: string) => {
+    taskStreamAbortRef.current?.abort();
+    taskStreamAbortRef.current = null;
+    taskRequestVersionRef.current += 1;
+    cancelRequestedRef.current = false;
+    taskIdRef.current = nextTaskId;
+    setCreatingTask(false);
+    setSnapshot(null);
+    setFeedback(null);
+    setTaskId(nextTaskId);
+  }, []);
+
+  const resourceEvidence = useMemo(() => (snapshot?.assets ?? []).map((asset) => ({
+    assetId: asset.asset_id,
+    role: asset.role,
+    previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`,
+    taskId: snapshot?.task_id,
+  })), [snapshot]);
+
+  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} moduleError={moduleError} onLoadHistory={loadResourceHistory} onSelectTask={selectHistoryTask} />;
+
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} /></div>;
 }

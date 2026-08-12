@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
+import { ResourceBay } from './ResourceBay';
 
 describe('DashboardSidebar module shortcuts', () => {
   const shortcuts = [
@@ -43,24 +44,18 @@ describe('DashboardSidebar module shortcuts', () => {
 });
 
 describe('DashboardHeader resource status', () => {
-  it('opens and closes a non-blocking panel without changing the provided resource context', () => {
-    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle="新建双时相变化分析任务" selectedFileCount={2} />);
+  it('opens and closes a non-blocking panel containing the provided live resource bay', () => {
+    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={<p>后端实时资源</p>} />);
     const trigger = screen.getByRole('button', { name: '资源舱' });
 
     fireEvent.click(trigger);
 
-    const dialog = screen.getByRole('dialog', { name: '资源状态' });
-    expect(dialog.textContent).toContain('新建双时相变化分析任务');
-    expect(dialog.textContent).toContain('已选择影像 2 个');
-    expect(dialog.textContent).toContain('image_captioning');
-    expect(dialog.textContent).toContain('change_captioning');
-    expect(dialog.textContent).toContain('change_detection');
-    expect(dialog.textContent).toContain('visual_qa');
-    expect(dialog.textContent).toContain('visual_grounding');
-    expect(dialog.textContent).toContain('object_counting');
+    const dialog = screen.getByRole('dialog', { name: '资源舱' });
+    expect(dialog.textContent).toContain('后端实时资源');
+    expect(trigger.getAttribute('aria-controls')).toBe(dialog.id);
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭资源状态' }));
-    expect(screen.queryByRole('dialog', { name: '资源状态' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '关闭资源舱' }));
+    expect(screen.queryByRole('dialog', { name: '资源舱' })).toBeNull();
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
   });
@@ -71,11 +66,26 @@ describe('DashboardHeader resource status', () => {
 
     trigger.focus();
     fireEvent.click(trigger);
-    const closeButton = screen.getByRole('button', { name: '关闭资源状态' });
+    const closeButton = screen.getByRole('button', { name: '关闭资源舱' });
     expect(document.activeElement).toBe(closeButton);
 
     fireEvent.keyDown(closeButton, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: '资源状态' })).toBeNull();
+    expect(screen.queryByRole('dialog', { name: '资源舱' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it('keeps the resource bay history cache mounted across close and reopen', async () => {
+    const onLoadHistory = vi.fn().mockResolvedValue([{ taskId: 'task-1', title: '历史变化任务', state: 'completed', updatedAt: 'now' }]);
+    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={<ResourceBay modules={[]} evidence={[]} onLoadHistory={onLoadHistory} onSelectTask={vi.fn()} />} />);
+
+    const trigger = screen.getByRole('button', { name: '资源舱' });
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
+    await screen.findByText('历史变化任务');
+    fireEvent.click(screen.getByRole('button', { name: '关闭资源舱' }));
+    fireEvent.click(trigger);
+
+    expect(screen.getByText('历史变化任务')).toBeTruthy();
+    expect(onLoadHistory).toHaveBeenCalledTimes(1);
   });
 });

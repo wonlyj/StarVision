@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useRef, useState } from 'react';
+import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { localAssets } from '../assets';
 import { defaultHomeTask, homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
@@ -29,6 +29,7 @@ interface HomeArtboardProps {
   onCancelTask?: () => Promise<void>;
   onNewTask?: () => void;
   apiBaseUrl?: string;
+  resourceBay?: ReactNode;
 }
 
 const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon: string }> = [
@@ -62,7 +63,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '' }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -223,7 +224,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   };
 
   return <main className="dashboard home-dashboard" aria-label="StarVision 工作台">
-    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle={taskTitle} selectedFileCount={selectedFiles.length} />
+    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={resourceBay} />
     <div className="dashboard-grid">
       <DashboardSidebar mode="home" onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} />
       {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">

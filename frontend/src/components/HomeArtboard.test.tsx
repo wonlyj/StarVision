@@ -23,6 +23,16 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('keeps the provided resource bay in the shared header in edit and task states', () => {
+    const { rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} resourceBay={<p>共享资源舱内容</p>} />);
+    fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
+    expect(screen.getByText('共享资源舱内容')).toBeTruthy();
+
+    rerender(<HomeArtboard onSubmitTask={vi.fn()} taskActive resourceBay={<p>共享资源舱内容</p>} />);
+    expect(screen.getByText('共享资源舱内容')).toBeTruthy();
+    expect(screen.getByLabelText('任务导航')).toBeTruthy();
+  });
+
   it('links every sidebar module shortcut to the existing module form defaults', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
 

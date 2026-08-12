@@ -67,6 +67,70 @@ function existingSessionBackend(taskId: string) {
 describe('StarVision front-end task workflow', () => {
   afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState({}, '', '/'); });
 
+  it('loads live modules and composes deduplicated sorted history before selecting a task in place', async () => {
+    const conversations = [
+      { ...conversation, conversation_id: 'cnv-a' },
+      { ...conversation, conversation_id: 'cnv-b', title: '第二会话' },
+      { ...conversation, conversation_id: 'cnv-failed', title: '不可用会话' },
+    ];
+    const snapshots = {
+      'task-old': { ...snapshot('task-old'), content: '较早任务', updated_at: '2026-08-10T08:00:00Z' },
+      'task-new': { ...snapshot('task-new'), content: '最新任务', assets: [{ asset_id: 'asset/a b', role: 'image' }], updated_at: '2026-08-12T08:00:00Z' },
+      'task-mid': { ...snapshot('task-mid'), content: '', requested_module: 'visual_qa', updated_at: '2026-08-11T08:00:00Z' },
+    } as const;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: conversations });
+      if (url.endsWith('/api/v1/modules')) return response({ items: [{ name: 'image_captioning', display_name: '影像描述', enabled: true, runtime_state: 'ready' }] });
+      if (url.includes('/conversations/cnv-a/messages')) return response({ items: [{ task_id: 'task-old' }, { task_id: 'task-new' }] });
+      if (url.includes('/conversations/cnv-b/messages')) return response({ items: [{ task_id: 'task-new' }, { task_id: 'task-mid' }, { task_id: 'task-failed' }] });
+      if (url.includes('/conversations/cnv-failed/messages')) return response({ error: { message: '会话不可用' } }, 503);
+      if (url.endsWith('/api/v1/tasks/task-failed')) return response({ error: { message: '任务不可用' } }, 503);
+      const taskId = Object.keys(snapshots).find((id) => url.endsWith(`/api/v1/tasks/${id}`));
+      if (taskId) return response(snapshots[taskId as keyof typeof snapshots]);
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: '资源舱' }));
+    expect(await screen.findByText('image_captioning')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
+    await screen.findByText('最新任务');
+    const historyButtons = screen.getAllByRole('button', { name: /打开任务/ });
+    expect(historyButtons.map((button) => button.textContent)).toEqual([
+      expect.stringContaining('最新任务'),
+      expect.stringContaining('visual_qa'),
+      expect.stringContaining('较早任务'),
+    ]);
+    expect(historyButtons).toHaveLength(3);
+    expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/modules'))).toBe(true);
+
+    fireEvent.click(historyButtons[0]);
+    await waitFor(() => expect(screen.getAllByText('最新任务').length).toBeGreaterThan(0));
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByLabelText('任务导航')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    expect(screen.getByRole('img', { name: 'image 影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
+  });
+
+  it('keeps the home workspace usable when the module catalog fails', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) return response({ error: { message: '模块目录离线' } }, 503);
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    expect(await screen.findByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('模块目录离线');
+  });
+
   it('creates a session and conversation only after no current session exists', async () => {
     const fetchMock = freshBackend('task-1');
     vi.stubGlobal('fetch', fetchMock);
