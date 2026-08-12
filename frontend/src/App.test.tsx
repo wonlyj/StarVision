@@ -6,6 +6,7 @@ const response = (body: unknown, status = 200) => new Response(JSON.stringify(bo
 const session = { session_id: 'session-live', locale: 'zh-CN', created_at: 'now', expires_at: 'later' };
 const conversation = { conversation_id: 'cnv-live', title: 'StarVision 首页', created_at: 'now', updated_at: 'now' };
 const accepted = (taskId: string) => ({ task_id: taskId, state: 'queued', snapshot_url: `/api/v1/tasks/${taskId}`, events_url: `/api/v1/tasks/${taskId}/events` });
+const enabledImageCaptioningCatalog = { items: [{ name: 'image_captioning', display_name: '影像描述', enabled: true, runtime_state: 'unloaded' }] };
 const snapshot = (taskId: string, state = 'completed', result: Record<string, unknown> = {}) => ({
   task_id: taskId, conversation_id: 'cnv-live', content: 'describe image', assets: [], state, stage: state,
   cancel_requested: false, created_at: 'now', updated_at: 'now', result, source: 'module', requested_module: 'image_captioning', parameters: {}, retry_of_task_id: null, retry_mode: 'failed_steps', plan: [],
@@ -45,6 +46,7 @@ function freshBackend(taskId: string) {
     if (url.endsWith('/api/v1/sessions')) return response(session, 201);
     if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [], next_cursor: null, has_more: false });
     if (url.endsWith('/api/v1/conversations')) return response(conversation, 201);
+    if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
     if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
     if (url.includes('/executions') || url.includes('/messages')) return response(accepted(taskId), 202);
     if (url.endsWith(`/api/v1/tasks/${taskId}`)) return response(snapshot(taskId));
@@ -57,6 +59,7 @@ function existingSessionBackend(taskId: string) {
     const url = urlOf(input);
     if (url.endsWith('/api/v1/sessions/current')) return response(session);
     if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+    if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
     if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
     if (url.includes('/messages')) return response(accepted(taskId), 202);
     if (url.endsWith(`/api/v1/tasks/${taskId}`)) return response(snapshot(taskId));
@@ -213,11 +216,17 @@ describe('StarVision front-end task workflow', () => {
       throw new Error(`unexpected request ${url}`);
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    const { container } = render(<App />);
     await screen.findByRole('textbox', { name: '遥感任务描述' });
+    selectModule(container, 'visual_qa');
+    upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
+    fireEvent.change(container.querySelector<HTMLTextAreaElement>('textarea')!, { target: { value: 'what is visible?' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(true));
+    expect(screen.getByText(/模块目录不可用/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
     fireEvent.click(await screen.findByRole('button', { name: '重试模块目录' }));
     expect(await screen.findByText('visual_qa')).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(false));
     expect(moduleReads).toBe(2);
   });
 
@@ -268,6 +277,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return response(accepted('task-live'), 202);
       if (url.endsWith('/api/v1/tasks/task-live')) {
@@ -299,6 +309,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return response(accepted('task-reconnect'), 202);
       if (url.endsWith('/api/v1/tasks/task-reconnect')) {
@@ -327,6 +338,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return response(accepted('task-eof'), 202);
       if (url.endsWith('/api/v1/tasks/task-eof')) return response(snapshot('task-eof', 'running'));
@@ -355,6 +367,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return response(accepted('task-cancelled'), 202);
       if (url.endsWith('/api/v1/tasks/task-cancelled')) {
@@ -381,6 +394,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return response(accepted('task-cancel'), 202);
       if (url.endsWith('/api/v1/tasks/task-cancel')) return response(snapshot('task-cancel', 'running'));
@@ -405,6 +419,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) {
         executionCount += 1;
@@ -453,6 +468,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) {
         executionCount += 1;
@@ -485,6 +501,7 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
       if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
       if (url.includes('/executions')) return acceptance;
       throw new Error(`unexpected request ${url}`);

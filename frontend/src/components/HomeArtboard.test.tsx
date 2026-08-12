@@ -23,6 +23,74 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('blocks a disabled explicit module in both the button and submit handler', () => {
+    const onSubmitTask = vi.fn();
+    const { container } = render(<HomeArtboard
+      onSubmitTask={onSubmitTask}
+      moduleCatalogStatus="ready"
+      moduleCatalog={[{ name: 'image_captioning', display_name: '影像描述', enabled: false, runtime_state: 'offline' }]}
+    />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('scene.png')]);
+    taskText(container, 'describe image');
+
+    expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('影像描述模块已禁用');
+    fireEvent.submit(container.querySelector('form')!);
+
+    expect(onSubmitTask).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('影像描述模块已禁用');
+  });
+
+  it('allows an enabled lazily unloaded module to submit normally', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard
+      onSubmitTask={onSubmitTask}
+      moduleCatalogStatus="ready"
+      moduleCatalog={[{ name: 'image_captioning', enabled: true, runtime_state: 'unloaded' }]}
+    />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('scene.png')]);
+    taskText(container, 'describe image');
+
+    expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(false);
+    submit(container);
+
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps automatic routing available during a catalog error but blocks it when every catalog module is disabled', () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container, rerender } = render(<HomeArtboard onSubmitTask={onSubmitTask} moduleCatalogStatus="error" moduleCatalog={[]} />);
+    selectModule(container, 'auto');
+    upload(container, [image('scene.png')]);
+    taskText(container, 'describe visible land cover');
+    expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(false);
+
+    rerender(<HomeArtboard
+      onSubmitTask={onSubmitTask}
+      moduleCatalogStatus="ready"
+      moduleCatalog={[{ name: 'visual_qa', enabled: false, runtime_state: 'unloaded' }]}
+    />);
+
+    expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('status').textContent).toContain('当前没有可用模块');
+  });
+
+  it('keeps local evidence visible and zoomable while task creation awaits its first snapshot', () => {
+    const { container, rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('pending-scene.png')]);
+
+    rerender(<HomeArtboard onSubmitTask={vi.fn()} taskActive taskSnapshot={null} />);
+
+    expect(screen.getByText('任务尚未取得服务端快照')).toBeTruthy();
+    const preview = screen.getByRole('img', { name: '输入影像输入影像' });
+    expect(screen.getByText('pending-scene.png')).toBeTruthy();
+    fireEvent.load(preview);
+    expect(screen.getByRole('button', { name: '放大输入影像' })).toBeTruthy();
+  });
+
   it('reports local evidence selection, removal, and reset to its owner', () => {
     const onLocalEvidenceChange = vi.fn();
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} onLocalEvidenceChange={onLocalEvidenceChange} />);

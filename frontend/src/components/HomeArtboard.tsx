@@ -5,7 +5,7 @@ import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, 
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
 import { TaskEvidenceContent, TaskMainContent } from './TaskArtboard';
-import type { TaskSnapshot } from '../lib/api';
+import type { ModuleCapability, TaskSnapshot } from '../lib/api';
 
 export type ModuleSelection = ModuleName | 'auto';
 
@@ -23,6 +23,8 @@ export interface HomeTaskSubmitResult {
 
 interface HomeArtboardProps {
   onSubmitTask: (request: HomeTaskSubmitRequest) => Promise<HomeTaskSubmitResult>;
+  moduleCatalog?: ModuleCapability[];
+  moduleCatalogStatus?: 'loading' | 'ready' | 'error';
   taskSnapshot?: TaskSnapshot | null;
   taskFeedback?: string | null;
   taskActive?: boolean;
@@ -32,6 +34,8 @@ interface HomeArtboardProps {
   resourceBay?: ReactNode;
   onLocalEvidenceChange?: (slots: EvidenceSlots) => void;
 }
+
+const defaultModuleCatalog: ModuleCapability[] = quickModuleEntries.map(({ module }) => ({ name: module, enabled: true, runtime_state: 'unloaded' }));
 
 const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon: string }> = [
   { key: 'change', title: '变化分析', text: '对比两期港区影像，标出新增建筑并生成变化描述', icon: localAssets.cardChange },
@@ -69,7 +73,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, onLocalEvidenceChange }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -85,6 +89,20 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   const selectedFiles = evidenceSlots.filter((file): file is File => file !== null);
   const explicitForm = selectedModule === 'auto' ? null : moduleFormFor(selectedModule);
   const taskTitle = selectedModule === 'auto' ? '新建遥感任务' : `新建${moduleLabels[selectedModule]}任务`;
+  const selectedCapability = selectedModule === 'auto' ? undefined : moduleCatalog.find((module) => module.name === selectedModule);
+  const availabilityMessage = selectedModule === 'auto'
+    ? moduleCatalogStatus === 'ready' && !moduleCatalog.some((module) => module.enabled)
+      ? '当前没有可用模块，无法使用自动路由。'
+      : undefined
+    : moduleCatalogStatus === 'loading'
+      ? `正在读取模块目录，暂时无法提交${moduleLabels[selectedModule]}任务。`
+      : moduleCatalogStatus === 'error'
+        ? `模块目录不可用，暂时无法提交${moduleLabels[selectedModule]}任务。`
+        : !selectedCapability
+          ? `模块目录中未提供${moduleLabels[selectedModule]}模块，无法提交任务。`
+          : !selectedCapability.enabled
+            ? `${selectedCapability.display_name ?? moduleLabels[selectedModule]}模块已禁用（状态：${selectedCapability.runtime_state ?? 'disabled'}），无法提交任务。`
+            : undefined;
 
   const updateEvidenceSlots = (next: EvidenceSlots) => {
     setEvidenceSlots(next);
@@ -207,6 +225,10 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     event.preventDefault();
     const instruction = content.trim();
     if (pending) return;
+    if (availabilityMessage) {
+      setFeedback(availabilityMessage);
+      return;
+    }
     if (!instruction) {
       setFeedback('请描述任务后再发送。');
       return;
@@ -264,13 +286,14 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
           <div className="composer-actions"><input ref={inputRef} aria-label="上传影像" className="visually-hidden" type="file" multiple={evidenceMode === 'temporal'} accept=".tif,.tiff,.png,.jpg,.jpeg" onChange={changeFile} />
             <button className="composer-tool" type="button" onClick={() => { requestedSlotRef.current = null; inputRef.current?.click(); }}><img src={localAssets.composerUpload} alt="" />上传影像</button>
             <button className="composer-tool" type="button" aria-pressed={selectedModule === 'auto'} onClick={() => applyModule('auto')}><img src={localAssets.composerModel} alt="" />自动选择模型</button>
-            <button className="send-task-button" type="submit" aria-label="发送任务" disabled={!content.trim() || !selectedFiles.length || pending}><img src={localAssets.composerSend} alt="" />{pending ? '创建中' : '发送任务'}</button>
+            <button className="send-task-button" type="submit" aria-label="发送任务" disabled={!content.trim() || !selectedFiles.length || pending || Boolean(availabilityMessage)}><img src={localAssets.composerSend} alt="" />{pending ? '创建中' : '发送任务'}</button>
           </div>
           <p className="composer-hint">{selectedFiles.length ? `已选择：${selectedFiles.map((file) => file.name).join('、')}` : '描述任务后上传影像；支持 GeoTIFF / PNG / JPG'}</p>
+          {availabilityMessage && <p className="composer-feedback" role="status">{availabilityMessage}</p>}
           {feedback && <p className="composer-feedback" role="alert">{feedback}</p>}
         </form>
       </section>}
-      {taskActive ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <aside className="evidence-column" aria-label="影像与证据">
+      {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <aside className="evidence-column" aria-label="影像与证据">
         <img className="right-background" src={localAssets.rightBackground} alt="" />
         <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
           <EvidencePreview displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
