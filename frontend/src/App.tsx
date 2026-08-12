@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HomeArtboard, type HomeTaskSubmitRequest } from './components/HomeArtboard';
-import { TaskArtboard } from './components/TaskArtboard';
 import {
   ApiError,
   cancelTask,
@@ -31,11 +30,6 @@ const bootstrapConfig: ApiConfig = {
     : {}),
 };
 
-function taskIdFromPath(): string | null {
-  const match = window.location.pathname.match(/^\/tasks\/([^/]+)$/);
-  return match ? decodeURIComponent(match[1]) : null;
-}
-
 function getBrowserViewport() {
   const visual = window.visualViewport;
   return {
@@ -56,26 +50,22 @@ function autoAssetRoles(assetIds: string[]): AssetReference[] {
 }
 
 export default function App() {
-  const [taskId, setTaskId] = useState(taskIdFromPath);
+  const [taskId, setTaskId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<TaskSnapshot | null>(null);
+  const [creatingTask, setCreatingTask] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
   const cancelRequestedRef = useRef(false);
+  const taskStreamAbortRef = useRef<AbortController | null>(null);
+  const taskRequestVersionRef = useRef(0);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
   const [homeColumns, setHomeColumns] = useState(() => getWideHomeColumns(getBrowserViewport().width));
-  const isTaskPage = Boolean(taskId);
   const taskConfig = useMemo<ApiConfig | null>(() => conversationId
     ? { ...bootstrapConfig, conversationId }
     : null, [conversationId]);
-
-  useEffect(() => {
-    const handle = () => setTaskId(taskIdFromPath());
-    window.addEventListener('popstate', handle);
-    return () => window.removeEventListener('popstate', handle);
-  }, []);
 
   useEffect(() => {
     const updateScale = () => {
@@ -120,40 +110,61 @@ export default function App() {
 
   const submitHomeTask = useCallback(async (request: HomeTaskSubmitRequest) => {
     if (!taskConfig || !sessionId) throw new Error(bootstrapError ?? '正在建立服务会话，请稍后再发送任务。');
-    const files = request.slots.filter((file): file is File => file !== null);
-    const assets = await Promise.all(files.map((file) => uploadAsset(taskConfig, file)));
-    const assetIds = assets.map((asset) => asset.asset_id);
-    const accepted = request.moduleName === 'auto'
-      ? await createMessageTask(taskConfig, {
-        content: request.content,
-        assets: autoAssetRoles(assetIds),
-        clientRequestId: makeClientRequestId(),
-      })
-      : await executeModule(taskConfig, request.moduleName, {
-        clientRequestId: makeClientRequestId(),
-        conversationId: taskConfig.conversationId,
-        assets: assetRolesFor(request.moduleName, assetIds),
-        parameters: parametersFor(request.moduleName, request.content, request.parameterValues),
-      });
-
-    window.history.pushState({}, '', `/tasks/${encodeURIComponent(accepted.task_id)}`);
-    setTaskId(accepted.task_id);
-    return {
-      taskId: accepted.task_id,
-      assetPreviews: [assets[0]?.preview_url ?? null, assets[1]?.preview_url ?? null] as [string | null, string | null],
-    };
+    const requestVersion = ++taskRequestVersionRef.current;
+    setCreatingTask(true);
+    setSnapshot(null);
+    setFeedback(null);
+    try {
+      const files = request.slots.filter((file): file is File => file !== null);
+      const assets = await Promise.all(files.map((file) => uploadAsset(taskConfig, file)));
+      if (requestVersion !== taskRequestVersionRef.current) throw new Error('任务创建已停止。');
+      const assetIds = assets.map((asset) => asset.asset_id);
+      const accepted = request.moduleName === 'auto'
+        ? await createMessageTask(taskConfig, {
+          content: request.content,
+          assets: autoAssetRoles(assetIds),
+          clientRequestId: makeClientRequestId(),
+        })
+        : await executeModule(taskConfig, request.moduleName, {
+          clientRequestId: makeClientRequestId(),
+          conversationId: taskConfig.conversationId,
+          assets: assetRolesFor(request.moduleName, assetIds),
+          parameters: parametersFor(request.moduleName, request.content, request.parameterValues),
+        });
+      if (requestVersion !== taskRequestVersionRef.current) throw new Error('任务创建已停止。');
+      setTaskId(accepted.task_id);
+      return {
+        taskId: accepted.task_id,
+        assetPreviews: [assets[0]?.preview_url ?? null, assets[1]?.preview_url ?? null] as [string | null, string | null],
+      };
+    } finally {
+      if (requestVersion === taskRequestVersionRef.current) setCreatingTask(false);
+    }
   }, [bootstrapError, sessionId, taskConfig]);
+
+  const startNewTask = useCallback(() => {
+    taskStreamAbortRef.current?.abort();
+    taskStreamAbortRef.current = null;
+    taskRequestVersionRef.current += 1;
+    cancelRequestedRef.current = true;
+    setCreatingTask(false);
+    setTaskId(null);
+    setSnapshot(null);
+    setFeedback(null);
+  }, []);
 
   useEffect(() => {
     if (!taskId) { setSnapshot(null); return; }
     cancelRequestedRef.current = false;
     const controller = new AbortController();
+    taskStreamAbortRef.current = controller;
     let lastEventId: number | undefined;
     let reconnectAttempts = 0;
     const load = async () => {
       setFeedback('正在读取任务快照…');
       try {
         let current = await getTask(bootstrapConfig, taskId);
+        if (controller.signal.aborted) return;
         setSnapshot(current);
         setFeedback(isTerminal(current.state) ? '任务状态已同步。' : '已连接任务状态流。');
         let streamError: unknown;
@@ -161,7 +172,7 @@ export default function App() {
           try {
             await streamTaskEvents(bootstrapConfig, taskId, (event) => {
               const update = applyTaskEvent(current, event, lastEventId);
-              if (!update.accepted) return;
+              if (controller.signal.aborted || !update.accepted) return;
               current = update.snapshot;
               lastEventId = update.lastEventId;
               setSnapshot(current);
@@ -169,11 +180,13 @@ export default function App() {
             }, controller.signal, lastEventId);
             if (controller.signal.aborted) return;
             current = await getTask(bootstrapConfig, taskId);
+            if (controller.signal.aborted) return;
             setSnapshot(current);
           } catch (error) {
             if (controller.signal.aborted) return;
             streamError = error;
             current = await getTask(bootstrapConfig, taskId);
+            if (controller.signal.aborted) return;
             setSnapshot(current);
           }
           if (isTerminal(current.state) || current.state === 'cancel_requested' || current.cancel_requested || cancelRequestedRef.current) break;
@@ -195,7 +208,10 @@ export default function App() {
       }
     };
     void load();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      if (taskStreamAbortRef.current === controller) taskStreamAbortRef.current = null;
+    };
   }, [taskId]);
 
   const cancel = useCallback(async () => {
@@ -211,14 +227,5 @@ export default function App() {
     }
   }, [taskId]);
 
-  const screen = useMemo(() => isTaskPage
-    ? <TaskArtboard snapshot={snapshot} onCancel={cancel} feedback={feedback} apiBaseUrl={bootstrapConfig.baseUrl} />
-    : <HomeArtboard onSubmitTask={submitHomeTask} />, [cancel, feedback, isTaskPage, snapshot, submitHomeTask]);
-  if (!isTaskPage) {
-    return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px` } as CSSProperties}>{screen}</div>;
-  }
-
-  return <div className="page-shell legacy-artboard-shell" style={{ '--artboard-scale': viewportTransform.x } as CSSProperties}>
-    <div className="artboard-stage">{screen}</div>
-  </div>;
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} /></div>;
 }

@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../lib/api';
-import { TaskArtboard } from './TaskArtboard';
+import { TaskEvidenceContent, TaskMainContent, taskStatusCopy } from './TaskArtboard';
 
 const snapshot = (overrides: Partial<TaskSnapshot> = {}): TaskSnapshot => ({
   task_id: 'task-live', conversation_id: 'cnv-live', content: '请描述港区影像', assets: [], state: 'running', stage: 'task_started',
@@ -11,14 +11,14 @@ const snapshot = (overrides: Partial<TaskSnapshot> = {}): TaskSnapshot => ({
 
 describe('TaskArtboard', () => {
   it('renders the live backend instruction and requested module while a task is running', () => {
-    render(<TaskArtboard snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+    render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
 
     expect(screen.getByText('请描述港区影像')).toBeTruthy();
-    expect(screen.getAllByText('image_captioning')).toHaveLength(2);
+    expect(screen.getByText('image_captioning')).toBeTruthy();
   });
 
   it('shows a server-controlled source preview while a persisted task is running', () => {
-    const { container } = render(<TaskArtboard snapshot={snapshot({
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       assets: [{ asset_id: 'asset-live', role: 'image' }],
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
@@ -27,7 +27,7 @@ describe('TaskArtboard', () => {
   });
 
   it('selects the requested module from a real nested ExecutionOutcome result', () => {
-    render(<TaskArtboard snapshot={snapshot({
+    render(<TaskMainContent snapshot={snapshot({
       state: 'completed', stage: 'completed',
       result: {
         response: '任务完成', results: [
@@ -42,7 +42,7 @@ describe('TaskArtboard', () => {
   });
 
   it('renders every standard module result for an automatic multi-step outcome', () => {
-    render(<TaskArtboard snapshot={snapshot({
+    render(<TaskMainContent snapshot={snapshot({
       state: 'completed', requested_module: null,
       result: { response: '任务完成', results: [
         { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
@@ -57,13 +57,13 @@ describe('TaskArtboard', () => {
   });
 
   it('shows an explicit empty-result state when an outcome has no usable module result', () => {
-    render(<TaskArtboard snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
+    render(<TaskMainContent snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
 
     expect(screen.getByText('没有可展示的模块结果。')).toBeTruthy();
   });
 
   it('rebuilds temporal evidence previews and result overlays from a persisted task snapshot', () => {
-    const { container } = render(<TaskArtboard snapshot={snapshot({
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       state: 'completed',
       requested_module: 'change_detection',
       assets: [
@@ -88,5 +88,19 @@ describe('TaskArtboard', () => {
     expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
     expect(container.querySelector('.task-evidence-column .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
+  });
+
+  it('derives honest coarse-grained status copy from real task state and stage', () => {
+    expect(taskStatusCopy(null)).toBe('正在创建任务、上传并提交');
+    expect(taskStatusCopy(snapshot({ state: 'queued', stage: 'accepted' }))).toBe('任务已提交，等待模型 Worker');
+    expect(taskStatusCopy(snapshot({ state: 'running', stage: 'composing' }))).toBe('正在整理结果');
+    expect(taskStatusCopy(snapshot({ state: 'running', stage: 'step_running' }))).toBe('模型正在分析影像');
+  });
+
+  it('uses an indeterminate live region without invented progress claims', () => {
+    const { container } = render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByRole('status').textContent).toContain('模型正在分析影像');
+    expect(container.textContent).not.toMatch(/\d+%|剩余时间|00:0/);
   });
 });

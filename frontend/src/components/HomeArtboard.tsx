@@ -4,6 +4,8 @@ import { defaultHomeTask, homeTasks, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceSlots } from './EvidencePreview';
+import { TaskEvidenceContent, TaskMainContent } from './TaskArtboard';
+import type { TaskSnapshot } from '../lib/api';
 
 export type ModuleSelection = ModuleName | 'auto';
 
@@ -21,6 +23,12 @@ export interface HomeTaskSubmitResult {
 
 interface HomeArtboardProps {
   onSubmitTask: (request: HomeTaskSubmitRequest) => Promise<HomeTaskSubmitResult>;
+  taskSnapshot?: TaskSnapshot | null;
+  taskFeedback?: string | null;
+  taskActive?: boolean;
+  onCancelTask?: () => Promise<void>;
+  onNewTask?: () => void;
+  apiBaseUrl?: string;
 }
 
 const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon: string }> = [
@@ -65,7 +73,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '' }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedTask, setSelectedTask] = useState<HomeTaskKey>(defaultHomeTask.key);
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
@@ -157,6 +165,7 @@ export function HomeArtboard({ onSubmitTask }: HomeArtboardProps) {
     setContent('');
     setFeedback(null);
     requestedSlotRef.current = null;
+    onNewTask?.();
   };
 
   const validateEvidence = (): string | undefined => {
@@ -209,11 +218,11 @@ export function HomeArtboard({ onSubmitTask }: HomeArtboardProps) {
     }
   };
 
-  return <main className="dashboard home-dashboard" aria-label="StarVision 新建遥感任务">
+  return <main className="dashboard home-dashboard" aria-label="StarVision 工作台">
     <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle={taskTitle} selectedFileCount={selectedFiles.length} />
     <div className="dashboard-grid">
       <DashboardSidebar mode="home" onNewTask={reset} selectedTask={selectedTask} onTaskSelect={selectTask} />
-      <section className="home-main-column">
+      {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
         <section className="mission-panel" aria-labelledby="mission-title">
           <img className="mission-map" src={localAssets.topography} alt="" />
@@ -235,14 +244,14 @@ export function HomeArtboard({ onSubmitTask }: HomeArtboardProps) {
           <p className="composer-hint">{selectedFiles.length ? `已选择：${selectedFiles.map((file) => file.name).join('、')}` : '描述任务后上传影像；支持 GeoTIFF / PNG / JPG'}</p>
           {feedback && <p className="composer-feedback" role="alert">{feedback}</p>}
         </form>
-      </section>
-      <aside className="evidence-column" aria-label="影像与证据">
+      </section>}
+      {taskActive ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <aside className="evidence-column" aria-label="影像与证据">
         <img className="right-background" src={localAssets.rightBackground} alt="" />
         <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
           <EvidencePreview evidenceMode={evidenceMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
           <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
         </div>
-      </aside>
+      </aside>}
     </div>
   </main>;
 }

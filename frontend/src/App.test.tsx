@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -29,6 +29,13 @@ function upload(container: HTMLElement, files: File[]) {
 function send(container: HTMLElement, content: string) {
   fireEvent.change(container.querySelector<HTMLTextAreaElement>('textarea')!, { target: { value: content } });
   fireEvent.click(container.querySelector<HTMLButtonElement>('button.send-task-button')!);
+}
+
+async function submitImageCaptioning(container: HTMLElement) {
+  await waitFor(() => expect(container.querySelector('select[name="module"]')).toBeTruthy());
+  selectModule(container, 'image_captioning');
+  upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
+  send(container, 'describe image');
 }
 
 function freshBackend(taskId: string) {
@@ -69,7 +76,14 @@ describe('StarVision front-end task workflow', () => {
     upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
     send(container, 'describe image');
 
-    await waitFor(() => expect(window.location.pathname).toBe('/tasks/task-1'));
+    await expect(screen.findByText('describe image')).resolves.toBeTruthy();
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByLabelText('StarVision 工作台')).toBeTruthy();
+    expect(screen.getByText('新建遥感任务')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    expect(window.location.pathname).toBe('/');
+    expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
     const execution = fetchMock.mock.calls.find(([url]) => urlOf(url).includes('/modules/image_captioning/executions')) as unknown as [RequestInfo | URL, RequestInit];
     expect(JSON.parse(execution[1].body as string)).toMatchObject({ conversation_id: 'cnv-live', assets: [{ asset_id: 'asset-1', role: 'image' }] });
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions/current'))).toBe(true);
@@ -85,14 +99,14 @@ describe('StarVision front-end task workflow', () => {
     upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
     send(container, 'what is visible in this image?');
 
-    await waitFor(() => expect(window.location.pathname).toBe('/tasks/task-auto'));
+    await expect(screen.findByText('describe image')).resolves.toBeTruthy();
+    expect(window.location.pathname).toBe('/');
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions'))).toBe(false);
     expect(fetchMock.mock.calls.some(([url, init]) => urlOf(url).endsWith('/api/v1/conversations') && methodOf(init) === 'POST')).toBe(false);
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).includes('/conversations/cnv-live/messages'))).toBe(true);
   });
 
   it('recovers an authoritative final snapshot after terminal SSE and keeps the event id on reconnect', async () => {
-    window.history.replaceState({}, '', '/tasks/task-live');
     let taskReads = 0;
     let streamReads = 0;
     const finalOutcome = { response: '任务完成', results: [{ module_name: 'image_captioning', status: 'success', summary: '完成', data: { caption: '最终权威结果' }, artifacts: [] }] };
@@ -100,6 +114,8 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-live'), 202);
       if (url.endsWith('/api/v1/tasks/task-live')) {
         taskReads += 1;
         return response(snapshot('task-live', taskReads < 3 ? 'running' : 'completed', taskReads < 3 ? {} : finalOutcome));
@@ -112,7 +128,8 @@ describe('StarVision front-end task workflow', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const { findByText } = render(<App />);
+    const { container, findByText } = render(<App />);
+    await submitImageCaptioning(container);
     await waitFor(() => expect(streamReads).toBe(2));
     const reconnect = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/events'))[1] as unknown as [RequestInfo | URL, RequestInit];
     expect(reconnect[1].headers).toMatchObject({ 'Last-Event-ID': '7' });
@@ -121,7 +138,6 @@ describe('StarVision front-end task workflow', () => {
   });
 
   it('reconnects once after a non-abort SSE network error', async () => {
-    window.history.replaceState({}, '', '/tasks/task-reconnect');
     let taskReads = 0;
     let streamReads = 0;
     const finalOutcome = { response: '任务完成', results: [{ module_name: 'image_captioning', status: 'success', summary: '完成', data: { caption: '重连后的权威结果' }, artifacts: [] }] };
@@ -129,6 +145,8 @@ describe('StarVision front-end task workflow', () => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-reconnect'), 202);
       if (url.endsWith('/api/v1/tasks/task-reconnect')) {
         taskReads += 1;
         return response(snapshot('task-reconnect', taskReads < 3 ? 'running' : 'completed', taskReads < 3 ? {} : finalOutcome));
@@ -142,19 +160,21 @@ describe('StarVision front-end task workflow', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const { findByText } = render(<App />);
+    const { container, findByText } = render(<App />);
+    await submitImageCaptioning(container);
     await waitFor(() => expect(streamReads).toBe(2));
     await expect(findByText('重连后的权威结果')).resolves.toBeTruthy();
     expect(taskReads).toBeGreaterThanOrEqual(3);
   });
 
   it('stops after the reconnect budget when consecutive EOF snapshots remain nonterminal', async () => {
-    window.history.replaceState({}, '', '/tasks/task-eof');
     let streamReads = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-eof'), 202);
       if (url.endsWith('/api/v1/tasks/task-eof')) return response(snapshot('task-eof', 'running'));
       if (url.endsWith('/api/v1/tasks/task-eof/events')) {
         streamReads += 1;
@@ -166,7 +186,8 @@ describe('StarVision front-end task workflow', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const { findByText } = render(<App />);
+    const { container, findByText } = render(<App />);
+    await submitImageCaptioning(container);
     await expect(findByText('任务状态流重连失败，已回读最新任务快照。')).resolves.toBeTruthy();
     expect(streamReads).toBe(2);
     const reconnect = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/events'))[1] as unknown as [RequestInfo | URL, RequestInit];
@@ -174,13 +195,14 @@ describe('StarVision front-end task workflow', () => {
   });
 
   it('does not reconnect the event stream after a cancellation event', async () => {
-    window.history.replaceState({}, '', '/tasks/task-cancelled');
     let streamReads = 0;
     let taskReads = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-cancelled'), 202);
       if (url.endsWith('/api/v1/tasks/task-cancelled')) {
         taskReads += 1;
         return response(snapshot('task-cancelled', taskReads === 1 ? 'running' : 'cancel_requested'));
@@ -193,18 +215,20 @@ describe('StarVision front-end task workflow', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    render(<App />);
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
     await waitFor(() => expect(streamReads).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(streamReads).toBe(1);
   });
 
   it('cancels a running backend task through its owned task endpoint', async () => {
-    window.history.replaceState({}, '', '/tasks/task-cancel');
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-cancel'), 202);
       if (url.endsWith('/api/v1/tasks/task-cancel')) return response(snapshot('task-cancel', 'running'));
       if (url.endsWith('/api/v1/tasks/task-cancel/events')) return openSse();
       if (url.endsWith('/api/v1/tasks/task-cancel/cancel')) return response({ ...snapshot('task-cancel', 'cancel_requested'), cancel_requested: true });
@@ -212,9 +236,69 @@ describe('StarVision front-end task workflow', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const { container } = render(<App />);
-    const stop = container.querySelector<HTMLButtonElement>('button.stop-task-button')!;
-    await waitFor(() => expect(stop.disabled).toBe(false));
-    fireEvent.click(stop);
+    await submitImageCaptioning(container);
+    let stop: HTMLButtonElement | null = null;
+    await waitFor(() => { stop = container.querySelector<HTMLButtonElement>('button.stop-task-button'); expect(stop?.disabled).toBe(false); });
+    fireEvent.click(stop!);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/tasks/task-cancel/cancel'))).toBe(true));
+  });
+
+  it('ignores a late snapshot from the previous task after starting a new task', async () => {
+    let executionCount = 0;
+    let releaseOldSnapshot!: (value: Response) => void;
+    const oldSnapshot = new Promise<Response>((resolve) => { releaseOldSnapshot = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) {
+        executionCount += 1;
+        return response(accepted(executionCount === 1 ? 'task-old' : 'task-new'), 202);
+      }
+      if (url.endsWith('/api/v1/tasks/task-old')) return oldSnapshot;
+      if (url.endsWith('/api/v1/tasks/task-new')) return response({ ...snapshot('task-new', 'running'), content: 'new task' });
+      if (url.endsWith('/api/v1/tasks/task-new/events')) return openSse();
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+    await waitFor(() => expect(container.querySelector('button.stop-task-button')).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    await submitImageCaptioning(container);
+    await expect(screen.findByText('new task')).resolves.toBeTruthy();
+
+    releaseOldSnapshot(response({ ...snapshot('task-old'), content: 'old task' }));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(screen.queryByText('old task')).toBeNull();
+    expect(screen.getByText('new task')).toBeTruthy();
+  });
+
+  it('shows honest creation feedback and ignores a late acceptance after starting over', async () => {
+    let releaseAcceptance!: (value: Response) => void;
+    const acceptance = new Promise<Response>((resolve) => { releaseAcceptance = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return acceptance;
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+    await expect(screen.findByText('正在创建任务、上传并提交')).resolves.toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: '遥感任务描述' }).value).toBe('');
+
+    releaseAcceptance(response(accepted('task-too-late'), 202));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(screen.queryByText('task-too-late')).toBeNull();
+    expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/');
   });
 });
