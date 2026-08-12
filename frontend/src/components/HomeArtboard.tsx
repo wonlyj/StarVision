@@ -152,9 +152,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     setFeedback(null);
   };
 
-  const selectTask = (key: HomeTaskKey) => applyModule(homeTasks[key].module, key);
-
-  const reset = () => {
+  const resetLocal = () => {
     const task = defaultHomeTask;
     invalidatePendingRequest();
     setSelectedTask(task.key);
@@ -165,7 +163,19 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     setContent('');
     setFeedback(null);
     requestedSlotRef.current = null;
+  };
+
+  const reset = () => {
+    resetLocal();
     onNewTask?.();
+  };
+
+  const selectTask = (key: HomeTaskKey) => {
+    if (taskActive) {
+      resetLocal();
+      onNewTask?.();
+    }
+    applyModule(homeTasks[key].module, key);
   };
 
   const validateEvidence = (): string | undefined => {

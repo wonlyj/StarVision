@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { HomeArtboard } from './HomeArtboard';
 
@@ -22,6 +23,27 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('starts a fresh preselected edit flow when a task shortcut is clicked from task mode', () => {
+    const onNewTask = vi.fn();
+    function ControlledHome() {
+      const [taskActive, setTaskActive] = useState(true);
+      return <HomeArtboard
+        onSubmitTask={vi.fn()}
+        taskActive={taskActive}
+        taskSnapshot={null}
+        taskFeedback={null}
+        onNewTask={() => { onNewTask(); setTaskActive(false); }}
+      />;
+    }
+    const { container } = render(<ControlledHome />);
+
+    fireEvent.click(screen.getByRole('button', { name: /目标定位与计数/ }));
+
+    expect(onNewTask).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('object_counting');
+  });
+
   it('shows eight explicit modules and presets the count shortcut to object_counting', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
 
