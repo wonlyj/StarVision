@@ -60,6 +60,7 @@ export default function App() {
   const cancelRequestedRef = useRef(false);
   const taskStreamAbortRef = useRef<AbortController | null>(null);
   const taskRequestVersionRef = useRef(0);
+  const taskIdRef = useRef<string | null>(null);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
   const [homeColumns, setHomeColumns] = useState(() => getWideHomeColumns(getBrowserViewport().width));
@@ -132,6 +133,7 @@ export default function App() {
           parameters: parametersFor(request.moduleName, request.content, request.parameterValues),
         });
       if (requestVersion !== taskRequestVersionRef.current) throw new Error('任务创建已停止。');
+      taskIdRef.current = accepted.task_id;
       setTaskId(accepted.task_id);
       return {
         taskId: accepted.task_id,
@@ -146,6 +148,7 @@ export default function App() {
     taskStreamAbortRef.current?.abort();
     taskStreamAbortRef.current = null;
     taskRequestVersionRef.current += 1;
+    taskIdRef.current = null;
     cancelRequestedRef.current = true;
     setCreatingTask(false);
     setTaskId(null);
@@ -216,13 +219,18 @@ export default function App() {
 
   const cancel = useCallback(async () => {
     if (!taskId) return;
+    const cancellingTaskId = taskId;
+    const requestVersion = taskRequestVersionRef.current;
+    const isCurrentTask = () => taskRequestVersionRef.current === requestVersion && taskIdRef.current === cancellingTaskId;
     setFeedback('正在请求停止任务…');
     try {
-      const next = await cancelTask(bootstrapConfig, taskId);
+      const next = await cancelTask(bootstrapConfig, cancellingTaskId);
+      if (!isCurrentTask()) return;
       cancelRequestedRef.current = next.cancel_requested || next.state === 'cancel_requested' || next.state === 'cancelled';
       setSnapshot(next);
       setFeedback(next.cancel_requested ? '已向后端提交停止请求，Worker 会在安全边界结束。' : '任务已停止。');
     } catch (error) {
+      if (!isCurrentTask()) return;
       setFeedback(error instanceof ApiError ? error.message : '停止请求未能发送。');
     }
   }, [taskId]);

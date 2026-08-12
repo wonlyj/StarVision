@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -241,6 +241,54 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => { stop = container.querySelector<HTMLButtonElement>('button.stop-task-button'); expect(stop?.disabled).toBe(false); });
     fireEvent.click(stop!);
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/tasks/task-cancel/cancel'))).toBe(true));
+  });
+
+  it('ignores a late cancellation response after starting a new task', async () => {
+    let executionCount = 0;
+    let releaseCancellation!: (value: Response) => void;
+    const cancellation = new Promise<Response>((resolve) => { releaseCancellation = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) {
+        executionCount += 1;
+        return response(accepted(executionCount === 1 ? 'task-cancel-late' : 'task-after-cancel'), 202);
+      }
+      if (url.endsWith('/api/v1/tasks/task-cancel-late')) return response(snapshot('task-cancel-late', 'running'));
+      if (url.endsWith('/api/v1/tasks/task-cancel-late/events')) return openSse();
+      if (url.endsWith('/api/v1/tasks/task-cancel-late/cancel')) return cancellation;
+      if (url.endsWith('/api/v1/tasks/task-after-cancel')) return response({ ...snapshot('task-after-cancel', 'running'), content: 'new instruction' });
+      if (url.endsWith('/api/v1/tasks/task-after-cancel/events')) return openSse();
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+    const stop = await waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>('button.stop-task-button');
+      expect(button?.disabled).toBe(false);
+      return button!;
+    });
+    fireEvent.click(stop);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/tasks/task-cancel-late/cancel'))).toBe(true));
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    selectModule(container, 'image_captioning');
+    const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: '遥感任务描述' });
+    fireEvent.change(editor, { target: { value: 'new instruction' } });
+    upload(container, [new File(['new scene'], 'new-scene.png', { type: 'image/png' })]);
+    fireEvent.click(container.querySelector<HTMLButtonElement>('button.send-task-button')!);
+    await expect(screen.findByText('new instruction')).resolves.toBeTruthy();
+
+    await act(async () => {
+      releaseCancellation(response({ ...snapshot('task-cancel-late', 'cancel_requested'), cancel_requested: true }));
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(screen.getByText('new instruction')).toBeTruthy();
+    expect(screen.queryByText('已向后端提交停止请求，Worker 会在安全边界结束。')).toBeNull();
+    expect(screen.queryByText('task-cancel-late')).toBeNull();
   });
 
   it('ignores a late snapshot from the previous task after starting a new task', async () => {
