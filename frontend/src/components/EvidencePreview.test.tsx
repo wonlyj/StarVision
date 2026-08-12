@@ -246,6 +246,45 @@ describe('EvidencePreview', () => {
     expect(container.querySelector('.evidence-mask')).toBeNull();
   });
 
+  it('resets a failed semantic output when its controlled artifact URL changes', () => {
+    const props = {
+      displayMode: 'single' as const,
+      slots: [file('scene.png'), null] as [File | null, File | null],
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-bad/content' }}
+    />);
+
+    fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
+    expect(screen.getByText('语义分割结果加载失败')).toBeTruthy();
+
+    rerender(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-good/content' }}
+    />);
+    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('/api/v1/artifacts/segment-good/content');
+    fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.getByText('语义分割结果加载失败')).toBeTruthy();
+
+    rerender(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation', maskUrl: 'file:///C:/private/segment.png' }}
+    />);
+    expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
+    expect(screen.getByText('暂无可用的语义分割结果')).toBeTruthy();
+
+    rerender(<EvidencePreview
+      {...props}
+      presentation={{ module: 'semantic_segmentation' }}
+    />);
+    expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
+    expect(screen.getByText('暂无可用的语义分割结果')).toBeTruthy();
+  });
+
   it('replaces a semantic output that fails to load with a clear failure notice', () => {
     render(<EvidencePreview
       displayMode="single"

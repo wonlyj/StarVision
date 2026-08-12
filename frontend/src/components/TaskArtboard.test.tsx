@@ -202,9 +202,9 @@ describe('TaskArtboard', () => {
     expect(container.textContent).not.toContain('asset-unused');
   });
 
-  it('keeps a failed semantic outcome visible when no output artifact was produced', () => {
+  it('keeps a failed explicit semantic outcome visible when no output artifact was produced', () => {
     render(<TaskEvidenceContent snapshot={snapshot({
-      state: 'completed', requested_module: null,
+      state: 'completed', requested_module: 'semantic_segmentation',
       assets: [{ asset_id: 'asset-segmented', role: 'image' }],
       result: { response: '任务完成', results: [
         { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
@@ -214,6 +214,35 @@ describe('TaskArtboard', () => {
 
     expect(screen.getByText('语义分割未生成可用结果')).toBeTruthy();
     expect(screen.getByText('模型输出')).toBeTruthy();
+  });
+
+  it('prefers a successful change mask over a failed semantic result for an automatic task', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      assets: [{ asset_id: 'asset-before', role: 'image' }, { asset_id: 'asset-after', role: 'image' }],
+      result: { response: '任务完成', results: [
+        { module_name: 'semantic_segmentation', status: 'failed', summary: '分割失败', data: {}, artifacts: [] },
+        { module_name: 'change_detection', status: 'success', summary: '变化检测完成', data: {}, artifacts: [{ artifact_id: 'change-mask', kind: 'change_mask' }] },
+      ] },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/change-mask/content');
+    expect(screen.getByText('变化检测掩膜')).toBeTruthy();
+    expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
+  });
+
+  it('prefers successful grounding annotations over a failed semantic result for an automatic task', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      assets: [{ asset_id: 'asset-scene', role: 'image' }],
+      result: { response: '任务完成', results: [
+        { module_name: 'semantic_segmentation', status: 'failed', summary: '分割失败', data: {}, artifacts: [] },
+        { module_name: 'visual_grounding', status: 'partial', summary: '定位到候选区域', data: { annotations: [{ label: '候选建筑', box: [0.1, 0.2, 0.3, 0.4] }] }, artifacts: [] },
+      ] },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByLabelText('候选建筑')).toBeTruthy();
+    expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
 
   it('derives honest coarse-grained status copy from real task state and stage', () => {

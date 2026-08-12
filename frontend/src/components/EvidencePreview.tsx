@@ -132,6 +132,11 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
 
 function SemanticOutputFrame({ url, status, summary }: { url?: string; status?: string; summary?: string }) {
   const [outputFailed, setOutputFailed] = useState(false);
+
+  useEffect(() => {
+    setOutputFailed(false);
+  }, [url]);
+
   const fallback = outputFailed
     ? '语义分割结果加载失败'
     : status === 'failed'

@@ -73,9 +73,18 @@ function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
 
 function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
   const presentations = results.map((result) => toResultPresentation(result, apiBaseUrl));
-  const segmentation = presentations.find((presentation) => presentation.module === 'semantic_segmentation');
-  if (segmentation) return segmentation;
-  return presentations.find((presentation) => presentation.maskUrl || presentation.annotations?.length) ?? presentations[0] ?? null;
+  const usableStatus = (status: string | undefined) => status === 'success' || status === 'partial';
+  const usableVisual = presentations.find((presentation) => (
+    usableStatus(presentation.status)
+    && (presentation.maskUrl || presentation.annotations?.length)
+  ));
+  const usableSegmentation = presentations.find((presentation) => (
+    presentation.module === 'semantic_segmentation'
+    && usableStatus(presentation.status)
+    && presentation.maskUrl
+  ));
+  const segmentationFallback = presentations.find((presentation) => presentation.module === 'semantic_segmentation');
+  return usableSegmentation ?? usableVisual ?? segmentationFallback ?? presentations[0] ?? null;
 }
 
 export function taskStatusCopy(snapshot: TaskSnapshot | null): string {
