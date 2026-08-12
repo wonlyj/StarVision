@@ -1,0 +1,81 @@
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
+
+describe('DashboardSidebar module shortcuts', () => {
+  const shortcuts = [
+    ['change_detection', '变化检测'],
+    ['change_captioning', '变化描述'],
+    ['image_captioning', '影像描述'],
+    ['visual_qa', '视觉问答'],
+    ['visual_grounding', '视觉定位'],
+    ['object_counting', '目标计数'],
+    ['scene_classification', '场景分类'],
+    ['semantic_segmentation', '语义分割'],
+  ] as const;
+
+  it('exposes exactly eight named module buttons in task navigation', () => {
+    render(<DashboardSidebar mode="home" />);
+
+    const moduleButtons = shortcuts.map(([, label]) => screen.getByRole('button', { name: `选择${label}模块` }));
+    expect(moduleButtons).toHaveLength(8);
+    expect(screen.getByRole('button', { name: '新建遥感任务' })).not.toBe(moduleButtons[0]);
+  });
+
+  it('announces selection and dispatches the selected module', () => {
+    const onModuleSelect = vi.fn();
+    render(<DashboardSidebar mode="home" selectedModule="visual_grounding" onModuleSelect={onModuleSelect} />);
+
+    const selected = screen.getByRole('button', { name: '选择视觉定位模块' });
+    expect(selected.getAttribute('aria-pressed')).toBe('true');
+    expect(selected.getAttribute('data-module')).toBe('visual_grounding');
+
+    fireEvent.click(screen.getByRole('button', { name: '选择语义分割模块' }));
+    expect(onModuleSelect).toHaveBeenCalledWith('semantic_segmentation');
+  });
+
+  it('keeps deterministic icon sizing hooks for count and visual question answering', () => {
+    const { container } = render(<DashboardSidebar mode="home" />);
+
+    expect(container.querySelector('.scene-icon--count')).not.toBeNull();
+    expect(container.querySelector('.scene-icon--vqa')).not.toBeNull();
+  });
+});
+
+describe('DashboardHeader resource status', () => {
+  it('opens and closes a non-blocking panel without changing the provided resource context', () => {
+    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle="新建双时相变化分析任务" selectedFileCount={2} />);
+    const trigger = screen.getByRole('button', { name: '资源舱' });
+
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole('dialog', { name: '资源状态' });
+    expect(dialog.textContent).toContain('新建双时相变化分析任务');
+    expect(dialog.textContent).toContain('已选择影像 2 个');
+    expect(dialog.textContent).toContain('image_captioning');
+    expect(dialog.textContent).toContain('change_captioning');
+    expect(dialog.textContent).toContain('change_detection');
+    expect(dialog.textContent).toContain('visual_qa');
+    expect(dialog.textContent).toContain('visual_grounding');
+    expect(dialog.textContent).toContain('object_counting');
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭资源状态' }));
+    expect(screen.queryByRole('dialog', { name: '资源状态' })).toBeNull();
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it('moves focus into the panel and restores it to the trigger after Escape', () => {
+    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" />);
+    const trigger = screen.getByRole('button', { name: '资源舱' });
+
+    trigger.focus();
+    fireEvent.click(trigger);
+    const closeButton = screen.getByRole('button', { name: '关闭资源状态' });
+    expect(document.activeElement).toBe(closeButton);
+
+    fireEvent.keyDown(closeButton, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: '资源状态' })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+});

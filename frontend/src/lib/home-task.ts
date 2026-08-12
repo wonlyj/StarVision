@@ -37,6 +37,23 @@ export const homeTasks = {
 
 export const defaultHomeTask = homeTasks.change;
 
+export interface QuickModuleEntry {
+  module: ModuleName;
+  label: string;
+  detail: string;
+}
+
+export const quickModuleEntries: QuickModuleEntry[] = [
+  { module: 'change_detection', label: '变化检测', detail: '检测双时相变化' },
+  { module: 'change_captioning', label: '变化描述', detail: '描述双时相变化' },
+  { module: 'image_captioning', label: '影像描述', detail: '生成单张影像描述' },
+  { module: 'visual_qa', label: '视觉问答', detail: '基于影像回答' },
+  { module: 'visual_grounding', label: '视觉定位', detail: '定位指定地物' },
+  { module: 'object_counting', label: '目标计数', detail: '框选并统计目标' },
+  { module: 'scene_classification', label: '场景分类', detail: '识别影像场景' },
+  { module: 'semantic_segmentation', label: '语义分割', detail: '分割影像地物' },
+];
+
 export const additionalModules: ModuleName[] = [
   'image_captioning',
   'visual_grounding',

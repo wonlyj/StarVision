@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, useRef, useState } from 'react';
 import { localAssets } from '../assets';
-import { defaultHomeTask, homeTasks, type HomeTaskKey } from '../lib/home-task';
+import { defaultHomeTask, homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceSlots } from './EvidencePreview';
@@ -37,18 +37,7 @@ const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon:
   { key: 'count', title: '目标计数', text: '统计图中飞机数量，并在右侧影像中标注位置', icon: localAssets.cardCount },
 ];
 
-const moduleLabels: Record<ModuleName, string> = {
-  change_detection: '变化检测',
-  change_captioning: '变化描述',
-  image_captioning: '影像描述',
-  visual_qa: '视觉问答',
-  visual_grounding: '视觉定位',
-  object_counting: '目标计数',
-  scene_classification: '场景分类',
-  semantic_segmentation: '语义分割',
-};
-
-const moduleNames = Object.keys(moduleLabels) as ModuleName[];
+const moduleLabels = Object.fromEntries(quickModuleEntries.map(({ module, label }) => [module, label])) as Record<ModuleName, string>;
 const emptyEvidenceSlots = (): EvidenceSlots => [null, null];
 const defaultsFor = (moduleName: ModuleName): Record<string, unknown> => ({ ...moduleFormFor(moduleName).defaults });
 
@@ -75,7 +64,6 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
 
 export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '' }: HomeArtboardProps) {
   const [content, setContent] = useState('');
-  const [selectedTask, setSelectedTask] = useState<HomeTaskKey>(defaultHomeTask.key);
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
   const [evidenceSlots, setEvidenceSlots] = useState<EvidenceSlots>(emptyEvidenceSlots);
@@ -95,10 +83,9 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     setPending(false);
   };
 
-  const applyModule = (moduleName: ModuleSelection, presetTask?: HomeTaskKey) => {
+  const applyModule = (moduleName: ModuleSelection) => {
     invalidatePendingRequest();
     setSelectedModule(moduleName);
-    if (presetTask) setSelectedTask(presetTask);
     setParameterValues(moduleName === 'auto' ? {} : defaultsFor(moduleName));
     setEvidenceSlots((slots) => evidenceModeFor(moduleName) === 'single' ? [slots[0], null] : slots);
     setAssetPreviews((previews) => evidenceModeFor(moduleName) === 'single' ? [previews[0], null] : previews);
@@ -155,7 +142,6 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   const resetLocal = () => {
     const task = defaultHomeTask;
     invalidatePendingRequest();
-    setSelectedTask(task.key);
     setSelectedModule(task.module);
     setParameterValues(defaultsFor(task.module));
     setEvidenceSlots(emptyEvidenceSlots());
@@ -175,7 +161,15 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
       resetLocal();
       onNewTask?.();
     }
-    applyModule(homeTasks[key].module, key);
+    applyModule(homeTasks[key].module);
+  };
+
+  const selectQuickModule = (moduleName: ModuleName) => {
+    if (taskActive) {
+      resetLocal();
+      onNewTask?.();
+    }
+    applyModule(moduleName);
   };
 
   const validateEvidence = (): string | undefined => {
@@ -231,7 +225,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   return <main className="dashboard home-dashboard" aria-label="StarVision 工作台">
     <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle={taskTitle} selectedFileCount={selectedFiles.length} />
     <div className="dashboard-grid">
-      <DashboardSidebar mode="home" onNewTask={reset} selectedTask={selectedTask} onTaskSelect={selectTask} />
+      <DashboardSidebar mode="home" onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} />
       {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
         <section className="mission-panel" aria-labelledby="mission-title">
@@ -242,7 +236,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
           </div>
         </section>
         <form className="task-composer-panel" onSubmit={submit}>
-          <div className="module-config"><label>执行模块<select name="module" value={selectedModule} onChange={(event) => applyModule(event.target.value as ModuleSelection)}><option value="auto">自动路由（自然语言）</option>{moduleNames.map((moduleName) => <option key={moduleName} value={moduleName}>{moduleLabels[moduleName]}</option>)}</select></label>
+          <div className="module-config"><label>执行模块<select name="module" value={selectedModule} onChange={(event) => applyModule(event.target.value as ModuleSelection)}><option value="auto">自动路由（自然语言）</option>{quickModuleEntries.map(({ module, label }) => <option key={module} value={module}>{label}</option>)}</select></label>
             {explicitForm ? <div className="module-parameter-fields">{explicitForm.fields.map((field) => <ParameterField key={field.name} field={field} value={parameterValues[field.name]} onChange={(value) => setParameterValues((values) => ({ ...values, [field.name]: value }))} />)}</div> : null}
           </div>
           <textarea aria-label="遥感任务描述" value={content} onChange={(event) => { invalidatePendingRequest(); setContent(event.target.value); setFeedback(null); }} placeholder="描述你的遥感任务…" />

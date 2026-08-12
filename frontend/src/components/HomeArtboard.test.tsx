@@ -23,6 +23,16 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('links every sidebar module shortcut to the existing module form defaults', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '选择场景分类模块' }));
+
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('scene_classification');
+    expect(container.querySelector<HTMLInputElement>('input[name="top_k"]')?.value).toBe('5');
+    expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.multiple).toBe(false);
+  });
+
   it('starts a fresh preselected edit flow when a task shortcut is clicked from task mode', () => {
     const onNewTask = vi.fn();
     function ControlledHome() {
@@ -37,11 +47,27 @@ describe('HomeArtboard module task construction', () => {
     }
     const { container } = render(<ControlledHome />);
 
-    fireEvent.click(screen.getByRole('button', { name: /目标定位与计数/ }));
+    fireEvent.click(screen.getByRole('button', { name: '选择目标计数模块' }));
 
     expect(onNewTask).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
     expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('object_counting');
+  });
+
+  it('resets files and errors when a new remote-sensing task is started', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    selectModule(container, 'object_counting');
+    upload(container, [image('scene.png')]);
+    taskText(container, 'count objects');
+    submit(container);
+    expect(screen.getByRole('alert')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('change_captioning');
+    expect(container.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('');
+    expect(container.querySelector('.evidence-source-image')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('returns a terminal task to the editor through the shared new-task handler', () => {
