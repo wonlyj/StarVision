@@ -36,6 +36,7 @@ function ImageFrame({
   annotations,
   maskUrl,
   maskAlt,
+  imageAlt,
   onSelect,
   onRemove,
 }: {
@@ -45,6 +46,7 @@ function ImageFrame({
   annotations: ResultAnnotation[];
   maskUrl?: string;
   maskAlt: string;
+  imageAlt?: string;
   onSelect: () => void;
   onRemove?: () => void;
 }) {
@@ -68,7 +70,7 @@ function ImageFrame({
   return <figure className="evidence-image-frame">
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="cover">
-        {displayUrl && !previewFailed ? <img className="evidence-source-image" src={displayUrl} alt={`${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
+        {displayUrl && !previewFailed ? <img className="evidence-source-image" src={displayUrl} alt={imageAlt ?? `${label}输入影像`} onError={() => setPreviewFailed(true)} /> : <div className="evidence-image-fallback"><span>当前浏览器无法直接预览此文件</span><small>{file.name}</small></div>}
         {maskUrl ? <img className="evidence-mask" src={maskUrl} alt={maskAlt} /> : null}
         {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
       </div>
@@ -89,20 +91,23 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
 export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
   const temporal = displayMode === 'explicit-temporal';
   const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
-  const maskAlt = presentation?.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化检测掩膜';
+  const semanticComparison = presentation?.module === 'semantic_segmentation';
+  const maskAlt = presentation?.module === 'change_detection' ? '变化检测掩膜' : '分析掩膜';
+  const layerLabel = presentation?.module === 'change_detection' ? '变化检测掩膜' : '分析掩膜';
   const populatedSlots = ([0, 1] as const).filter((index) => slots[index] !== null);
-  const visibleSlots: Array<[File | null, string, 0 | 1]> = temporal
+  const sourceSlots: Array<[File | null, string, 0 | 1]> = temporal
     ? [[slots[0], '前时相', 0], [slots[1], '后时相', 1]]
     : displayMode === 'generic'
       ? populatedSlots.length === 2
         ? populatedSlots.map((index, position) => [slots[index], `输入影像 ${position + 1}`, index])
         : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]]
       : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]];
+  const visibleSlots = semanticComparison ? sourceSlots.slice(0, 1) : sourceSlots;
   const maskImageIndex = presentation?.module === 'change_detection' && visibleSlots.some(([, , index]) => index === 1)
     ? 1
     : visibleSlots[0][2];
 
-  return <section className={`evidence-preview evidence-preview--${visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
+  return <section className={`evidence-preview evidence-preview--${semanticComparison ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
       <div><small>已加载证据</small><strong>{temporal ? '双时相输入影像' : '输入影像'}</strong></div>
     </header>
@@ -113,14 +118,36 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         label={label}
         sourceUrl={assetPreviewUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
         annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : visibleSlots[0][2])) === index)}
-        maskUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
+        maskUrl={!semanticComparison && maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt={maskAlt}
+        imageAlt={semanticComparison ? '输入影像' : undefined}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
+      {semanticComparison ? <SemanticOutputFrame url={maskUrl} status={presentation.status} summary={presentation.summary} /> : null}
     </div>
-    {maskUrl && <p className="evidence-layer-label">变化掩膜</p>}
+    {!semanticComparison && maskUrl && <p className="evidence-layer-label">{layerLabel}</p>}
   </section>;
+}
+
+function SemanticOutputFrame({ url, status, summary }: { url?: string; status?: string; summary?: string }) {
+  const [outputFailed, setOutputFailed] = useState(false);
+  const fallback = outputFailed
+    ? '语义分割结果加载失败'
+    : status === 'failed'
+      ? '语义分割未生成可用结果'
+      : '暂无可用的语义分割结果';
+
+  return <figure className="evidence-image-frame evidence-result-frame">
+    <div className="evidence-image-viewport">
+      <div className="evidence-image-stage" data-image-fit="contain">
+        {url && !outputFailed
+          ? <img className="evidence-result-image" src={url} alt="语义分割结果" onError={() => setOutputFailed(true)} />
+          : <div className="evidence-image-fallback evidence-result-fallback"><span>{fallback}</span></div>}
+      </div>
+    </div>
+    <figcaption><b>模型输出</b><span>{summary || '语义分割结果'}</span></figcaption>
+  </figure>;
 }
 
 function assetPreviewUrl(value: string | undefined, apiBaseUrl: string | undefined): string | undefined {

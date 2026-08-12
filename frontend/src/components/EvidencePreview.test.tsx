@@ -195,32 +195,93 @@ describe('EvidencePreview', () => {
     expect(container.querySelector('.evidence-source-image')?.getAttribute('src')).not.toBe('/api/v1/assets/asset-1/content');
   });
 
-  it('keeps landscape and portrait image overlays in their shared cover stages', () => {
-    const { container } = render(<>
-      <EvidencePreview
-        displayMode="single"
-        slots={[file('landscape-200x100.png'), null]}
-        assetPreviews={['/api/v1/assets/landscape/preview', null]}
-        onSelectSlot={vi.fn()}
-        presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
-      />
-      <EvidencePreview
-        displayMode="single"
-        slots={[file('portrait-100x200.png'), null]}
-        assetPreviews={['/api/v1/assets/portrait/preview', null]}
-        onSelectSlot={vi.fn()}
-        presentation={{ module: 'change_detection', maskUrl: '/api/v1/artifacts/change-1/content', annotations: [{ label: 'portrait', point: [0.5, 0.5] }] }}
-      />
-    </>);
+  it('renders semantic segmentation input and controlled output as peer figures without an overlay', () => {
+    const { container } = render(<EvidencePreview
+      displayMode="single"
+      slots={[file('landscape-200x100.png'), null]}
+      assetPreviews={['/api/v1/assets/landscape/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', summary: '建筑与道路分割完成', maskUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
+    />);
 
-    const stages = container.querySelectorAll('.evidence-image-stage[data-image-fit="cover"]');
-    expect(stages).toHaveLength(2);
-    stages.forEach((stage) => {
-      expect(stage.querySelector('.evidence-source-image')).toBeTruthy();
-      expect(stage.querySelector('.evidence-mask')).toBeTruthy();
-      expect(stage.querySelector('.evidence-annotation-box, .evidence-annotation-point')).toBeTruthy();
-    });
-    expect(container.querySelector('.evidence-mask')?.getAttribute('alt')).toBe('\u8bed\u4e49\u5206\u5272\u63a9\u819c');
+    const frames = container.querySelectorAll('.evidence-preview-images > .evidence-image-frame');
+    const input = screen.getByRole('img', { name: '输入影像' });
+    const output = screen.getByRole('img', { name: '语义分割结果' });
+    expect(frames).toHaveLength(2);
+    expect(input.getAttribute('src')).toBe('/api/v1/assets/landscape/preview');
+    expect(output.getAttribute('src')).toBe('/api/v1/artifacts/segment-1/content');
+    expect(input.closest('.evidence-image-frame')).toBe(frames[0]);
+    expect(output.closest('.evidence-image-frame')).toBe(frames[1]);
+    expect(frames[0].querySelector('.evidence-mask')).toBeNull();
+    expect(screen.getByLabelText('landscape').closest('.evidence-image-viewport')).toBe(input.closest('.evidence-image-viewport'));
+    expect(screen.getByText('模型输出')).toBeTruthy();
+  });
+
+  it('limits a semantic comparison to one source even if generic evidence contains two images', () => {
+    const { container } = render(<EvidencePreview
+      displayMode="generic"
+      slots={[file('first.png'), file('second.png')]}
+      assetPreviews={['/api/v1/assets/first/preview', '/api/v1/assets/second/preview']}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+    />);
+
+    expect(container.querySelectorAll('.evidence-preview-images > .evidence-image-frame')).toHaveLength(2);
+    expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('/api/v1/assets/first/preview');
+    expect(container.textContent).not.toContain('second.png');
+  });
+
+  it('shows an honest semantic output fallback for an unusable artifact URL', () => {
+    const { container } = render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/scene/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', status: 'failed', maskUrl: 'file:///C:/private/segment.png' }}
+    />);
+
+    expect(container.querySelectorAll('.evidence-preview-images > .evidence-image-frame')).toHaveLength(2);
+    expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
+    expect(screen.getByText('语义分割未生成可用结果')).toBeTruthy();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+  });
+
+  it('replaces a semantic output that fails to load with a clear failure notice', () => {
+    render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/scene/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-1/content' }}
+    />);
+
+    fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
+    expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
+    expect(screen.getByText('语义分割结果加载失败')).toBeTruthy();
+  });
+
+  it('keeps non-semantic overlays in their shared cover stage and labels them by module', () => {
+    const { container, rerender } = render(<EvidencePreview
+      displayMode="single"
+      slots={[file('portrait-100x200.png'), null]}
+      assetPreviews={['/api/v1/assets/portrait/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'change_detection', maskUrl: '/api/v1/artifacts/change-1/content', annotations: [{ label: 'portrait', point: [0.5, 0.5] }] }}
+    />);
+
+    const stage = container.querySelector('.evidence-image-stage[data-image-fit="cover"]');
+    expect(stage?.querySelector('.evidence-source-image')).toBeTruthy();
+    expect(stage?.querySelector('.evidence-mask')).toBeTruthy();
+    expect(stage?.querySelector('.evidence-annotation-point')).toBeTruthy();
+    expect(screen.getByText('变化检测掩膜')).toBeTruthy();
+
+    rerender(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'object_counting', maskUrl: '/api/v1/artifacts/analysis-1/content' }}
+    />);
+    expect(screen.getByText('分析掩膜')).toBeTruthy();
   });
 
   it('shows one generic frame without describing one automatic upload as temporal', () => {

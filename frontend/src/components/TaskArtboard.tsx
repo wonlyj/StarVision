@@ -73,6 +73,8 @@ function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
 
 function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
   const presentations = results.map((result) => toResultPresentation(result, apiBaseUrl));
+  const segmentation = presentations.find((presentation) => presentation.module === 'semantic_segmentation');
+  if (segmentation) return segmentation;
   return presentations.find((presentation) => presentation.maskUrl || presentation.annotations?.length) ?? presentations[0] ?? null;
 }
 
@@ -134,8 +136,11 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
 export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentProps) {
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
   const presentation = evidencePresentation(results, apiBaseUrl);
-  const evidence = taskEvidence(snapshot, apiBaseUrl);
-  const moduleName = results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
+  const snapshotEvidence = taskEvidence(snapshot, apiBaseUrl);
+  const evidence = presentation?.module === 'semantic_segmentation'
+    ? { ...snapshotEvidence, displayMode: 'single' as const, slots: [snapshotEvidence.slots[0], null] as EvidenceSlots, assetPreviews: [snapshotEvidence.assetPreviews[0], null] as [string | null, string | null] }
+    : snapshotEvidence;
+  const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
 
   return <aside className="task-evidence-column"><div className="task-evidence-bg"><img src={localAssets.rightBackground} alt="" /></div><section className="temporal-evidence"><h2>任务证据</h2><div className="evidence-tabs"><button className="is-current">并排对比</button><button>叠加视图</button><button>结果图层</button></div><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><p>任务状态与结果证据以服务端快照为准</p></section><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></aside>;

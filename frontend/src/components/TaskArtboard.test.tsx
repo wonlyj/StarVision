@@ -177,6 +177,45 @@ describe('TaskArtboard', () => {
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 
+  it('rebuilds a single-input semantic comparison from a persisted nested outcome', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed',
+      requested_module: null,
+      assets: [
+        { asset_id: 'asset-segmented', role: 'image' },
+        { asset_id: 'asset-unused', role: 'image' },
+      ],
+      result: {
+        response: '任务完成',
+        results: [
+          { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
+          { module_name: 'semantic_segmentation', status: 'success', summary: '语义分割完成', data: {}, artifacts: [{ artifact_id: 'segment-output', kind: 'segmentation_mask', media_type: 'image/png' }] },
+        ],
+      },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    const frames = container.querySelectorAll('.task-evidence-column .evidence-preview-images > .evidence-image-frame');
+    expect(frames).toHaveLength(2);
+    expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-segmented/preview');
+    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/segment-output/content');
+    expect(container.querySelector('.task-evidence-column .evidence-mask')).toBeNull();
+    expect(container.textContent).not.toContain('asset-unused');
+  });
+
+  it('keeps a failed semantic outcome visible when no output artifact was produced', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      assets: [{ asset_id: 'asset-segmented', role: 'image' }],
+      result: { response: '任务完成', results: [
+        { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
+        { module_name: 'semantic_segmentation', status: 'failed', summary: '模型未生成分割图', data: {}, artifacts: [] },
+      ] },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('语义分割未生成可用结果')).toBeTruthy();
+    expect(screen.getByText('模型输出')).toBeTruthy();
+  });
+
   it('derives honest coarse-grained status copy from real task state and stage', () => {
     expect(taskStatusCopy(null)).toBe('正在创建任务、上传并提交');
     expect(taskStatusCopy(snapshot({ state: 'queued', stage: 'accepted' }))).toBe('任务已提交，等待模型 Worker');
