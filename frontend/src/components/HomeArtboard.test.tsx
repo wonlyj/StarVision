@@ -181,6 +181,28 @@ describe('HomeArtboard module task construction', () => {
       content: 'describe the visible land cover',
       parameterValues: {},
     })));
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(1);
+    expect(container.querySelector('.evidence-preview')?.textContent).toContain('输入影像');
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
+  });
+
+  it('shows two controlled generic evidence frames after an automatic two-image submission without a temporal claim', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue({
+      taskId: 'task-two',
+      assetPreviews: ['/api/v1/assets/asset-1/preview', '/api/v1/assets/asset-2/preview'],
+    });
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+
+    selectModule(container, 'auto');
+    upload(container, [image('first.png'), image('second.png')]);
+    taskText(container, 'compare these inputs');
+    submit(container);
+
+    await waitFor(() => expect(container.querySelectorAll('.evidence-source-image')[1]?.getAttribute('src')).toBe('/api/v1/assets/asset-2/preview'));
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(2);
+    expect(screen.getByText('输入影像 1')).toBeTruthy();
+    expect(screen.getByText('输入影像 2')).toBeTruthy();
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
   });
 
   it('replaces the local preview with the returned authorized asset preview URL after submission', async () => {

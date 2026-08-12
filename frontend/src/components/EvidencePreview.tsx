@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
 import { localAssets } from '../assets';
-import type { EvidenceMode } from '../lib/home-task';
 import type { ResultAnnotation, ResultPresentation } from '../lib/result-presentation';
 
 export type EvidenceSlots = [File | null, File | null];
+export type EvidenceDisplayMode = 'single' | 'generic' | 'explicit-temporal';
 
 interface EvidencePreviewProps {
-  evidenceMode: EvidenceMode;
+  displayMode: EvidenceDisplayMode;
   slots: EvidenceSlots;
   /** Authorized asset content URLs returned after upload; they replace local blobs when available. */
   assetPreviews?: [string | null, string | null];
@@ -86,16 +86,23 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
   </figure>;
 }
 
-export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
-  const temporal = evidenceMode === 'temporal';
+export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
+  const temporal = displayMode === 'explicit-temporal';
   const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
   const maskAlt = presentation?.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化检测掩膜';
+  const populatedSlots = ([0, 1] as const).filter((index) => slots[index] !== null);
   const visibleSlots: Array<[File | null, string, 0 | 1]> = temporal
     ? [[slots[0], '前时相', 0], [slots[1], '后时相', 1]]
-    : [[slots[0], '输入影像', 0]];
-  const maskImageIndex = temporal ? 1 : 0;
+    : displayMode === 'generic'
+      ? populatedSlots.length === 2
+        ? populatedSlots.map((index, position) => [slots[index], `输入影像 ${position + 1}`, index])
+        : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]]
+      : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]];
+  const maskImageIndex = presentation?.module === 'change_detection' && visibleSlots.some(([, , index]) => index === 1)
+    ? 1
+    : visibleSlots[0][2];
 
-  return <section className={`evidence-preview evidence-preview--${temporal ? 'dual' : 'single'}`} aria-label="输入影像预览">
+  return <section className={`evidence-preview evidence-preview--${visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
       <div><small>已加载证据</small><strong>{temporal ? '双时相输入影像' : '输入影像'}</strong></div>
     </header>
@@ -105,7 +112,7 @@ export function EvidencePreview({ evidenceMode, slots, assetPreviews, apiBaseUrl
         file={file}
         label={label}
         sourceUrl={assetPreviewUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
-        annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : 0)) === index)}
+        annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : visibleSlots[0][2])) === index)}
         maskUrl={maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt={maskAlt}
         onSelect={() => onSelectSlot(index)}

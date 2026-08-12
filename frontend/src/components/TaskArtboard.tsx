@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { localAssets } from '../assets';
 import type { TaskSnapshot } from '../lib/api';
-import type { ModuleName } from '../lib/module-contract';
+import { moduleFormFor, type ModuleName } from '../lib/module-contract';
 import { toResultPresentation, type ModuleResult } from '../lib/result-presentation';
 import { isTerminal, taskRunState } from '../lib/task-state';
-import { EvidencePreview, type EvidenceSlots } from './EvidencePreview';
+import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
 import { ResultWorkbench } from './ResultWorkbench';
 
 export interface TaskContentProps {
@@ -42,23 +42,33 @@ function outcomeModuleResults(value: unknown, requestedModule: string | null | u
 }
 
 function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
-  evidenceMode: 'single' | 'temporal';
+  displayMode: EvidenceDisplayMode;
   slots: EvidenceSlots;
   assetPreviews: [string | null, string | null];
 } {
   const assets = snapshot?.assets ?? [];
   const before = assets.find((asset) => asset.role === 'image_t1');
   const after = assets.find((asset) => asset.role === 'image_t2');
-  const single = assets.find((asset) => asset.role === 'image');
-  const temporal = Boolean(before || after);
+  const requestedModule = snapshot?.requested_module;
+  const automatic = requestedModule == null;
+  const genericAssets = (automatic ? assets : assets.filter((asset) => asset.role === 'image')).slice(0, 2);
+  const explicitModule = requestedModule && moduleNames.has(requestedModule as ModuleName) ? requestedModule as ModuleName : null;
+  const temporal = !automatic
+    && (Boolean(before || after) || Boolean(explicitModule && moduleFormFor(explicitModule).evidenceMode === 'temporal'));
   const assetFile = (assetId: string | undefined): File | null => assetId ? new File([], assetId, { type: 'image/*' }) : null;
   const previewUrl = (assetId: string | undefined): string | null => assetId
     ? apiBaseUrl.replace(/\/$/, '') + '/api/v1/assets/' + encodeURIComponent(assetId) + '/preview'
     : null;
 
-  return temporal
-    ? { evidenceMode: 'temporal', slots: [assetFile(before?.asset_id), assetFile(after?.asset_id)], assetPreviews: [previewUrl(before?.asset_id), previewUrl(after?.asset_id)] }
-    : { evidenceMode: 'single', slots: [assetFile(single?.asset_id), null], assetPreviews: [previewUrl(single?.asset_id), null] };
+  if (temporal) {
+    return { displayMode: 'explicit-temporal', slots: [assetFile(before?.asset_id), assetFile(after?.asset_id)], assetPreviews: [previewUrl(before?.asset_id), previewUrl(after?.asset_id)] };
+  }
+  const selectedAssets = automatic ? genericAssets : genericAssets.slice(0, 1);
+  return {
+    displayMode: automatic ? 'generic' : 'single',
+    slots: [assetFile(selectedAssets[0]?.asset_id), assetFile(selectedAssets[1]?.asset_id)],
+    assetPreviews: [previewUrl(selectedAssets[0]?.asset_id), previewUrl(selectedAssets[1]?.asset_id)],
+  };
 }
 
 function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
@@ -128,5 +138,5 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
   const moduleName = results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
 
-  return <aside className="task-evidence-column"><div className="task-evidence-bg"><img src={localAssets.rightBackground} alt="" /></div><section className="temporal-evidence"><h2>任务证据</h2><div className="evidence-tabs"><button className="is-current">并排对比</button><button>叠加视图</button><button>结果图层</button></div><EvidencePreview evidenceMode={evidence.evidenceMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><p>任务状态与结果证据以服务端快照为准</p></section><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></aside>;
+  return <aside className="task-evidence-column"><div className="task-evidence-bg"><img src={localAssets.rightBackground} alt="" /></div><section className="temporal-evidence"><h2>任务证据</h2><div className="evidence-tabs"><button className="is-current">并排对比</button><button>叠加视图</button><button>结果图层</button></div><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><p>任务状态与结果证据以服务端快照为准</p></section><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></aside>;
 }

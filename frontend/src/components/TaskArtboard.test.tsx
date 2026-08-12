@@ -26,6 +26,63 @@ describe('TaskArtboard', () => {
       .toBe('https://api.example/api/v1/assets/asset-live/preview');
   });
 
+  it('shows one generic evidence frame for an automatic one-image snapshot', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      requested_module: null,
+      assets: [{ asset_id: 'asset-auto-one', role: 'image' }],
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(1);
+    expect(container.querySelector('.evidence-preview-header strong')?.textContent).toBe('输入影像');
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
+  });
+
+  it('shows two numbered generic frames for an automatic two-image snapshot', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      requested_module: null,
+      assets: [
+        { asset_id: 'asset-auto-one', role: 'image' },
+        { asset_id: 'asset-auto-two', role: 'image' },
+      ],
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    const sources = container.querySelectorAll('.evidence-source-image');
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(2);
+    expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-auto-one/preview');
+    expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-auto-two/preview');
+    expect(screen.getByText('输入影像 1')).toBeTruthy();
+    expect(screen.getByText('输入影像 2')).toBeTruthy();
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
+  });
+
+  it('keeps an automatic snapshot generic even when its assets use temporal role names', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      requested_module: null,
+      assets: [
+        { asset_id: 'asset-auto-before', role: 'image_t1' },
+        { asset_id: 'asset-auto-after', role: 'image_t2' },
+      ],
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelectorAll('.evidence-source-image')).toHaveLength(2);
+    expect(screen.getByText('输入影像 1')).toBeTruthy();
+    expect(screen.getByText('输入影像 2')).toBeTruthy();
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
+  });
+
+  it('does not call two ordinary image assets temporal for an explicit single-image module', () => {
+    const { container } = render(<TaskEvidenceContent snapshot={snapshot({
+      requested_module: 'image_captioning',
+      assets: [
+        { asset_id: 'asset-first', role: 'image' },
+        { asset_id: 'asset-second', role: 'image' },
+      ],
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(1);
+    expect(container.querySelector('.evidence-preview')?.textContent).not.toContain('双时相');
+  });
+
   it('selects the requested module from a real nested ExecutionOutcome result', () => {
     const onNewTask = vi.fn();
     render(<TaskMainContent snapshot={snapshot({

@@ -3,7 +3,7 @@ import { localAssets } from '../assets';
 import { defaultHomeTask, homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
-import { EvidencePreview, type EvidenceSlots } from './EvidencePreview';
+import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
 import { TaskEvidenceContent, TaskMainContent } from './TaskArtboard';
 import type { TaskSnapshot } from '../lib/api';
 
@@ -47,6 +47,11 @@ function evidenceModeFor(selection: ModuleSelection): EvidenceMode {
   return selection === 'auto' ? 'temporal' : moduleFormFor(selection).evidenceMode;
 }
 
+function evidenceDisplayModeFor(selection: ModuleSelection): EvidenceDisplayMode {
+  if (selection === 'auto') return 'generic';
+  return moduleFormFor(selection).evidenceMode === 'temporal' ? 'explicit-temporal' : 'single';
+}
+
 function ParameterField({ field, value, onChange }: { field: ModuleFormField; value: unknown; onChange: (value: unknown) => void }) {
   const id = `parameter-${field.name}`;
   if (field.type === 'boolean') {
@@ -76,6 +81,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
   const requestedSlotRef = useRef<0 | 1 | null>(null);
   const requestVersionRef = useRef(0);
   const evidenceMode = evidenceModeFor(selectedModule);
+  const evidenceDisplayMode = evidenceDisplayModeFor(selectedModule);
   const selectedFiles = evidenceSlots.filter((file): file is File => file !== null);
   const explicitForm = selectedModule === 'auto' ? null : moduleFormFor(selectedModule);
   const taskTitle = selectedModule === 'auto' ? '新建遥感任务' : `新建${moduleLabels[selectedModule]}任务`;
@@ -257,7 +263,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
       {taskActive ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <aside className="evidence-column" aria-label="影像与证据">
         <img className="right-background" src={localAssets.rightBackground} alt="" />
         <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
-          <EvidencePreview evidenceMode={evidenceMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
+          <EvidencePreview displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
           <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
         </div>
       </aside>}
