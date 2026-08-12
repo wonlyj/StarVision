@@ -277,6 +277,7 @@ export default function App() {
   }, []);
 
   const selectHistoryTask = useCallback((nextTaskId: string) => {
+    if (taskIdRef.current === nextTaskId) return;
     taskStreamAbortRef.current?.abort();
     taskStreamAbortRef.current = null;
     taskRequestVersionRef.current += 1;
