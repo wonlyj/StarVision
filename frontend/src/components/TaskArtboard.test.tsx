@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../lib/api';
 import { TaskEvidenceContent, TaskMainContent, taskStatusCopy } from './TaskArtboard';
@@ -60,6 +60,30 @@ describe('TaskArtboard', () => {
     render(<TaskMainContent snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
 
     expect(screen.getByText('没有可展示的模块结果。')).toBeTruthy();
+  });
+
+  it('shows a controlled backend failure message and offers a new analysis', () => {
+    const onNewTask = vi.fn();
+    render(<TaskMainContent snapshot={{
+      ...snapshot({ state: 'failed', stage: 'failed' }),
+      error: { message: '模型加载失败，请检查权重。' },
+    } as TaskSnapshot} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);
+
+    expect(screen.getByText('任务执行失败')).toBeTruthy();
+    expect(screen.getByText('模型加载失败，请检查权重。')).toBeTruthy();
+    expect(screen.queryByText('没有可展示的模块结果。')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重新分析' }));
+    expect(onNewTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('explains a cancelled task without presenting it as an empty result', () => {
+    const onNewTask = vi.fn();
+    render(<TaskMainContent snapshot={snapshot({ state: 'cancelled', stage: 'cancelled' })} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);
+
+    expect(screen.getByText('任务已取消')).toBeTruthy();
+    expect(screen.queryByText('没有可展示的模块结果。')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
+    expect(onNewTask).toHaveBeenCalledTimes(1);
   });
 
   it('rebuilds temporal evidence previews and result overlays from a persisted task snapshot', () => {

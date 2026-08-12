@@ -12,6 +12,7 @@ export interface TaskContentProps {
   onCancel: () => Promise<void>;
   feedback: string | null;
   apiBaseUrl?: string;
+  onNewTask?: () => void;
 }
 
 const moduleNames = new Set<ModuleName>(['change_detection', 'change_captioning', 'image_captioning', 'visual_qa', 'visual_grounding', 'object_counting', 'scene_classification', 'semantic_segmentation']);
@@ -70,14 +71,36 @@ export function taskStatusCopy(snapshot: TaskSnapshot | null): string {
   if (snapshot.state === 'queued' || snapshot.state === 'accepted') return '任务已提交，等待模型 Worker';
   if (snapshot.state === 'running' && snapshot.stage === 'composing') return '正在整理结果';
   if (snapshot.state === 'running') return '模型正在分析影像';
+  if (snapshot.state === 'cancel_requested') return '正在取消任务';
+  if (snapshot.state === 'cancelled') return '任务已取消';
+  if (snapshot.state === 'failed') return '任务执行失败';
+  if (snapshot.state === 'rejected') return '任务未被接受';
+  if (snapshot.state === 'interrupted') return '任务执行已中断';
   return snapshot.stage || snapshot.state;
 }
 
-export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '' }: TaskContentProps) {
+function snapshotErrorMessage(snapshot: TaskSnapshot): string | null {
+  const error = (snapshot as TaskSnapshot & { error?: unknown }).error;
+  if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
+  const message = (error as Record<string, unknown>).message;
+  return typeof message === 'string' && message.trim() ? message : null;
+}
+
+function terminalCopy(snapshot: TaskSnapshot): { title: string; detail: string; action: string } | null {
+  const error = snapshotErrorMessage(snapshot);
+  if (snapshot.state === 'failed') return { title: '任务执行失败', detail: error ?? '模型未能完成本次分析，请检查输入后重新提交。', action: '重新分析' };
+  if (snapshot.state === 'rejected') return { title: '任务未被接受', detail: error ?? '任务未通过服务端校验，请调整影像或参数后重新提交。', action: '重新分析' };
+  if (snapshot.state === 'interrupted') return { title: '任务执行已中断', detail: error ?? '任务执行意外中断，请重新提交分析。', action: '重新分析' };
+  if (snapshot.state === 'cancel_requested') return { title: '正在取消任务', detail: '停止请求已提交，Worker 正在安全结束当前分析。', action: '新建遥感任务' };
+  if (snapshot.state === 'cancelled') return { title: '任务已取消', detail: '本次分析已停止，未生成最终结果。', action: '新建遥感任务' };
+  return null;
+}
+
+export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '', onNewTask }: TaskContentProps) {
   const [cancelling, setCancelling] = useState(false);
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
   const moduleName = results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
-  const phase = taskRunState(snapshot?.state ?? 'accepted');
+  const terminal = snapshot ? terminalCopy(snapshot) : null;
   const cancel = async () => {
     if (!snapshot || cancelling || snapshot.cancel_requested || isTerminal(snapshot.state)) return;
     setCancelling(true);
@@ -86,12 +109,14 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '' 
 
   return <section className="task-main-column">
     <section className="hero-card task-hero"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{moduleName}</h1><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{snapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join(' · ') || '任务证据正在同步'}</small></div><code>{snapshot?.task_id ?? '创建中'}</code></section>
-    {snapshot && isTerminal(snapshot.state) && results.length
+    {terminal
+      ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button type="button" onClick={onNewTask}>{terminal.action}</button></section>
+      : snapshot && isTerminal(snapshot.state) && results.length
       ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} />)}</section>
       : snapshot && isTerminal(snapshot.state)
-        ? <section className="result-empty" role="status">没有可展示的模块结果。</section>
+        ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button type="button" onClick={onNewTask}>重新分析</button></section>
         : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>{taskStatusCopy(snapshot)}</h2></div><progress aria-label="任务正在处理" /><p>{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></section>}
-    {!isTerminal(snapshot?.state ?? '') ? <><div className="task-warning">停止后会先进入“正在停止”，等待 Worker 在安全边界结束当前推理。</div><button className="stop-task-button" type="button" onClick={cancel} disabled={!snapshot || cancelling || snapshot.cancel_requested}>{cancelling ? '停止中…' : '停止任务'}</button></> : null}
+    {!isTerminal(snapshot?.state ?? '') && snapshot?.state !== 'cancel_requested' ? <><div className="task-warning">停止后会先进入“正在停止”，等待 Worker 在安全边界结束当前推理。</div><button className="stop-task-button" type="button" onClick={cancel} disabled={!snapshot || cancelling || snapshot.cancel_requested}>{cancelling ? '停止中…' : '停止任务'}</button></> : null}
     {feedback && <p className="task-feedback" role="status">{feedback}</p>}
   </section>;
 }

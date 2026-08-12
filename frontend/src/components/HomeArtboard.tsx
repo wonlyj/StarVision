@@ -232,7 +232,7 @@ export function HomeArtboard({ onSubmitTask, taskSnapshot = null, taskFeedback =
     <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" taskTitle={taskTitle} selectedFileCount={selectedFiles.length} />
     <div className="dashboard-grid">
       <DashboardSidebar mode="home" onNewTask={reset} selectedTask={selectedTask} onTaskSelect={selectTask} />
-      {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">
+      {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
         <section className="mission-panel" aria-labelledby="mission-title">
           <img className="mission-map" src={localAssets.topography} alt="" />

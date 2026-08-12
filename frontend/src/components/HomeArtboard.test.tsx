@@ -44,6 +44,30 @@ describe('HomeArtboard module task construction', () => {
     expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('object_counting');
   });
 
+  it('returns a terminal task to the editor through the shared new-task handler', () => {
+    const onNewTask = vi.fn();
+    function ControlledHome() {
+      const [taskActive, setTaskActive] = useState(true);
+      return <HomeArtboard
+        onSubmitTask={vi.fn()}
+        taskActive={taskActive}
+        taskSnapshot={{
+          task_id: 'failed-task', conversation_id: 'cnv', content: 'failed input', assets: [], state: 'failed', stage: 'failed',
+          cancel_requested: false, created_at: 'now', updated_at: 'now', result: null, source: 'module', requested_module: 'image_captioning',
+          parameters: {}, retry_of_task_id: null, retry_mode: 'failed_steps', plan: [],
+        }}
+        taskFeedback={null}
+        onNewTask={() => { onNewTask(); setTaskActive(false); }}
+      />;
+    }
+    render(<ControlledHome />);
+
+    fireEvent.click(screen.getByRole('button', { name: '重新分析' }));
+
+    expect(onNewTask).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+  });
+
   it('shows eight explicit modules and presets the count shortcut to object_counting', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
 
