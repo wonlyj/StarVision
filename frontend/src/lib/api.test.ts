@@ -8,6 +8,7 @@ import {
   createTask,
   executeModule,
   getTask,
+  listMessages,
   listModules,
   listConversations,
   streamTaskEvents,
@@ -29,6 +30,31 @@ describe('StarVision API client', () => {
     expect(fetchMock.mock.calls[0][0]).toBe('http://api.test/api/v1/sessions/current');
     expect(fetchMock.mock.calls[1][0]).toBe('http://api.test/api/v1/conversations');
     expect(fetchMock.mock.calls[0][1]).toEqual(expect.objectContaining({ credentials: 'include' }));
+  });
+
+  it('lists encoded conversation messages with the requested limit and preserves task ids', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      items: [{
+        message_id: 'msg_1',
+        role: 'assistant',
+        content: 'done',
+        assets: [],
+        task_id: 'task_1',
+        created_at: '2026-08-12T00:00:00Z',
+      }],
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(listMessages(config, 'conversation/1', 12)).resolves.toMatchObject({
+      items: [{ task_id: 'task_1' }],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/v1/conversations/conversation%2F1/messages?limit=12',
+      expect.objectContaining({
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Session-ID': 'session-1' }),
+      }),
+    );
   });
 
   it('creates a task with the backend-required session header and request body', async () => {

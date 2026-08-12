@@ -77,6 +77,21 @@ export interface ConversationListResponse {
   has_more?: boolean;
 }
 
+export interface ApiMessage {
+  message_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  assets: AssetReference[];
+  task_id?: string | null;
+  created_at: string;
+}
+
+export interface MessageListResponse {
+  items: ApiMessage[];
+  next_cursor?: string | null;
+  has_more?: boolean;
+}
+
 export interface ApiAsset {
   asset_id: string;
   status?: string;
@@ -197,6 +212,21 @@ export async function listConversations(config: ApiConfig): Promise<Conversation
     credentials: 'include',
   });
   return parseResponse<ConversationListResponse>(response);
+}
+
+export async function listMessages(
+  config: ApiConfig,
+  conversationId: string,
+  limit = 20,
+): Promise<MessageListResponse> {
+  const response = await fetch(endpoint(
+    config,
+    `/api/v1/conversations/${encodeURIComponent(conversationId)}/messages?limit=${limit}`,
+  ), {
+    headers: headers(config),
+    credentials: 'include',
+  });
+  return parseResponse<MessageListResponse>(response);
 }
 
 export async function listModules(config: ApiConfig): Promise<ModuleCatalogResponse> {
