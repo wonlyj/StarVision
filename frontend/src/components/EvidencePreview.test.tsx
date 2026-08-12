@@ -410,6 +410,60 @@ describe('EvidencePreview', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it.each([
+    ['text', { text: 'first answer' }, { text: 'updated answer' }],
+    ['metrics', { metrics: [{ label: '目标数量', value: 1 }] }, { metrics: [{ label: '目标数量', value: 2 }] }],
+  ])('closes an open preview when presentation %s changes under the same source URL', (_field, initial, changed) => {
+    const slots: [File | null, File | null] = [file('scene.png'), null];
+    const props = {
+      displayMode: 'single' as const,
+      slots,
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const { rerender } = render(<EvidencePreview {...props} presentation={{ module: 'object_counting', ...initial }} />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} presentation={{ module: 'object_counting', ...changed }} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('keeps an open preview across equivalent deep presentation objects with reordered source properties', () => {
+    const slots: [File | null, File | null] = [file('scene.png'), null];
+    const props = {
+      displayMode: 'single' as const,
+      slots,
+      assetPreviews: ['/api/v1/assets/scene/preview', null] as [string | null, string | null],
+      onSelectSlot: vi.fn(),
+    };
+    const first = {
+      module: 'object_counting' as const,
+      text: 'answer',
+      metrics: [{ label: 'count', value: 2 }],
+      topK: [{ label: 'plane', confidence: 0.9 }],
+      classStatistics: [{ label: 'building', pixels: 10, ratio: 0.5 }],
+      refusal: false,
+      artifacts: [{ artifact_id: 'artifact-1', kind: 'boxes', media_type: 'application/json', width: 100, height: 200 }],
+      inferenceTimeMs: 12,
+    };
+    const { rerender } = render(<EvidencePreview {...props} presentation={first} />);
+    fireEvent.load(screen.getByRole('img', { name: '输入影像输入影像' }));
+    fireEvent.click(screen.getByRole('button', { name: '放大输入影像' }));
+
+    rerender(<EvidencePreview {...props} presentation={{
+      artifacts: [{ height: 200, width: 100, media_type: 'application/json', kind: 'boxes', artifact_id: 'artifact-1' }],
+      refusal: false,
+      classStatistics: [{ ratio: 0.5, pixels: 10, label: 'building' }],
+      topK: [{ confidence: 0.9, label: 'plane' }],
+      metrics: [{ value: 2, label: 'count' }],
+      inferenceTimeMs: 12,
+      text: 'answer',
+      module: 'object_counting',
+    }} />);
+    expect(screen.getByRole('dialog', { name: '输入影像' })).toBeTruthy();
+  });
+
   it('closes an open preview when display mode changes despite an unchanged source URL', () => {
     const slots: [File | null, File | null] = [file('scene.png'), null];
     const props = {

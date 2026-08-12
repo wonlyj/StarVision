@@ -36,8 +36,30 @@ function previewContextSignature(
       module: presentation.module,
       status: presentation.status ?? null,
       summary: presentation.summary ?? null,
+      text: presentation.text ?? null,
       maskUrl: presentation.maskUrl ?? null,
-      annotations: presentation.annotations ?? [],
+      metrics: (presentation.metrics ?? []).map((metric) => ({ label: metric.label, value: metric.value })),
+      annotations: (presentation.annotations ?? []).map((annotation) => ({
+        label: annotation.label,
+        imageIndex: annotation.imageIndex ?? null,
+        box: annotation.box ?? null,
+        point: annotation.point ?? null,
+      })),
+      topK: (presentation.topK ?? []).map((item) => ({ label: item.label, confidence: item.confidence ?? null })),
+      classStatistics: (presentation.classStatistics ?? []).map((item) => ({
+        label: item.label,
+        pixels: item.pixels ?? null,
+        ratio: item.ratio ?? null,
+      })),
+      refusal: presentation.refusal ?? null,
+      artifacts: (presentation.artifacts ?? []).map((artifact) => ({
+        artifactId: artifact.artifact_id,
+        kind: artifact.kind,
+        mediaType: artifact.media_type ?? null,
+        width: artifact.width ?? null,
+        height: artifact.height ?? null,
+      })),
+      inferenceTimeMs: presentation.inferenceTimeMs ?? null,
     } : null,
   });
 }
