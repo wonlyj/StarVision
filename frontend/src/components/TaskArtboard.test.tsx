@@ -1,7 +1,11 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+// @ts-expect-error Vitest provides Node built-ins at runtime; the browser app intentionally omits Node types.
+import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../lib/api';
 import { TaskEvidenceContent, TaskMainContent, taskStatusCopy } from './TaskArtboard';
+
+const appStyles = readFileSync('src/App.css', 'utf8');
 
 const snapshot = (overrides: Partial<TaskSnapshot> = {}): TaskSnapshot => ({
   task_id: 'task-live', conversation_id: 'cnv-live', content: '请描述港区影像', assets: [], state: 'running', stage: 'task_started',
@@ -266,11 +270,31 @@ describe('TaskArtboard', () => {
     expect(main.querySelector(':scope > .task-main-content')).toBeTruthy();
     expect(main.querySelector('.hero-card')).toBeNull();
     expect(main.querySelector('.task-main-column')).toBeNull();
+    expect(screen.getByRole('button', { name: '停止任务' }).closest('.task-main-content')).toBeTruthy();
     expect(evidence.querySelector(':scope > .task-evidence-content')).toBeTruthy();
     expect(evidence.querySelector('aside')).toBeNull();
     expect(evidence.querySelector('.task-evidence-column')).toBeNull();
     expect(evidence.querySelector('.right-background')).toBeNull();
     expect(evidence.textContent).not.toMatch(/任务证据|并排对比|叠加视图|结果图层|任务状态与结果证据/);
     expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
+    expect(evidence.querySelector('section.temporal-evidence')).toBeNull();
+  });
+
+  it('keeps task actions and both stable slots inside bounded scroll containers', () => {
+    expect(appStyles).toMatch(/\.task-main-content\s*\{[^}]*position:\s*relative[^}]*min-height:\s*0[^}]*\}/);
+    expect(appStyles).toMatch(/\.stop-task-button\s*\{[^}]*position:\s*static[^}]*align-self:\s*flex-end[^}]*\}/);
+
+    for (const selector of ['.evidence-content-slot', '.task-evidence-content']) {
+      const declarations = appStyles.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+      expect(declarations).toMatch(/min-height:\s*0/);
+      expect(declarations).toMatch(/overflow-y:\s*auto/);
+      expect(declarations).toMatch(/overflow-x:\s*hidden/);
+    }
+
+    expect(appStyles).toMatch(/\.evidence-content-slot\s*\{[^}]*flex:\s*1[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*100%[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-workspace-slot\s*\{[^}]*min-height:\s*0[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-workspace-slot\s*\{[^}]*flex:\s*1[^}]*\}/);
+    expect(appStyles).toMatch(/\.result-workbench-list\s*\{[^}]*min-height:\s*0[^}]*\}/);
   });
 });

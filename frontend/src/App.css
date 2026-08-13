@@ -110,9 +110,10 @@ button:disabled { cursor: not-allowed; }
 .composer-feedback { color: #28e4db; }
 .evidence-column { position: relative; min-height: 953px; overflow: hidden; border: 1px solid rgba(13, 79, 117, .75); border-radius: 16px; background: #021426; }
 .right-background { position: absolute; top: 0; right: 0; left: 0; width: 100%; height: 622px; object-fit: cover; object-position: top center; opacity: 1; }
-.evidence-column-content { position: relative; padding: 29px 18px 18px; }
-.evidence-column h2, .task-evidence-column h2 { margin: 0; font-size: 21px; }
+.evidence-column-content { position: relative; display: flex; height: 100%; min-height: 0; flex-direction: column; padding: 29px 18px 18px; }
+.evidence-column h2 { margin: 0; font-size: 21px; }
 .evidence-column-content > p { margin: 8px 0 21px; color: #9db5d0; font-size: 13px; }
+.evidence-content-slot { min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; }
 .drop-zone { position: relative; display: grid; place-items: center; width: 100%; height: 475px; overflow: hidden; border: 1px dashed rgba(20, 174, 219, .8); border-radius: 12px; color: #e8f2ff; background: rgba(1, 18, 34, .2); }
 .drop-zone strong { position: absolute; top: 246px; font-size: 18px; }
 .drop-zone span { position: absolute; top: 280px; color: #a5bdd5; font-size: 13px; line-height: 1.65; }
@@ -124,11 +125,10 @@ button:disabled { cursor: not-allowed; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; clip-path: inset(50%); }
 
 /* Task execution state */
-.task-main-column { position: relative; min-height: 956px; }
+.home-workspace-slot { min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; }
+.task-main-content { position: relative; display: flex; min-height: 0; flex-direction: column; }
 .result-workbench-list { display: grid; gap: 16px; min-height: 0; margin-top: 19px; }
 .result-empty { display: grid; min-height: 260px; margin-top: 19px; padding: 28px; place-items: center; border: 1px solid rgba(13, 116, 155, .92); border-radius: 16px; color: #a9c8e2; background: linear-gradient(135deg, rgba(2, 29, 49, .97), rgba(1, 17, 32, .98)); font-size: 14px; }
-.task-hero code { position: absolute; right: 17px; top: 29px; color: #8fa8c4; font-size: 12px; }
-.task-hero small { display: block; margin-top: 25px; color: #8da7c6; font-size: 12px; }
 .execution-card { position: relative; height: 498px; margin-top: 19px; padding: 23px 23px 18px; overflow: hidden; border: 1px solid rgba(13, 79, 117, .95); border-radius: 15px; background: linear-gradient(130deg, rgba(3, 28, 49, .97), rgba(1, 19, 34, .97)); }
 .execution-heading { display: flex; justify-content: space-between; align-items: baseline; }
 .execution-heading h2 { margin: 0; font-size: 22px; }
@@ -154,17 +154,16 @@ button:disabled { cursor: not-allowed; }
 .runtime-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .runtime-dot.green { background: #59de91; }.runtime-dot.cyan { background: #1feaf2; box-shadow: 0 0 8px #1feaf2; }.runtime-dot.orange { background: #f1b45a; }.runtime-dot.red { background: #ec7272; }.runtime-dot.muted { background: #6d8ba7; }
 .task-warning { display: inline-block; margin: 30px 0 0 23px; color: #dfaa54; font-size: 12px; }
-.stop-task-button { position: absolute; top: 739px; right: 0; padding: 13px 25px; border: 1px solid #ed9292; border-radius: 10px; color: #ffb9b9; background: rgba(60, 21, 30, .35); }
+.stop-task-button { position: static; align-self: flex-end; padding: 13px 25px; border: 1px solid #ed9292; border-radius: 10px; color: #ffb9b9; background: rgba(60, 21, 30, .35); }
 .follow-up { margin-top: 37px; min-height: 122px; padding: 18px; border: 1px solid rgba(13, 79, 117, .85); border-radius: 12px; background: rgba(3, 25, 43, .75); }
 .follow-up p { margin: 0; color: #94adca; font-size: 13px; }.follow-up button { float: right; margin-top: 25px; padding: 10px 17px; border: 1px solid #18d7d4; border-radius: 9px; color: #c3fffb; background: rgba(4, 118, 133, .75); }
 .task-feedback { margin: 10px 0 0; color: #7fc7ff; font-size: 12px; }
-.task-evidence-column { position: relative; min-height: 956px; overflow-x: hidden; overflow-y: auto; border: 1px solid rgba(13, 79, 117, .75); border-radius: 16px; background: #03182a; }
-.task-evidence-bg { position: absolute; inset: 0; opacity: .35; }.task-evidence-bg img { width: 100%; height: 100%; object-fit: cover; }
+.task-evidence-content { height: 100%; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .temporal-evidence, .execution-info { position: relative; margin: 16px; padding: 16px; border: 1px solid rgba(13, 79, 117, .76); border-radius: 12px; background: rgba(3, 24, 42, .88); }
-.temporal-evidence { margin-top: 16px; }.evidence-tabs { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 20px; overflow: hidden; border: 1px solid rgba(13, 79, 117, .55); border-radius: 9px; }.evidence-tabs button { height: 39px; border: 0; color: #9db2ca; background: transparent; }.evidence-tabs .is-current { border: 1px solid #14d8d1; border-radius: 8px; color: #16e0d4; background: rgba(5, 57, 76, .65); }
-.task-evidence-column .evidence-preview { height: 370px; margin-top: 16px; }
+.temporal-evidence { margin-top: 16px; }
+.task-evidence-content .evidence-preview { height: 370px; margin-top: 16px; }
 .temporal-images { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 17px; }.temporal-images div { display: grid; min-height: 370px; align-content: start; gap: 16px; padding: 16px; border: 1px solid #155675; border-radius: 8px; color: #c4d7e9; background-image: linear-gradient(rgba(2, 30, 44, .74), rgba(2, 30, 44, .74)), url('/local-assets/topography.png'); background-size: cover; }.temporal-images span { margin-top: 150px; color: #75a7af; font-size: 11px; text-align: center; }
-.temporal-evidence > p { margin: 14px 0 0; color: #9bb5d1; font-size: 12px; }.execution-info { min-height: 252px; }.execution-info dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 22px 0 0; font-size: 13px; }.execution-info dt { color: #88a5c1; }.execution-info dd { margin: 0; color: #d5e5f4; font-family: ui-monospace, monospace; }.execution-info .truth { color: #5ce68d; }
+.execution-info { min-height: 252px; }.execution-info dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 22px 0 0; font-size: 13px; }.execution-info dt { color: #88a5c1; }.execution-info dd { margin: 0; color: #d5e5f4; font-family: ui-monospace, monospace; }.execution-info .truth { color: #5ce68d; }
 @media (prefers-reduced-motion: reduce) { .capability-card { transition: none; } }
 
 /* 1920×1080 Figma 首页：真实响应式布局，不再缩放整张画板。 */

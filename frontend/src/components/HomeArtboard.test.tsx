@@ -76,6 +76,26 @@ describe('HomeArtboard module task construction', () => {
     }
   });
 
+  it('keeps every automatic module result and the new-analysis action in the workspace scroll slot', () => {
+    const { container } = render(<HomeArtboard
+      onSubmitTask={vi.fn()}
+      taskActive
+      taskSnapshot={taskSnapshot({
+        state: 'completed', stage: 'completed', requested_module: null,
+        result: { response: '任务完成', results: [
+          { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
+          { module_name: 'visual_qa', status: 'success', summary: '问答完成', data: { answer: '可见货轮' }, artifacts: [] },
+        ] },
+      })}
+    />);
+
+    const workspace = container.querySelector('.home-workspace-slot')!;
+    const resultList = workspace.querySelector('.task-main-content > .result-workbench-list');
+    expect(resultList).toBeTruthy();
+    expect(resultList?.querySelectorAll('[aria-label^="模块结果："]')).toHaveLength(2);
+    expect(resultList?.querySelector('button')?.textContent).toBe('重新分析');
+  });
+
   it('blocks a disabled explicit module in both the button and submit handler', () => {
     const onSubmitTask = vi.fn();
     const { container } = render(<HomeArtboard
