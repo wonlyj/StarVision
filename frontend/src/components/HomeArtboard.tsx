@@ -6,6 +6,7 @@ import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
 import { TaskEvidenceContent, TaskMainContent } from './TaskArtboard';
 import type { ModuleCapability, TaskSnapshot } from '../lib/api';
+import type { ResourceHistoryItem, ResourceHistoryStatus } from './ResourceBay';
 
 export type ModuleSelection = ModuleName | 'auto';
 
@@ -32,6 +33,11 @@ interface HomeArtboardProps {
   onNewTask?: () => void;
   apiBaseUrl?: string;
   resourceBay?: ReactNode;
+  resourceOpenRequest?: number;
+  recentTasks?: ResourceHistoryItem[];
+  recentTasksStatus?: ResourceHistoryStatus;
+  onRecentTaskSelect?: (taskId: string) => void;
+  onViewAllHistory?: () => void;
   onLocalEvidenceChange?: (slots: EvidenceSlots) => void;
 }
 
@@ -73,7 +79,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, onLocalEvidenceChange }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, resourceOpenRequest = 0, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -266,9 +272,9 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   };
 
   return <main className="dashboard home-dashboard" aria-label="StarVision 工作台">
-    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={resourceBay} />
+    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={resourceBay} openRequest={resourceOpenRequest} />
     <div className="dashboard-grid">
-      <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} />
+      <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={onRecentTaskSelect} onViewAllHistory={onViewAllHistory} />
       {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
         <section className="mission-panel" aria-labelledby="mission-title">

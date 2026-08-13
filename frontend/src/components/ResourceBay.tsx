@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { AssetReference, ModuleCapability } from '../lib/api';
 import type { TaskState } from '../lib/task-state';
 
@@ -18,17 +18,21 @@ export interface ResourceHistoryItem {
   updatedAt: string;
 }
 
+export type ResourceHistoryStatus = 'loading' | 'ready' | 'error';
+type Tab = 'modules' | 'evidence' | 'history';
+
 interface ResourceBayProps {
   modules: ModuleCapability[];
   evidence: ResourceEvidenceItem[];
   modulesLoading?: boolean;
   modulesError?: string | null;
   onRetryModules?: () => void;
-  onLoadHistory: () => Promise<ResourceHistoryItem[]>;
+  history: ResourceHistoryItem[];
+  historyStatus: ResourceHistoryStatus;
+  requestedTab?: { tab: Tab; revision: number };
+  onRetryHistory: () => void;
   onSelectTask: (taskId: string) => void;
 }
-
-type Tab = 'modules' | 'evidence' | 'history';
 
 export function moduleRuntimePresentation(module: ModuleCapability): { label: string; tone: 'available' | 'ready' | 'busy' | 'disabled' | 'unknown' } {
   if (!module.enabled) return { label: '不可用', tone: 'disabled' };
@@ -41,24 +45,16 @@ export function moduleRuntimePresentation(module: ModuleCapability): { label: st
   }
 }
 
-export function ResourceBay({ modules, evidence, modulesLoading = false, modulesError, onRetryModules, onLoadHistory, onSelectTask }: ResourceBayProps) {
+export function ResourceBay({ modules, evidence, modulesLoading = false, modulesError, onRetryModules, history, historyStatus, requestedTab, onRetryHistory, onSelectTask }: ResourceBayProps) {
   const [tab, setTab] = useState<Tab>('modules');
-  const [history, setHistory] = useState<ResourceHistoryItem[] | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const lastRequestedRevisionRef = useRef(requestedTab?.revision ?? -1);
   const panelId = useId();
 
-  const loadHistory = async () => {
-    setLoading(true);
-    setError(null);
-    try { setHistory(await onLoadHistory()); }
-    catch { setError('历史任务加载失败，请重试。'); }
-    finally { setLoading(false); }
-  };
-
   useEffect(() => {
-    if (tab === 'history' && history === null && !loading && !error) void loadHistory();
-  }, [tab]);
+    if (!requestedTab || requestedTab.revision <= lastRequestedRevisionRef.current) return;
+    lastRequestedRevisionRef.current = requestedTab.revision;
+    setTab(requestedTab.tab);
+  }, [requestedTab]);
 
   return <div className="resource-bay">
     <div className="resource-tabs" role="tablist" aria-label="资源类型">
@@ -69,7 +65,7 @@ export function ResourceBay({ modules, evidence, modulesLoading = false, modules
     <div id={panelId} role="tabpanel" className="resource-tabpanel">
       {tab === 'modules' && <>{modulesLoading && <p className="resource-empty" role="status">正在读取模块目录…</p>}{modulesError && <div className="resource-error" role="alert"><p>{modulesError}</p><button type="button" onClick={onRetryModules}>重试模块目录</button></div>}{!modulesLoading && !modulesError && (modules.length ? <ul className="resource-status-list">{modules.map((module) => { const presentation = moduleRuntimePresentation(module); return <li key={module.name}><div><code>{module.name}</code>{module.display_name && <small>{module.display_name}</small>}</div><span className={`resource-state resource-state--${presentation.tone}`}>{presentation.label}</span></li>; })}</ul> : <p className="resource-empty">暂无后端模块状态。</p>)}</>}
       {tab === 'evidence' && (evidence.length ? <ul className="resource-evidence-list">{evidence.map((item) => <li key={`${item.taskId ?? ''}-${item.assetId}-${item.role}`}><img src={item.previewUrl} alt={item.filename ?? `${item.role} 影像`} /><div><strong>{item.filename ?? item.assetId}</strong><small>{item.persisted === false ? '待上传' : item.role}</small></div></li>)}</ul> : <p className="resource-empty">当前没有可展示的影像证据。</p>)}
-      {tab === 'history' && <>{loading && <p className="resource-empty" role="status">正在读取历史任务…</p>}{error && <div className="resource-error" role="alert"><p>{error}</p><button type="button" onClick={() => void loadHistory()}>重试</button></div>}{!loading && !error && history?.length === 0 && <p className="resource-empty">暂无后端历史任务。</p>}{!loading && !error && history && history.length > 0 && <ul className="resource-history-list">{history.map((item) => <li key={item.taskId}><button type="button" onClick={() => onSelectTask(item.taskId)} aria-label={`${item.title}，打开任务`}><strong>{item.title}</strong><span>{item.state}</span><small>{item.updatedAt}</small></button></li>)}</ul>}</>}
+      {tab === 'history' && <>{historyStatus === 'loading' && <p className="resource-empty" role="status">正在读取历史任务…</p>}{historyStatus === 'error' && <div className="resource-error" role="alert"><p>历史任务加载失败，请重试。</p><button type="button" onClick={onRetryHistory}>重试</button></div>}{historyStatus === 'ready' && history.length === 0 && <p className="resource-empty">暂无后端历史任务。</p>}{historyStatus === 'ready' && history.length > 0 && <ul className="resource-history-list">{history.map((item) => <li key={item.taskId}><button type="button" onClick={() => onSelectTask(item.taskId)} aria-label={`${item.title}，打开任务`}><strong>{item.title}</strong><span>{item.state}</span><small>{item.updatedAt}</small></button></li>)}</ul>}</>}
     </div>
   </div>;
 }

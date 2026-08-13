@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { HomeArtboard, type HomeTaskSubmitRequest } from './components/HomeArtboard';
-import { ResourceBay, type ResourceEvidenceItem, type ResourceHistoryItem } from './components/ResourceBay';
+import { ResourceBay, type ResourceEvidenceItem, type ResourceHistoryItem, type ResourceHistoryStatus } from './components/ResourceBay';
 import type { EvidenceSlots } from './components/EvidencePreview';
 import {
   ApiError,
@@ -67,11 +67,15 @@ export default function App() {
   const [modulesLoading, setModulesLoading] = useState(false);
   const [conversationEvidence, setConversationEvidence] = useState<ResourceEvidenceItem[]>([]);
   const [localEvidence, setLocalEvidence] = useState<ResourceEvidenceItem[]>([]);
+  const [recentTasks, setRecentTasks] = useState<ResourceHistoryItem[]>([]);
+  const [recentTasksStatus, setRecentTasksStatus] = useState<ResourceHistoryStatus>('loading');
+  const [historyOpenRequest, setHistoryOpenRequest] = useState(0);
   const cancelRequestedRef = useRef(false);
   const taskStreamAbortRef = useRef<AbortController | null>(null);
   const taskRequestVersionRef = useRef(0);
   const taskIdRef = useRef<string | null>(null);
   const moduleRequestVersionRef = useRef(0);
+  const historyRequestVersionRef = useRef(0);
   const localEvidenceRef = useRef<Array<{ file: File; url: string } | null>>([null, null]);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
@@ -79,6 +83,57 @@ export default function App() {
   const taskConfig = useMemo<ApiConfig | null>(() => conversationId
     ? { ...bootstrapConfig, conversationId }
     : null, [conversationId]);
+
+  const refreshResourceHistory = useCallback(async (providedConversations?: Awaited<ReturnType<typeof listConversations>>['items']) => {
+    const requestVersion = ++historyRequestVersionRef.current;
+    setRecentTasksStatus('loading');
+    try {
+      const conversations = (providedConversations ?? (await listConversations(bootstrapConfig)).items).slice(0, 10);
+      if (!conversations.length) {
+        if (requestVersion === historyRequestVersionRef.current) {
+          setRecentTasks([]);
+          setRecentTasksStatus('ready');
+        }
+        return;
+      }
+      const messageResults = await Promise.allSettled(conversations.map((item) => listMessages(bootstrapConfig, item.conversation_id, 20)));
+      const successfulMessages = messageResults.filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof listMessages>>> => result.status === 'fulfilled');
+      if (!successfulMessages.length) throw new Error('所有会话消息读取失败。');
+      const taskIds: string[] = [];
+      const seen = new Set<string>();
+      for (const result of successfulMessages) {
+        for (const message of result.value.items ?? []) {
+          if (!message.task_id || seen.has(message.task_id)) continue;
+          seen.add(message.task_id);
+          taskIds.push(message.task_id);
+          if (taskIds.length === 20) break;
+        }
+        if (taskIds.length === 20) break;
+      }
+      if (!taskIds.length) {
+        if (requestVersion === historyRequestVersionRef.current) {
+          setRecentTasks([]);
+          setRecentTasksStatus('ready');
+        }
+        return;
+      }
+      const taskResults = await Promise.allSettled(taskIds.map((id) => getTask(bootstrapConfig, id)));
+      const tasks = taskResults.filter((result): result is PromiseFulfilledResult<TaskSnapshot> => result.status === 'fulfilled').map((result) => result.value);
+      if (!tasks.length) throw new Error('所有历史任务快照读取失败。');
+      const history = tasks.map((task) => ({
+        taskId: task.task_id,
+        title: task.content.trim() || task.requested_module || task.task_id,
+        state: task.state,
+        updatedAt: task.updated_at,
+      })).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+      if (requestVersion === historyRequestVersionRef.current) {
+        setRecentTasks(history);
+        setRecentTasksStatus('ready');
+      }
+    } catch {
+      if (requestVersion === historyRequestVersionRef.current) setRecentTasksStatus('error');
+    }
+  }, []);
 
   const loadModuleCatalog = useCallback(async () => {
     const requestVersion = ++moduleRequestVersionRef.current;
@@ -154,7 +209,10 @@ export default function App() {
         setSessionId(session.session_id);
         setConversationId(conversation.conversation_id);
         setBootstrapError(null);
-        if (!disposed) void loadModuleCatalog();
+        if (!disposed) {
+          void loadModuleCatalog();
+          void refreshResourceHistory(conversations.items);
+        }
       } catch (error) {
         if (disposed) return;
         setBootstrapError(error instanceof ApiError ? error.message : '无法建立后端会话，请检查 API 服务。');
@@ -162,10 +220,11 @@ export default function App() {
     };
     void bootstrap();
     return () => { disposed = true; };
-  }, [loadModuleCatalog]);
+  }, [loadModuleCatalog, refreshResourceHistory]);
 
   useEffect(() => () => {
     moduleRequestVersionRef.current += 1;
+    historyRequestVersionRef.current += 1;
     for (const entry of localEvidenceRef.current) if (entry) URL.revokeObjectURL(entry.url);
     localEvidenceRef.current = [null, null];
   }, []);
@@ -201,6 +260,7 @@ export default function App() {
       taskIdRef.current = accepted.task_id;
       setTaskId(accepted.task_id);
       void loadConversationEvidence(taskConfig.conversationId);
+      void refreshResourceHistory();
       return {
         taskId: accepted.task_id,
         assetPreviews: [assets[0]?.preview_url ?? null, assets[1]?.preview_url ?? null] as [string | null, string | null],
@@ -208,7 +268,7 @@ export default function App() {
     } finally {
       if (requestVersion === taskRequestVersionRef.current) setCreatingTask(false);
     }
-  }, [bootstrapError, loadConversationEvidence, sessionId, taskConfig]);
+  }, [bootstrapError, loadConversationEvidence, refreshResourceHistory, sessionId, taskConfig]);
 
   const startNewTask = useCallback(() => {
     taskStreamAbortRef.current?.abort();
@@ -301,35 +361,6 @@ export default function App() {
     }
   }, [taskId]);
 
-  const loadResourceHistory = useCallback(async (): Promise<ResourceHistoryItem[]> => {
-    const conversations = (await listConversations(bootstrapConfig)).items.slice(0, 10);
-    if (!conversations.length) return [];
-    const messageResults = await Promise.allSettled(conversations.map((item) => listMessages(bootstrapConfig, item.conversation_id, 20)));
-    const successfulMessages = messageResults.filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof listMessages>>> => result.status === 'fulfilled');
-    if (!successfulMessages.length) throw new Error('所有会话消息读取失败。');
-    const taskIds: string[] = [];
-    const seen = new Set<string>();
-    for (const result of successfulMessages) {
-      for (const message of result.value.items) {
-        if (!message.task_id || seen.has(message.task_id)) continue;
-        seen.add(message.task_id);
-        taskIds.push(message.task_id);
-        if (taskIds.length === 20) break;
-      }
-      if (taskIds.length === 20) break;
-    }
-    if (!taskIds.length) return [];
-    const taskResults = await Promise.allSettled(taskIds.map((id) => getTask(bootstrapConfig, id)));
-    const tasks = taskResults.filter((result): result is PromiseFulfilledResult<TaskSnapshot> => result.status === 'fulfilled').map((result) => result.value);
-    if (!tasks.length) throw new Error('所有历史任务快照读取失败。');
-    return tasks.map((task) => ({
-      taskId: task.task_id,
-      title: task.content.trim() || task.requested_module || task.task_id,
-      state: task.state,
-      updatedAt: task.updated_at,
-    })).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
-  }, []);
-
   const selectHistoryTask = useCallback((nextTaskId: string) => {
     if (taskIdRef.current === nextTaskId) return;
     taskStreamAbortRef.current?.abort();
@@ -365,7 +396,7 @@ export default function App() {
     });
   }, [conversationEvidence, localEvidence, snapshotEvidence]);
 
-  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} onLoadHistory={loadResourceHistory} onSelectTask={selectHistoryTask} />;
+  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
 
-  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} onLocalEvidenceChange={updateLocalEvidence} /></div>;
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} resourceOpenRequest={historyOpenRequest} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={selectHistoryTask} onViewAllHistory={() => setHistoryOpenRequest((revision) => revision + 1)} onLocalEvidenceChange={updateLocalEvidence} /></div>;
 }

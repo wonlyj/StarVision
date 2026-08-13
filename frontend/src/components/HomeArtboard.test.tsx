@@ -117,6 +117,23 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.getByLabelText('任务导航')).toBeTruthy();
   });
 
+  it('connects shared recent tasks and view-all history requests to dashboard chrome', () => {
+    const onRecentTaskSelect = vi.fn();
+    const onViewAllHistory = vi.fn();
+    render(<HomeArtboard
+      onSubmitTask={vi.fn()}
+      recentTasks={[{ taskId: 'task-live', title: '真实最近任务', state: 'completed', updatedAt: '2026-08-13T08:04:00Z' }]}
+      recentTasksStatus="ready"
+      onRecentTaskSelect={onRecentTaskSelect}
+      onViewAllHistory={onViewAllHistory}
+    />);
+
+    fireEvent.click(screen.getByRole('button', { name: /真实最近任务/ }));
+    expect(onRecentTaskSelect).toHaveBeenCalledWith('task-live');
+    fireEvent.click(screen.getByRole('button', { name: /查看全部对话/ }));
+    expect(onViewAllHistory).toHaveBeenCalledTimes(1);
+  });
+
   it('links every sidebar module shortcut to the existing module form defaults', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
 

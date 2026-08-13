@@ -43,6 +43,41 @@ describe('DashboardSidebar module shortcuts', () => {
     expect(container.querySelector('.scene-icon--count')).not.toBeNull();
     expect(container.querySelector('.scene-icon--vqa')).not.toBeNull();
   });
+
+  it('shows at most three real recent tasks and dispatches task and history selections', () => {
+    const onRecentTaskSelect = vi.fn();
+    const onViewAllHistory = vi.fn();
+    render(<DashboardSidebar
+      recentTasks={[
+        { taskId: 'task-4', title: '第四个真实任务', state: 'running', updatedAt: '2026-08-13T08:04:00Z' },
+        { taskId: 'task-3', title: '第三个真实任务', state: 'completed', updatedAt: '2026-08-13T08:03:00Z' },
+        { taskId: 'task-2', title: '第二个真实任务', state: 'failed', updatedAt: '2026-08-13T08:02:00Z' },
+        { taskId: 'task-1', title: '不应显示的第四条', state: 'completed', updatedAt: '2026-08-13T08:01:00Z' },
+      ]}
+      recentTasksStatus="ready"
+      onRecentTaskSelect={onRecentTaskSelect}
+      onViewAllHistory={onViewAllHistory}
+    />);
+
+    expect(screen.getByText('第四个真实任务')).toBeTruthy();
+    expect(screen.getByText('第二个真实任务')).toBeTruthy();
+    expect(screen.queryByText('不应显示的第四条')).toBeNull();
+    expect(screen.queryByText('港区变化检测')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /第四个真实任务/ }));
+    expect(onRecentTaskSelect).toHaveBeenCalledWith('task-4');
+    fireEvent.click(screen.getByRole('button', { name: /查看全部对话/ }));
+    expect(onViewAllHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['loading', '正在读取最近任务…'],
+    ['ready', '暂无最近任务。'],
+    ['error', '最近任务加载失败。'],
+  ] as const)('renders an honest %s recent-task state', (recentTasksStatus, message) => {
+    render(<DashboardSidebar recentTasks={[]} recentTasksStatus={recentTasksStatus} />);
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText('港区变化检测')).toBeNull();
+  });
 });
 
 describe('DashboardHeader resource status', () => {
@@ -76,18 +111,12 @@ describe('DashboardHeader resource status', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it('keeps the resource bay history cache mounted across close and reopen', async () => {
-    const onLoadHistory = vi.fn().mockResolvedValue([{ taskId: 'task-1', title: '历史变化任务', state: 'completed', updatedAt: 'now' }]);
-    render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={<ResourceBay modules={[]} evidence={[]} onLoadHistory={onLoadHistory} onSelectTask={vi.fn()} />} />);
+  it('opens the resource panel and focuses it when the external request revision increases', () => {
+    const { rerender } = render(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" openRequest={0} resourceBay={<p>共享历史</p>} />);
 
-    const trigger = screen.getByRole('button', { name: '资源舱' });
-    fireEvent.click(trigger);
-    fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
-    await screen.findByText('历史变化任务');
-    fireEvent.click(screen.getByRole('button', { name: '关闭资源舱' }));
-    fireEvent.click(trigger);
+    rerender(<DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" openRequest={1} resourceBay={<p>共享历史</p>} />);
 
-    expect(screen.getByText('历史变化任务')).toBeTruthy();
-    expect(onLoadHistory).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('dialog', { name: '资源舱' })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭资源舱' }));
   });
 });

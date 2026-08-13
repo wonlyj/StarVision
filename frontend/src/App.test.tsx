@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 
@@ -97,11 +97,14 @@ describe('StarVision front-end task workflow', () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<App />);
 
-    fireEvent.click(await screen.findByRole('button', { name: '资源舱' }));
-    expect(await screen.findByText('image_captioning')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
-    await screen.findByText('最新任务');
-    const historyButtons = screen.getAllByRole('button', { name: /打开任务/ });
+    expect((await screen.findAllByText('最新任务')).length).toBeGreaterThan(0);
+    expect(screen.getByText('visual_qa')).toBeTruthy();
+    expect(screen.getByText('较早任务')).toBeTruthy();
+    expect(screen.queryByText('港区变化检测')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /查看全部对话/ }));
+    const dialog = await screen.findByRole('dialog', { name: '资源舱' });
+    expect(within(dialog).getByRole('tab', { name: '历史任务' }).getAttribute('aria-selected')).toBe('true');
+    const historyButtons = within(dialog).getAllByRole('button', { name: /打开任务/ });
     expect(historyButtons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('最新任务'),
       expect.stringContaining('visual_qa'),
@@ -117,11 +120,11 @@ describe('StarVision front-end task workflow', () => {
     const taskReadsBeforeSameSelection = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new')).length;
     expect(document.querySelector('.task-hero p')?.textContent).toBe('最新任务');
 
-    fireEvent.click(screen.getByRole('button', { name: /最新任务.*打开任务/ }));
+    fireEvent.click(within(dialog).getByRole('button', { name: /最新任务.*打开任务/ }));
 
     expect(document.querySelector('.task-hero p')?.textContent).toBe('最新任务');
     expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new'))).toHaveLength(taskReadsBeforeSameSelection);
-    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    fireEvent.click(within(dialog).getByRole('tab', { name: '当前影像' }));
     expect(screen.getByRole('img', { name: 'image 影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
   });
 
@@ -138,7 +141,8 @@ describe('StarVision front-end task workflow', () => {
 
     expect(await screen.findByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('模块目录离线');
+    const dialog = await screen.findByRole('dialog', { name: '资源舱' });
+    expect(within(dialog).getByRole('alert').textContent).toContain('模块目录离线');
   });
 
   it('shows local pending evidence, revokes replaced URLs, and removes it on reset', async () => {
@@ -193,8 +197,8 @@ describe('StarVision front-end task workflow', () => {
     expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
 
     fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
-    await screen.findByText('证据任务');
-    fireEvent.click(screen.getByRole('button', { name: /证据任务.*打开任务/ }));
+    expect((await screen.findAllByText('证据任务')).length).toBeGreaterThan(0);
+    fireEvent.click(within(screen.getByRole('dialog', { name: '资源舱' })).getByRole('button', { name: /证据任务.*打开任务/ }));
     await waitFor(() => expect(screen.getByText('persisted-new')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
     expect(screen.getByRole('tabpanel').textContent).not.toContain('persisted-old');
@@ -251,6 +255,16 @@ describe('StarVision front-end task workflow', () => {
     expect(JSON.parse(execution[1].body as string)).toMatchObject({ conversation_id: 'cnv-live', assets: [{ asset_id: 'asset-1', role: 'image' }] });
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions/current'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions'))).toBe(true);
+  });
+
+  it('refreshes shared recent tasks once after a task is accepted', async () => {
+    const fetchMock = freshBackend('task-refresh');
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+    await screen.findByText('describe image');
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => urlOf(url).endsWith('/api/v1/conversations') && methodOf(init) === 'GET')).toHaveLength(2));
   });
 
   it('restores a cookie session and existing conversation without overwriting either on refresh', async () => {

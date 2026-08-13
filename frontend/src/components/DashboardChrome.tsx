@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { localAssets } from '../assets';
 import { quickModuleEntries } from '../lib/home-task';
 import type { ModuleName } from '../lib/module-contract';
+import type { ResourceHistoryItem, ResourceHistoryStatus } from './ResourceBay';
 
 interface DashboardHeaderProps {
   subtitle: string;
@@ -9,13 +10,15 @@ interface DashboardHeaderProps {
   taskTitle?: string;
   selectedFileCount?: number;
   resourceBay?: ReactNode;
+  openRequest?: number;
 }
 
-export function DashboardHeader({ subtitle, connectionLabel, resourceBay }: DashboardHeaderProps) {
+export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRequest = 0 }: DashboardHeaderProps) {
   const [resourceOpen, setResourceOpen] = useState(false);
   const resourceTriggerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
+  const lastOpenRequestRef = useRef(openRequest);
   const panelId = useId();
   const closeResourcePanel = () => {
     restoreFocusRef.current = true;
@@ -30,6 +33,12 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay }: Dash
       restoreFocusRef.current = false;
     }
   }, [resourceOpen]);
+
+  useEffect(() => {
+    if (openRequest <= lastOpenRequestRef.current) return;
+    lastOpenRequestRef.current = openRequest;
+    setResourceOpen(true);
+  }, [openRequest]);
 
   return (
     <header className="dashboard-header">
@@ -47,6 +56,10 @@ interface DashboardSidebarProps {
   onNewTask?: () => void;
   selectedModule?: ModuleName | 'auto';
   onModuleSelect?: (module: ModuleName) => void;
+  recentTasks?: ResourceHistoryItem[];
+  recentTasksStatus?: ResourceHistoryStatus;
+  onRecentTaskSelect?: (taskId: string) => void;
+  onViewAllHistory?: () => void;
 }
 
 const iconFor = { change: localAssets.sidebarChange, count: localAssets.sidebarCount, vqa: localAssets.sidebarVqa };
@@ -61,7 +74,12 @@ const moduleIconFor: Record<ModuleName, string> = {
   semantic_segmentation: iconFor.change,
 };
 
-export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleSelect }: DashboardSidebarProps) {
+function stableShortTime(value: string): string {
+  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+  return match ? `${match[2]}-${match[3]} ${match[4]}:${match[5]}` : value;
+}
+
+export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleSelect, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory }: DashboardSidebarProps) {
   return (
     <aside className="dashboard-sidebar" aria-label="任务导航">
       <button className="new-task-button" type="button" onClick={onNewTask}><img src={localAssets.newTask} alt="" />新建遥感任务</button>
@@ -78,11 +96,12 @@ export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleS
       <div className="sidebar-divider" />
       <p className="sidebar-caption">最近对话</p>
       <div className="recent-list">
-        <div><span>港区变化检测<small>2 分钟前</small></span></div>
-        <div><span>机场目标统计<small>昨天</small></span></div>
-        <div className="text-only"><span>林区覆盖问答<small>07 月 18 日</small></span></div>
+        {recentTasksStatus === 'loading' && <p role="status">正在读取最近任务…</p>}
+        {recentTasksStatus === 'error' && <p role="alert">最近任务加载失败。</p>}
+        {recentTasksStatus === 'ready' && recentTasks.length === 0 && <p>暂无最近任务。</p>}
+        {recentTasksStatus === 'ready' && recentTasks.slice(0, 3).map((task) => <div key={task.taskId}><button type="button" onClick={() => onRecentTaskSelect?.(task.taskId)} aria-label={`${task.title}，打开任务`}><span>{task.title}<small>{stableShortTime(task.updatedAt)}</small></span></button></div>)}
       </div>
-      <button className="all-conversations" type="button">查看全部对话 <b>→</b></button>
+      <button className="all-conversations" type="button" onClick={onViewAllHistory}>查看全部对话 <b>→</b></button>
       <div className="workspace-label"><img src={localAssets.workspace} alt="" />团队工作区 · 本地部署 <b>→</b></div>
     </aside>
   );
