@@ -172,7 +172,7 @@ describe('StarVision front-end task workflow', () => {
     unmount();
   });
 
-  it('selects evidence sources by role while preserving different-role assets', async () => {
+  it('preserves conversation evidence while editing and isolates a selected task to its snapshot assets', async () => {
     const currentSnapshot = { ...snapshot('task-evidence'), content: '证据任务', assets: [{ asset_id: 'persisted-new', role: 'image' }], updated_at: '2026-08-12T09:00:00Z' };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
@@ -204,8 +204,42 @@ describe('StarVision front-end task workflow', () => {
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
     expect(screen.getByRole('tabpanel').textContent).not.toContain('persisted-old');
     expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
-    expect(screen.getByText('temporal-context')).toBeTruthy();
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('temporal-context');
     expect(screen.getByRole('tabpanel').textContent?.match(/persisted-new/g)).toHaveLength(1);
+  });
+
+  it('does not merge bootstrap conversation evidence into a task selected from another conversation', async () => {
+    const foreignTask = {
+      ...snapshot('task-foreign'),
+      conversation_id: 'cnv-foreign',
+      content: '跨会话历史任务',
+      assets: [{ asset_id: 'foreign-image', role: 'image' }],
+      updated_at: '2026-08-12T10:00:00Z',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) return response({ items: [] });
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [foreignTask] });
+      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ assets: [{ asset_id: 'home-context', role: 'image_t1' }] }] });
+      if (url.endsWith('/api/v1/tasks/task-foreign')) return response(foreignTask);
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+
+    await screen.findByRole('textbox', { name: '遥感任务描述' });
+    fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    expect(await screen.findByText('home-context')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '资源舱' })).getByRole('button', { name: /跨会话历史任务.*打开任务/ }));
+    await waitFor(() => expect(screen.getByText('foreign-image')).toBeTruthy());
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('home-context');
+    expect(screen.getByRole('tabpanel').textContent).toContain('foreign-image');
   });
 
   it('retries a failed module catalog without disturbing history retry state', async () => {

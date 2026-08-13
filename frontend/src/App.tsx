@@ -372,18 +372,17 @@ export default function App() {
   })), [snapshot]);
 
   const resourceEvidence = useMemo(() => {
+    if (taskId) return snapshotEvidence;
     const seen = new Set<string>();
-    const snapshotRoles = new Set(snapshotEvidence.map((item) => item.role));
-    const visibleConversationEvidence = conversationEvidence.filter((item) => !snapshotRoles.has(item.role));
     const conversationRoles = new Set(conversationEvidence.map((item) => item.role));
-    const visibleLocalEvidence = localEvidence.filter((item) => !snapshotRoles.has(item.role) && !conversationRoles.has(item.role));
-    return [...snapshotEvidence, ...visibleConversationEvidence, ...visibleLocalEvidence].filter((item) => {
+    const visibleLocalEvidence = localEvidence.filter((item) => !conversationRoles.has(item.role));
+    return [...conversationEvidence, ...visibleLocalEvidence].filter((item) => {
       const key = `${item.assetId}:${item.role}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  }, [conversationEvidence, localEvidence, snapshotEvidence]);
+  }, [conversationEvidence, localEvidence, snapshotEvidence, taskId]);
 
   const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
 

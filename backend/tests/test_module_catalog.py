@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 
 from fastapi.testclient import TestClient
+import pytest
 
 from backend.api.app import create_app
 from backend.application.task_service import TaskService
 from backend.config import BackendSettings
+from backend.domain.models import WorkerHeartbeat
 
 
 PNG_1X1 = base64.b64decode(
@@ -53,6 +56,83 @@ def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
         "segmentation_mask",
     ]
     assert all(item["runtime_state"] == "unloaded" for item in items)
+
+
+def test_module_catalog_reports_loaded_module_from_recent_healthy_real_worker(
+    tmp_path,
+):
+    """Only a trustworthy production heartbeat may claim a loaded module."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-real",
+            status="idle",
+            last_seen_at=datetime.now(timezone.utc).isoformat(),
+            current_task_id=None,
+            current_step_id=None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode="real",
+            artifact_paths_verified=True,
+        ))
+
+        modules = client.get("/api/v1/modules").json()["items"]
+
+    by_name = {item["name"]: item for item in modules}
+    assert by_name["image_captioning"]["runtime_state"] == "ready"
+
+
+@pytest.mark.parametrize(
+    ("status", "runtime_mode", "last_seen_at"),
+    [
+        (
+            "idle",
+            "real",
+            lambda: (datetime.now(timezone.utc) - timedelta(seconds=16)).isoformat(),
+        ),
+        ("error", "real", lambda: datetime.now(timezone.utc).isoformat()),
+        ("stopping", "real", lambda: datetime.now(timezone.utc).isoformat()),
+        ("idle", "fake", lambda: datetime.now(timezone.utc).isoformat()),
+    ],
+    ids=("stale", "error", "stopping", "runtime-mode-mismatch"),
+)
+def test_module_catalog_does_not_claim_loaded_module_from_unready_worker(
+    tmp_path,
+    status,
+    runtime_mode,
+    last_seen_at,
+):
+    """Stale, unhealthy, or non-production workers are not loaded evidence."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-unready",
+            status=status,
+            last_seen_at=last_seen_at(),
+            current_task_id=None,
+            current_step_id=None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode=runtime_mode,
+            artifact_paths_verified=True,
+        ))
+
+        modules = client.get("/api/v1/modules").json()["items"]
+
+    by_name = {item["name"]: item for item in modules}
+    assert by_name["image_captioning"]["runtime_state"] == "unloaded"
 
 
 def test_unknown_module_is_hidden_behind_stable_error(tmp_path):

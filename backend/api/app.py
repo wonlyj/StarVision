@@ -561,7 +561,11 @@ def create_app(
         heartbeat = request.app.state.store.latest_worker_heartbeat()
         return ModuleCatalogResponse(items=[
             ModuleCapabilityResponse(**capability.to_public_dict(
-                _module_runtime_state(capability.name, heartbeat)
+                _module_runtime_state(
+                    capability.name,
+                    heartbeat,
+                    effective_settings.worker_freshness_seconds,
+                )
             ))
             for capability in MODULE_CATALOG.values()
         ])
@@ -585,7 +589,11 @@ def create_app(
             )
         heartbeat = request.app.state.store.latest_worker_heartbeat()
         return ModuleCapabilityResponse(**capability.to_public_dict(
-            _module_runtime_state(module_name, heartbeat)
+            _module_runtime_state(
+                module_name,
+                heartbeat,
+                effective_settings.worker_freshness_seconds,
+            )
         ))
 
     @app.post(
@@ -1041,8 +1049,25 @@ def _storage_health(storage_root: Path) -> tuple[bool, int]:
     return writable, free_bytes
 
 
-def _module_runtime_state(module_name: str, heartbeat) -> str:
+def _module_runtime_state(
+    module_name: str,
+    heartbeat,
+    worker_freshness_seconds: int,
+) -> str:
     if heartbeat is None or module_name not in heartbeat.registry:
+        return "unloaded"
+    try:
+        age = (
+            datetime.now(timezone.utc)
+            - datetime.fromisoformat(heartbeat.last_seen_at)
+        ).total_seconds()
+    except (TypeError, ValueError):
+        return "unloaded"
+    if (
+        age > worker_freshness_seconds
+        or heartbeat.status in {"error", "stopping"}
+        or heartbeat.runtime_mode != "real"
+    ):
         return "unloaded"
     if heartbeat.loaded_module == module_name:
         return "busy" if heartbeat.status == "busy" else "ready"
