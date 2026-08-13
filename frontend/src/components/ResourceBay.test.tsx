@@ -9,19 +9,20 @@ const modules = [
 
 describe('ResourceBay', () => {
   it.each([
-    [{ name: 'lazy_module', enabled: true, runtime_state: 'unloaded' }, '按需就绪', 'is-pending'],
-    [{ name: 'loaded_module', enabled: true, runtime_state: 'ready' }, '已加载', 'is-connected'],
-    [{ name: 'running_module', enabled: true, runtime_state: 'busy' }, '推理中', 'is-pending'],
-    [{ name: 'offline_module', enabled: false, runtime_state: 'ready' }, '不可用', 'is-pending'],
-    [{ name: 'unknown_module', enabled: true, runtime_state: 'unexpected' }, '状态未知', 'is-pending'],
-    [{ name: 'missing_state_module', enabled: true }, '状态未知', 'is-pending'],
+    [{ name: 'lazy_module', enabled: true, runtime_state: 'unloaded' }, '按需就绪', 'available'],
+    [{ name: 'loaded_module', enabled: true, runtime_state: 'ready' }, '已加载', 'ready'],
+    [{ name: 'running_module', enabled: true, runtime_state: 'busy' }, '推理中', 'busy'],
+    [{ name: 'offline_module', enabled: false, runtime_state: 'ready' }, '不可用', 'disabled'],
+    [{ name: 'unknown_module', enabled: true, runtime_state: 'unexpected' }, '状态未知', 'unknown'],
+    [{ name: 'missing_state_module', enabled: true }, '状态未知', 'unknown'],
   ] as const)('presents runtime state %# in Chinese without exposing the API token', (module, label, tone) => {
     expect(moduleRuntimePresentation(module)).toEqual({ label, tone });
     render(<ResourceBay modules={[module]} evidence={[]} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
 
     expect(screen.getByText(label)).toBeTruthy();
     if ('runtime_state' in module) expect(screen.queryByText(module.runtime_state)).toBeNull();
-    expect(screen.getByText(label).className).toBe(tone);
+    expect(screen.getByText(label).classList.contains('resource-state')).toBe(true);
+    expect(screen.getByText(label).classList.contains(`resource-state--${tone}`)).toBe(true);
   });
 
   it('renders live module capability fields and an explicit empty evidence state', () => {

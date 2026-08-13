@@ -32,8 +32,11 @@ button:disabled { cursor: not-allowed; }
 .resource-status-list li { display: flex; align-items: center; justify-content: space-between; min-height: 27px; padding: 0 9px; border-radius: 7px; background: rgba(2, 21, 37, .58); }
 .resource-status-list code { color: #b8d2ea; font-size: 11px; }
 .resource-status-list span { font-size: 11px; }
-.resource-status-list .is-connected { color: #2ee5a7; }
-.resource-status-list .is-pending { color: #8fa8c3; }
+.resource-status-list .resource-state--available { color: #48eee5; }
+.resource-status-list .resource-state--ready { color: #2ee5a7; }
+.resource-status-list .resource-state--busy { color: #49b6ff; }
+.resource-status-list .resource-state--disabled { color: #aab6c3; }
+.resource-status-list .resource-state--unknown { color: #8fa8c3; }
 .resource-bay { min-height: 240px; padding-top: 12px; }
 .resource-tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
 .resource-tabs button { min-width: 0; padding: 8px 4px; border: 1px solid rgba(31, 122, 157, .68); border-radius: 7px; color: #8eacc8; background: rgba(2, 24, 42, .78); font-size: 11px; }
