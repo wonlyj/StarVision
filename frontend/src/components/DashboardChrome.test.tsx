@@ -1,8 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+// @ts-expect-error Vitest provides Node built-ins at runtime; the browser app intentionally omits Node types.
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { DashboardHeader, DashboardSidebar, formatRecentTaskTime } from './DashboardChrome';
 import { ResourceBay } from './ResourceBay';
+
+const appStyles = readFileSync('src/App.css', 'utf8');
 
 describe('DashboardSidebar module shortcuts', () => {
   const shortcuts = [
@@ -43,6 +47,29 @@ describe('DashboardSidebar module shortcuts', () => {
 
     expect(container.querySelector('.scene-icon--count')).not.toBeNull();
     expect(container.querySelector('.scene-icon--vqa')).not.toBeNull();
+  });
+
+  it('keeps all eight shortcuts in a keyboard-accessible three-card scroll viewport', () => {
+    const { container } = render(<DashboardSidebar />);
+    const navigation = screen.getByRole('navigation', { name: '模块快捷入口' });
+
+    expect(navigation.classList.contains('scene-entry-scroll')).toBe(true);
+    expect(navigation.getAttribute('tabindex')).toBe('0');
+    expect(navigation.getAttribute('data-visible-entries')).toBe('3');
+    expect(navigation.getAttribute('style')).toBeNull();
+    expect(navigation.querySelectorAll('button.scene-entry')).toHaveLength(8);
+
+    const scrollRule = appStyles.match(/\.scene-entry-scroll\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(scrollRule).toMatch(/max-height:\s*234px/);
+    expect(scrollRule).toMatch(/overflow-x:\s*hidden/);
+    expect(scrollRule).toMatch(/overflow-y:\s*auto/);
+    expect(scrollRule).toMatch(/overscroll-behavior:\s*contain/);
+    expect(scrollRule).toMatch(/scrollbar-width:\s*none/);
+    expect(appStyles).toMatch(/\.scene-entry-scroll::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
+    expect(appStyles).toMatch(/\.scene-entry\s*\{[^}]*box-sizing:\s*border-box[^}]*max-width:\s*100%[^}]*min-width:\s*0[^}]*\}/);
+    expect(appStyles).toMatch(/\.scene-entry\s*\{[^}]*height:\s*70px[^}]*margin:\s*0[^}]*padding:\s*10px\s+14px[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-dashboard\s+\.scene-entry\s*\{[^}]*width:\s*100%[^}]*max-width:\s*274px[^}]*margin:\s*0[^}]*\}/);
+    expect(container.querySelector('.scene-entry-scroll')).toBe(navigation);
   });
 
   it('shows at most three real recent tasks and dispatches task and history selections', () => {

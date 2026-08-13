@@ -277,7 +277,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
       <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={onRecentTaskSelect} onViewAllHistory={onViewAllHistory} />
       <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskActive ? '遥感智能任务' : taskTitle}</h1><p>{taskActive ? '任务工作区会持续展示真实执行状态与分析结果。' : '描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。'}</p></div></section>
-        <div className="home-workspace-slot" data-mode={taskActive ? 'task' : 'edit'}>
+        <div className="home-workspace-slot" data-mode={taskActive ? 'task' : 'edit'} {...(taskActive ? { tabIndex: 0, 'data-testid': 'home-workspace-scroll', 'aria-label': '任务内容' } : {})}>
         {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
         <section className="mission-panel" aria-labelledby="mission-title">
           <img className="mission-map" src={localAssets.topography} alt="" />
@@ -306,7 +306,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
       <aside className="evidence-column" aria-label="影像与证据">
         <img className="right-background" src={localAssets.rightBackground} alt="" />
         <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
-          <div className="evidence-content-slot">
+          <div className="evidence-content-slot" tabIndex={0} data-testid="evidence-content-scroll" aria-label="影像与证据内容">
           {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
           <EvidencePreview displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
           <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>

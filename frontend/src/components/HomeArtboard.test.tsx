@@ -61,7 +61,19 @@ describe('HomeArtboard module task construction', () => {
     expect(container.querySelectorAll('.hero-card')).toHaveLength(1);
     expect(container.querySelector('.home-main-column')).toBeTruthy();
     expect(container.querySelector('.home-workspace-slot')?.getAttribute('data-mode')).toBe(taskActive ? 'task' : 'edit');
-    expect(container.querySelector('.evidence-content-slot')).toBeTruthy();
+    const workspaceSlot = container.querySelector('.home-workspace-slot');
+    const evidenceSlot = container.querySelector('.evidence-content-slot');
+    expect(evidenceSlot).toBeTruthy();
+    expect(evidenceSlot?.getAttribute('tabindex')).toBe('0');
+    expect(evidenceSlot?.getAttribute('data-testid')).toBe('evidence-content-scroll');
+    expect(evidenceSlot?.getAttribute('aria-label')).toBe('影像与证据内容');
+    if (taskActive) {
+      expect(workspaceSlot?.getAttribute('tabindex')).toBe('0');
+      expect(workspaceSlot?.getAttribute('data-testid')).toBe('home-workspace-scroll');
+      expect(workspaceSlot?.getAttribute('aria-label')).toBe('任务内容');
+    } else {
+      expect(workspaceSlot?.getAttribute('tabindex')).toBeNull();
+    }
     expect(container.querySelector('.task-evidence-column')).toBeNull();
     expect(container.textContent).not.toMatch(/并排对比|叠加视图|结果图层/);
 
@@ -118,6 +130,27 @@ describe('HomeArtboard module task construction', () => {
     expect(resultList).toBeTruthy();
     expect(resultList?.querySelectorAll('[aria-label^="模块结果："]')).toHaveLength(2);
     expect(resultList?.querySelector('button')?.textContent).toBe('重新分析');
+  });
+
+  it('uses hidden-scrollbar slots without adding a second task evidence background', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} taskActive taskSnapshot={taskSnapshot()} />);
+
+    expect(container.querySelector('.evidence-content-slot > .task-evidence-content')).toBeTruthy();
+    expect(container.querySelector('.evidence-content-slot .evidence-card')).toBeNull();
+    expect(container.querySelectorAll('.evidence-column > .right-background')).toHaveLength(1);
+
+    for (const declarations of [
+      appStyles.match(/\.home-workspace-slot\[data-mode='task'\]\s*\{([^}]*)\}/)?.[1] ?? '',
+      appStyles.match(/\.evidence-content-slot\s*\{([^}]*)\}/)?.[1] ?? '',
+    ]) {
+      expect(declarations).toMatch(/min-height:\s*0/);
+      expect(declarations).toMatch(/overflow-x:\s*hidden/);
+      expect(declarations).toMatch(/overflow-y:\s*auto/);
+      expect(declarations).toMatch(/scrollbar-width:\s*none/);
+    }
+    expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
+    expect(appStyles).toMatch(/\.evidence-content-slot::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*auto[^}]*overflow:\s*visible[^}]*\}/);
   });
 
   it('blocks a disabled explicit module in both the button and submit handler', () => {

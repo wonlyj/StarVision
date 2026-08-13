@@ -284,7 +284,7 @@ describe('TaskArtboard', () => {
     expect(appStyles).toMatch(/\.task-main-content\s*\{[^}]*position:\s*relative[^}]*min-height:\s*0[^}]*\}/);
     expect(appStyles).toMatch(/\.stop-task-button\s*\{[^}]*position:\s*static[^}]*align-self:\s*flex-end[^}]*\}/);
 
-    for (const selector of ['.evidence-content-slot', '.task-evidence-content']) {
+    for (const selector of ['.evidence-content-slot']) {
       const declarations = appStyles.match(new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
       expect(declarations).toMatch(/min-height:\s*0/);
       expect(declarations).toMatch(/overflow-y:\s*auto/);
@@ -292,9 +292,33 @@ describe('TaskArtboard', () => {
     }
 
     expect(appStyles).toMatch(/\.evidence-content-slot\s*\{[^}]*flex:\s*1[^}]*\}/);
-    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*100%[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*auto[^}]*overflow:\s*visible[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]\s*\{[^}]*min-height:\s*0[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto[^}]*\}/);
     expect(appStyles).toMatch(/\.result-workbench-list\s*\{[^}]*min-height:\s*0[^}]*\}/);
+  });
+
+  it('styles every terminal restart action with a dedicated task hook', () => {
+    const states = [
+      snapshot({ state: 'failed', stage: 'failed' }),
+      snapshot({ state: 'completed', stage: 'completed', result: { response: '完成', results: [] } }),
+      snapshot({ state: 'completed', stage: 'completed', result: { response: '完成', results: [{ module_name: 'image_captioning', status: 'success', summary: '完成', data: { caption: '港区' }, artifacts: [] }] } }),
+    ];
+
+    for (const task of states) {
+      const { unmount } = render(<TaskMainContent snapshot={task} onCancel={vi.fn()} onNewTask={vi.fn()} feedback={null} />);
+      expect(screen.getByRole('button', { name: '重新分析' }).classList.contains('task-restart-button')).toBe(true);
+      unmount();
+    }
+
+    expect(appStyles).toMatch(/\.task-restart-button\s*\{[^}]*border:\s*1px solid[^}]*color:\s*#(?:[0-9a-fA-F]{6})[^}]*background:[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-restart-button:hover\s*\{[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-restart-button:focus-visible\s*\{[^}]*outline:[^}]*\}/);
+  });
+
+  it('keeps the honest running status card compact and result reading widths bounded', () => {
+    expect(appStyles).toMatch(/\.execution-card\s*\{[^}]*height:\s*auto[^}]*min-height:\s*180px[^}]*\}/);
+    expect(appStyles).toMatch(/\.result-summary-card\s*\{[^}]*max-width:\s*72ch[^}]*\}/);
+    expect(appStyles).toMatch(/\.result-workbench-footer\s*\{[^}]*border-top:[^}]*\}/);
   });
 });

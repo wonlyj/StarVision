@@ -98,7 +98,7 @@ export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleS
     <aside className="dashboard-sidebar" aria-label="任务导航">
       <button className="new-task-button" type="button" onClick={onNewTask}><img src={localAssets.newTask} alt="" />新建遥感任务</button>
       <p className="sidebar-caption">场景快速入口</p>
-      <nav aria-label="模块快捷入口" style={{ maxHeight: '544px', overflowY: 'auto' }}>{quickModuleEntries.map((entry) => <button
+      <nav className="scene-entry-scroll" aria-label="模块快捷入口" tabIndex={0} data-visible-entries="3">{quickModuleEntries.map((entry) => <button
         aria-label={`选择${entry.label}模块`}
         aria-pressed={selectedModule === entry.module}
         className={`scene-entry ${selectedModule === entry.module ? 'is-active' : ''}`}

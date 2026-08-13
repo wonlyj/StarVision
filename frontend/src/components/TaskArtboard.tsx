@@ -130,11 +130,11 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
   return <section className="task-main-content">
     <section className="task-context" aria-label="任务上下文"><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{moduleName}</small></section>
     {terminal
-      ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button type="button" onClick={onNewTask}>{terminal.action}</button></section>
+      ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button className="task-restart-button" type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length
-      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} />)}<button type="button" onClick={onNewTask}>重新分析</button></section>
+      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
       : snapshot && isTerminal(snapshot.state)
-        ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button type="button" onClick={onNewTask}>重新分析</button></section>
+        ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
         : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>{taskStatusCopy(snapshot)}</h2></div><progress aria-label="任务正在处理" /><p>{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></section>}
     {!isTerminal(snapshot?.state ?? '') && snapshot?.state !== 'cancel_requested' ? <><div className="task-warning">停止后会先进入“正在停止”，等待 Worker 在安全边界结束当前推理。</div><button className="stop-task-button" type="button" onClick={cancel} disabled={!snapshot || cancelling || snapshot.cancel_requested}>{cancelling ? '停止中…' : '停止任务'}</button></> : null}
     {feedback && <p className="task-feedback" role="status">{feedback}</p>}
