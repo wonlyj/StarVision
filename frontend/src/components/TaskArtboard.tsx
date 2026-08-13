@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { localAssets } from '../assets';
 import type { TaskSnapshot } from '../lib/api';
 import { moduleFormFor, type ModuleName } from '../lib/module-contract';
 import { toResultPresentation, type ModuleResult } from '../lib/result-presentation';
@@ -128,8 +127,8 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
     try { await onCancel(); } finally { setCancelling(false); }
   };
 
-  return <section className="task-main-column">
-    <section className="hero-card task-hero"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{moduleName}</h1><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{snapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join(' · ') || '任务证据正在同步'}</small></div><code>{snapshot?.task_id ?? '创建中'}</code></section>
+  return <section className="task-main-content">
+    <section className="task-context" aria-label="任务上下文"><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{moduleName}</small></section>
     {terminal
       ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length
@@ -152,5 +151,5 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
   const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
 
-  return <aside className="task-evidence-column"><div className="task-evidence-bg"><img src={localAssets.rightBackground} alt="" /></div><section className="temporal-evidence"><h2>任务证据</h2><div className="evidence-tabs"><button className="is-current">并排对比</button><button>叠加视图</button><button>结果图层</button></div><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><p>任务状态与结果证据以服务端快照为准</p></section><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></aside>;
+  return <div className="task-evidence-content"><section className="temporal-evidence"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /></section><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></div>;
 }

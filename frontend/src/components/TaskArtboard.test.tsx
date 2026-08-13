@@ -22,7 +22,7 @@ describe('TaskArtboard', () => {
       assets: [{ asset_id: 'asset-live', role: 'image' }],
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(container.querySelector('.task-evidence-column .evidence-source-image')?.getAttribute('src'))
+    expect(container.querySelector('.task-evidence-content .evidence-source-image')?.getAttribute('src'))
       .toBe('https://api.example/api/v1/assets/asset-live/preview');
   });
 
@@ -169,11 +169,11 @@ describe('TaskArtboard', () => {
       },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    const sources = container.querySelectorAll('.task-evidence-column .evidence-source-image');
+    const sources = container.querySelectorAll('.task-evidence-content .evidence-source-image');
     expect(sources).toHaveLength(2);
     expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-before/preview');
     expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
-    expect(container.querySelector('.task-evidence-column .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
+    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 
@@ -194,11 +194,11 @@ describe('TaskArtboard', () => {
       },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    const frames = container.querySelectorAll('.task-evidence-column .evidence-preview-images > .evidence-image-frame');
+    const frames = container.querySelectorAll('.task-evidence-content .evidence-preview-images > .evidence-image-frame');
     expect(frames).toHaveLength(2);
     expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-segmented/preview');
     expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/segment-output/content');
-    expect(container.querySelector('.task-evidence-column .evidence-mask')).toBeNull();
+    expect(container.querySelector('.task-evidence-content .evidence-mask')).toBeNull();
     expect(container.textContent).not.toContain('asset-unused');
   });
 
@@ -257,5 +257,20 @@ describe('TaskArtboard', () => {
 
     expect(screen.getByRole('status').textContent).toContain('模型正在分析影像');
     expect(container.textContent).not.toMatch(/\d+%|剩余时间|00:0/);
+  });
+
+  it('renders task main and evidence content as fragments for stable dashboard slots', () => {
+    const { container: main } = render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+    const { container: evidence } = render(<TaskEvidenceContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+
+    expect(main.querySelector(':scope > .task-main-content')).toBeTruthy();
+    expect(main.querySelector('.hero-card')).toBeNull();
+    expect(main.querySelector('.task-main-column')).toBeNull();
+    expect(evidence.querySelector(':scope > .task-evidence-content')).toBeTruthy();
+    expect(evidence.querySelector('aside')).toBeNull();
+    expect(evidence.querySelector('.task-evidence-column')).toBeNull();
+    expect(evidence.querySelector('.right-background')).toBeNull();
+    expect(evidence.textContent).not.toMatch(/任务证据|并排对比|叠加视图|结果图层|任务状态与结果证据/);
+    expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
   });
 });

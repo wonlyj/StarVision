@@ -1,10 +1,18 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type { TaskSnapshot } from '../lib/api';
 import { HomeArtboard } from './HomeArtboard';
 
 const image = (name: string) => new File(['image'], name, { type: 'image/png' });
 const accepted = { taskId: 'task-1', assetPreviews: ['/api/v1/assets/asset-1/preview', null] as [string | null, string | null] };
+
+const taskSnapshot = (overrides: Partial<TaskSnapshot> = {}): TaskSnapshot => ({
+  task_id: 'task-live', conversation_id: 'cnv-live', content: '分析港区影像', assets: [{ asset_id: 'asset-live', role: 'image' }],
+  state: 'running', stage: 'step_running', cancel_requested: false, created_at: 'now', updated_at: 'now', result: null,
+  source: 'module', requested_module: 'image_captioning', parameters: {}, retry_of_task_id: null, retry_mode: 'failed_steps', plan: [],
+  ...overrides,
+});
 
 function upload(container: HTMLElement, files: File[]) {
   fireEvent.change(container.querySelector<HTMLInputElement>('input[type="file"]')!, { target: { files } });
@@ -23,6 +31,51 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it.each([
+    ['edit', false, null],
+    ['creating', true, null],
+    ['running', true, taskSnapshot()],
+    ['completed', true, taskSnapshot({
+      state: 'completed', stage: 'completed',
+      result: { response: '任务完成', results: [{
+        module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区与货轮相邻。' }, artifacts: [],
+      }] },
+    })],
+  ])('keeps one stable dashboard shell in %s state', (state, taskActive, snapshot) => {
+    const { container } = render(<HomeArtboard
+      onSubmitTask={vi.fn()}
+      taskActive={taskActive}
+      taskSnapshot={snapshot}
+      taskFeedback={null}
+    />);
+
+    expect(container.querySelector('.dashboard-header')).toBeTruthy();
+    expect(screen.getByLabelText('任务导航')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '卫星观测地球' })).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '影像与证据' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '影像与证据' })).toBeTruthy();
+    expect(container.querySelectorAll('.hero-card')).toHaveLength(1);
+    expect(container.querySelector('.home-main-column')).toBeTruthy();
+    expect(container.querySelector('.home-workspace-slot')).toBeTruthy();
+    expect(container.querySelector('.evidence-content-slot')).toBeTruthy();
+    expect(container.querySelector('.task-evidence-column')).toBeNull();
+    expect(container.textContent).not.toMatch(/并排对比|叠加视图|结果图层/);
+
+    if (state === 'edit') {
+      expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+      expect(screen.getByText('证据优先')).toBeTruthy();
+    } else if (state === 'creating') {
+      expect(screen.getByText('任务尚未取得服务端快照')).toBeTruthy();
+      expect(screen.getByText('证据优先')).toBeTruthy();
+    } else if (state === 'running') {
+      expect(screen.getByText('模型正在分析影像')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
+    } else {
+      expect(screen.getByText('港区与货轮相邻。')).toBeTruthy();
+      expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
+    }
+  });
+
   it('blocks a disabled explicit module in both the button and submit handler', () => {
     const onSubmitTask = vi.fn();
     const { container } = render(<HomeArtboard
