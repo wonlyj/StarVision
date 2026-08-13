@@ -345,12 +345,13 @@ export default function App() {
       if (isTerminal(next.state) && !terminalHistoryRefreshRef.current.has(next.task_id)) {
         terminalHistoryRefreshRef.current.add(next.task_id);
         void refreshResourceHistory();
+        void loadModuleCatalog();
       }
     } catch (error) {
       if (!isCurrentTask()) return;
       setFeedback(error instanceof ApiError ? error.message : '停止请求未能发送。');
     }
-  }, [refreshResourceHistory, taskId]);
+  }, [loadModuleCatalog, refreshResourceHistory, taskId]);
 
   const selectHistoryTask = useCallback((nextTaskId: string) => {
     if (taskIdRef.current === nextTaskId) return;

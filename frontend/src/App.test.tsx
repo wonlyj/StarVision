@@ -568,6 +568,44 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/tasks/task-cancel/cancel'))).toBe(true));
   });
 
+  it('refreshes busy module state exactly once after an immediate terminal cancellation', async () => {
+    let moduleReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) {
+        moduleReads += 1;
+        const runtimeState = moduleReads === 1 ? 'unloaded' : moduleReads === 2 ? 'busy' : 'ready';
+        return response({ items: [{ name: 'image_captioning', enabled: true, runtime_state: runtimeState }] });
+      }
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-cancel-terminal'), 202);
+      if (url.endsWith('/api/v1/tasks/task-cancel-terminal')) return response(snapshot('task-cancel-terminal', 'running'));
+      if (url.endsWith('/api/v1/tasks/task-cancel-terminal/events')) return openSse();
+      if (url.endsWith('/api/v1/tasks/task-cancel-terminal/cancel')) return response({ ...snapshot('task-cancel-terminal', 'cancelled'), cancel_requested: true });
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+    await waitFor(() => expect(moduleReads).toBe(2));
+    expect(container.querySelector('.resource-state--busy')).toBeTruthy();
+    const stop = await waitFor(() => {
+      const button = container.querySelector<HTMLButtonElement>('button.stop-task-button');
+      expect(button?.disabled).toBe(false);
+      return button!;
+    });
+
+    fireEvent.click(stop);
+
+    await waitFor(() => expect(moduleReads).toBe(3));
+    expect(container.querySelector('.resource-state--ready')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(moduleReads).toBe(3);
+  });
+
   it('ignores a late cancellation response after starting a new task', async () => {
     let executionCount = 0;
     let releaseCancellation!: (value: Response) => void;
