@@ -277,7 +277,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
       <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={onRecentTaskSelect} onViewAllHistory={onViewAllHistory} />
       <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskActive ? '遥感智能任务' : taskTitle}</h1><p>{taskActive ? '任务工作区会持续展示真实执行状态与分析结果。' : '描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。'}</p></div></section>
-        <div className="home-workspace-slot">
+        <div className="home-workspace-slot" data-mode={taskActive ? 'task' : 'edit'}>
         {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
         <section className="mission-panel" aria-labelledby="mission-title">
           <img className="mission-map" src={localAssets.topography} alt="" />

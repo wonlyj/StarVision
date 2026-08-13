@@ -125,7 +125,11 @@ button:disabled { cursor: not-allowed; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; clip-path: inset(50%); }
 
 /* Task execution state */
-.home-workspace-slot { min-height: 0; flex: 1; overflow-x: hidden; overflow-y: auto; }
+.home-workspace-slot { min-height: 0; flex: 1; }
+.home-workspace-slot[data-mode='edit'] { display: flex; min-height: 0; flex-direction: column; gap: 18px; overflow: hidden; }
+.home-workspace-slot[data-mode='edit'] > .mission-panel { min-height: 0; flex: 1 1 auto; }
+.home-workspace-slot[data-mode='edit'] > .task-composer-panel { flex: 0 0 auto; }
+.home-workspace-slot[data-mode='task'] { min-height: 0; overflow-x: hidden; overflow-y: auto; }
 .task-main-content { position: relative; display: flex; min-height: 0; flex-direction: column; }
 .result-workbench-list { display: grid; gap: 16px; min-height: 0; margin-top: 19px; }
 .result-empty { display: grid; min-height: 260px; margin-top: 19px; padding: 28px; place-items: center; border: 1px solid rgba(13, 116, 155, .92); border-radius: 16px; color: #a9c8e2; background: linear-gradient(135deg, rgba(2, 29, 49, .97), rgba(1, 17, 32, .98)); font-size: 14px; }
@@ -227,6 +231,7 @@ button:disabled { cursor: not-allowed; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .scene-entry, .responsive-shell[data-home-layout='stacked'] .home-dashboard .sidebar-divider, .responsive-shell[data-home-layout='stacked'] .home-dashboard .all-conversations, .responsive-shell[data-home-layout='stacked'] .home-dashboard .workspace-label { width: 100%; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .workspace-label { right: 20px; left: 20px; width: auto; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .home-main-column { width: 100%; height: auto; }
+.responsive-shell[data-home-layout='stacked'] .home-dashboard .home-workspace-slot[data-mode='edit'] { flex: 0 0 auto; overflow: visible; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .hero-card { height: 190px; flex-basis: 190px; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .mission-panel { height: auto; min-height: 880px; flex-basis: 880px; }
 .responsive-shell[data-home-layout='stacked'] .home-dashboard .capability-grid { grid-template-columns: 1fr; }

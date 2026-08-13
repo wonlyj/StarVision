@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+// @ts-expect-error Vitest provides Node built-ins at runtime; the browser app intentionally omits Node types.
+import { readFileSync } from 'node:fs';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskSnapshot } from '../lib/api';
 import { HomeArtboard } from './HomeArtboard';
+
+const appStyles = readFileSync('src/App.css', 'utf8');
 
 const image = (name: string) => new File(['image'], name, { type: 'image/png' });
 const accepted = { taskId: 'task-1', assetPreviews: ['/api/v1/assets/asset-1/preview', null] as [string | null, string | null] };
@@ -56,7 +60,7 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.getByRole('heading', { name: '影像与证据' })).toBeTruthy();
     expect(container.querySelectorAll('.hero-card')).toHaveLength(1);
     expect(container.querySelector('.home-main-column')).toBeTruthy();
-    expect(container.querySelector('.home-workspace-slot')).toBeTruthy();
+    expect(container.querySelector('.home-workspace-slot')?.getAttribute('data-mode')).toBe(taskActive ? 'task' : 'edit');
     expect(container.querySelector('.evidence-content-slot')).toBeTruthy();
     expect(container.querySelector('.task-evidence-column')).toBeNull();
     expect(container.textContent).not.toMatch(/并排对比|叠加视图|结果图层/);
@@ -74,6 +78,26 @@ describe('HomeArtboard module task construction', () => {
       expect(screen.getByText('港区与货轮相邻。')).toBeTruthy();
       expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
     }
+  });
+
+  it('keeps the edit mission and composer as sized children of a non-scrolling flex slot', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    const workspace = container.querySelector('.home-workspace-slot[data-mode="edit"]');
+
+    expect(workspace?.querySelector(':scope > .mission-panel')).toBeTruthy();
+    expect(workspace?.querySelector(':scope > .task-composer-panel')).toBeTruthy();
+    const editSlotRule = appStyles.match(/\.home-workspace-slot\[data-mode='edit'\]\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(editSlotRule).toMatch(/display:\s*flex/);
+    expect(editSlotRule).toMatch(/flex-direction:\s*column/);
+    expect(editSlotRule).toMatch(/gap:\s*18px/);
+    expect(editSlotRule).toMatch(/min-height:\s*0/);
+    expect(editSlotRule).toMatch(/overflow:\s*hidden/);
+    expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='edit'\]\s*>\s*\.mission-panel\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1\s+1\s+auto[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='edit'\]\s*>\s*\.task-composer-panel\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]\s*\{[^}]*overflow-y:\s*auto[^}]*\}/);
+    expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.mission-panel\s*\{[^}]*min-height:\s*880px[^}]*flex-basis:\s*880px[^}]*\}/);
+    expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.task-composer-panel\s*\{[^}]*height:\s*auto[^}]*min-height:\s*220px[^}]*\}/);
+    expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.home-workspace-slot\[data-mode='edit'\]\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*overflow:\s*visible[^}]*\}/);
   });
 
   it('keeps every automatic module result and the new-analysis action in the workspace scroll slot', () => {
