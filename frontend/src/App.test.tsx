@@ -118,11 +118,11 @@ describe('StarVision front-end task workflow', () => {
     expect(window.location.pathname).toBe('/');
     expect(screen.getByLabelText('任务导航')).toBeTruthy();
     const taskReadsBeforeSameSelection = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new')).length;
-    expect(document.querySelector('.task-hero p')?.textContent).toBe('最新任务');
+    expect(document.querySelector('.task-context p')?.textContent).toBe('最新任务');
 
     fireEvent.click(within(dialog).getByRole('button', { name: /最新任务.*打开任务/ }));
 
-    expect(document.querySelector('.task-hero p')?.textContent).toBe('最新任务');
+    expect(document.querySelector('.task-context p')?.textContent).toBe('最新任务');
     expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new'))).toHaveLength(taskReadsBeforeSameSelection);
     fireEvent.click(within(dialog).getByRole('tab', { name: '当前影像' }));
     expect(screen.getByRole('img', { name: 'image 影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
