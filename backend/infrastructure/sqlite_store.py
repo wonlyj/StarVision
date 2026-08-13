@@ -758,6 +758,24 @@ class SQLiteStore:
             raise TaskNotFound(task_id)
         return self._snapshot(row)
 
+    def list_tasks(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ) -> List[TaskSnapshot]:
+        """List newest task snapshots while enforcing session ownership."""
+        with self._lock:
+            rows = self._connection.execute(
+                """
+                SELECT * FROM tasks
+                WHERE session_id = ?
+                ORDER BY updated_at DESC, task_id DESC
+                LIMIT ?
+                """,
+                (session_id, limit),
+            ).fetchall()
+        return [self._snapshot(row) for row in rows]
+
     def list_events(
         self,
         session_id: str,

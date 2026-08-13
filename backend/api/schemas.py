@@ -54,6 +54,12 @@ class TaskSnapshotResponse(BaseModel):
     plan: List[Dict[str, Any]] = Field(default_factory=list)
 
 
+class TaskListResponse(BaseModel):
+    """Bounded newest-first task snapshot collection."""
+
+    items: List[TaskSnapshotResponse]
+
+
 class ModuleCapabilityResponse(BaseModel):
     """One browser-safe module capability entry."""
 

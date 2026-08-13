@@ -18,6 +18,7 @@ from fastapi import (
     File,
     Form,
     Header,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -45,6 +46,7 @@ from backend.api.schemas import (
     SessionResponse,
     RetryTaskRequest,
     TaskAcceptedResponse,
+    TaskListResponse,
     TaskSnapshotResponse,
 )
 from backend.application.resource_services import (
@@ -702,6 +704,26 @@ def create_app(
         ))
         queued = service.queue_task(resolved.session_id, task.task_id)
         return _accepted_response(queued, response)
+
+    @app.get(
+        "/api/v1/tasks",
+        response_model=TaskListResponse,
+    )
+    def list_tasks(
+        request: Request,
+        limit: int = Query(default=20, ge=1, le=100),
+        session_id: str | None = Header(default=None, alias="X-Session-ID"),
+        session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    ) -> TaskListResponse:
+        """Return the newest tasks owned by the authenticated Session."""
+        resolved = _resolve_session(request, session_id, session_token)
+        return TaskListResponse(items=[
+            _snapshot_response(task)
+            for task in _task_service(request).list_tasks(
+                resolved.session_id,
+                limit,
+            )
+        ])
 
     @app.get(
         "/api/v1/tasks/{task_id}",

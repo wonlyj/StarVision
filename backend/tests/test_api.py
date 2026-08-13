@@ -7,6 +7,7 @@ import base64
 from fastapi.testclient import TestClient
 
 from backend.api.app import create_app
+from backend.application.task_service import CreateTaskCommand
 from backend.config import BackendSettings
 
 
@@ -135,6 +136,85 @@ def test_task_resources_are_hidden_from_other_sessions(tmp_path):
 
         assert response.status_code == 404
         assert response.json()["error"]["code"] == "TASK_NOT_FOUND"
+
+
+def test_task_list_includes_explicit_executions_and_is_session_scoped(tmp_path):
+    """Recent-task discovery reads owned tasks, not conversation messages."""
+    app = _development_app(tmp_path)
+    with TestClient(app) as client:
+        service = app.state.task_service
+        service.max_pending_tasks = 100
+        service.max_pending_tasks_per_session = 100
+        service.max_submissions_per_minute = 100
+        explicit = service.create_task(CreateTaskCommand(
+            session_id="session-1",
+            conversation_id="conversation-explicit",
+            content="显式场景分类",
+            asset_roles=(),
+            client_request_id="explicit-1",
+            source="module_execution",
+            requested_module="scene_classification",
+        ))
+        service.create_task(CreateTaskCommand(
+            session_id="session-2",
+            conversation_id="conversation-private",
+            content="另一会话私有任务",
+            asset_roles=(),
+            client_request_id="private-1",
+        ))
+
+        response = client.get(
+            "/api/v1/tasks",
+            headers={"X-Session-ID": "session-1"},
+        )
+
+    assert response.status_code == 200
+    assert [item["task_id"] for item in response.json()["items"]] == [
+        explicit.task_id,
+    ]
+    assert response.json()["items"][0]["source"] == "module_execution"
+
+
+def test_task_list_defaults_to_latest_twenty_and_validates_limit(tmp_path):
+    """The endpoint has a bounded default and rejects invalid limits."""
+    app = _development_app(tmp_path)
+    with TestClient(app) as client:
+        service = app.state.task_service
+        service.max_pending_tasks = 100
+        service.max_pending_tasks_per_session = 100
+        service.max_submissions_per_minute = 100
+        created = []
+        for index in range(22):
+            created.append(service.create_task(CreateTaskCommand(
+                session_id="session-1",
+                conversation_id="conversation-1",
+                content=f"task-{index:02d}",
+                asset_roles=(),
+                client_request_id=f"request-{index:02d}",
+            )))
+        default_page = client.get(
+            "/api/v1/tasks",
+            headers={"X-Session-ID": "session-1"},
+        )
+        single = client.get(
+            "/api/v1/tasks?limit=1",
+            headers={"X-Session-ID": "session-1"},
+        )
+        invalid_low = client.get(
+            "/api/v1/tasks?limit=0",
+            headers={"X-Session-ID": "session-1"},
+        )
+        invalid_high = client.get(
+            "/api/v1/tasks?limit=101",
+            headers={"X-Session-ID": "session-1"},
+        )
+
+    assert default_page.status_code == 200
+    assert len(default_page.json()["items"]) == 20
+    assert default_page.json()["items"][0]["task_id"] == created[-1].task_id
+    assert single.json()["items"][0]["task_id"] == created[-1].task_id
+    assert invalid_low.status_code == 422
+    assert invalid_high.status_code == 422
 
 
 def test_http_idempotency_conflict_has_stable_error_code(tmp_path):

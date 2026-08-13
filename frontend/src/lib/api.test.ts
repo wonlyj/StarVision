@@ -9,6 +9,7 @@ import {
   executeModule,
   getTask,
   listMessages,
+  listTasks,
   listModules,
   listConversations,
   streamTaskEvents,
@@ -50,6 +51,24 @@ describe('StarVision API client', () => {
     });
     expect(fetchMock).toHaveBeenCalledWith(
       'http://api.test/api/v1/conversations/conversation%2F1/messages?limit=12',
+      expect.objectContaining({
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Session-ID': 'session-1' }),
+      }),
+    );
+  });
+
+  it('lists owned task snapshots with the requested bounded limit', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      items: [{ task_id: 'task-explicit', source: 'module_execution' }],
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(listTasks(config, 12)).resolves.toMatchObject({
+      items: [{ task_id: 'task-explicit', source: 'module_execution' }],
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/v1/tasks?limit=12',
       expect.objectContaining({
         credentials: 'include',
         headers: expect.objectContaining({ 'X-Session-ID': 'session-1' }),

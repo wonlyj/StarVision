@@ -57,6 +57,10 @@ export interface TaskEvent {
   [key: string]: unknown;
 }
 
+export interface TaskListResponse {
+  items: TaskSnapshot[];
+}
+
 export interface ApiSession {
   session_id: string;
   locale: string;
@@ -294,6 +298,14 @@ export async function getTask(config: ApiConfig, taskId: string): Promise<TaskSn
     credentials: 'include',
   });
   return parseResponse<TaskSnapshot>(response);
+}
+
+export async function listTasks(config: ApiConfig, limit = 20): Promise<TaskListResponse> {
+  const response = await fetch(endpoint(config, `/api/v1/tasks?limit=${limit}`), {
+    headers: headers(config),
+    credentials: 'include',
+  });
+  return parseResponse<TaskListResponse>(response);
 }
 
 export async function cancelTask(config: ApiConfig, taskId: string): Promise<TaskSnapshot> {

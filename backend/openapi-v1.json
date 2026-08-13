@@ -658,6 +658,23 @@
         "title": "TaskAcceptedResponse",
         "type": "object"
       },
+      "TaskListResponse": {
+        "description": "Bounded newest-first task snapshot collection.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TaskSnapshotResponse"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TaskListResponse",
+        "type": "object"
+      },
       "TaskSnapshotResponse": {
         "description": "Authoritative browser-safe task snapshot.",
         "properties": {
@@ -2069,6 +2086,81 @@
           }
         },
         "summary": "Current Session"
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "description": "Return the newest tasks owned by the authenticated Session.",
+        "operationId": "list_tasks_api_v1_tasks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Session-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Session-Id"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "starvision_session",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Starvision Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Tasks"
       }
     },
     "/api/v1/tasks/{task_id}": {
