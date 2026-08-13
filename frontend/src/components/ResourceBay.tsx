@@ -30,6 +30,17 @@ interface ResourceBayProps {
 
 type Tab = 'modules' | 'evidence' | 'history';
 
+export function moduleRuntimePresentation(module: ModuleCapability): { label: string; tone: 'is-connected' | 'is-pending' } {
+  if (!module.enabled) return { label: '不可用', tone: 'is-pending' };
+
+  switch (module.runtime_state) {
+    case 'unloaded': return { label: '按需就绪', tone: 'is-pending' };
+    case 'ready': return { label: '已加载', tone: 'is-connected' };
+    case 'busy': return { label: '推理中', tone: 'is-pending' };
+    default: return { label: '状态未知', tone: 'is-pending' };
+  }
+}
+
 export function ResourceBay({ modules, evidence, modulesLoading = false, modulesError, onRetryModules, onLoadHistory, onSelectTask }: ResourceBayProps) {
   const [tab, setTab] = useState<Tab>('modules');
   const [history, setHistory] = useState<ResourceHistoryItem[] | null>(null);
@@ -56,7 +67,7 @@ export function ResourceBay({ modules, evidence, modulesLoading = false, modules
       <button role="tab" aria-selected={tab === 'history'} aria-controls={panelId} onClick={() => setTab('history')}>历史任务</button>
     </div>
     <div id={panelId} role="tabpanel" className="resource-tabpanel">
-      {tab === 'modules' && <>{modulesLoading && <p className="resource-empty" role="status">正在读取模块目录…</p>}{modulesError && <div className="resource-error" role="alert"><p>{modulesError}</p><button type="button" onClick={onRetryModules}>重试模块目录</button></div>}{!modulesLoading && !modulesError && (modules.length ? <ul className="resource-status-list">{modules.map((module) => <li key={module.name}><div><code>{module.name}</code>{module.display_name && <small>{module.display_name}</small>}</div><span className={module.enabled ? 'is-connected' : 'is-pending'}>{module.runtime_state ?? (module.enabled ? 'enabled' : 'disabled')}</span></li>)}</ul> : <p className="resource-empty">暂无后端模块状态。</p>)}</>}
+      {tab === 'modules' && <>{modulesLoading && <p className="resource-empty" role="status">正在读取模块目录…</p>}{modulesError && <div className="resource-error" role="alert"><p>{modulesError}</p><button type="button" onClick={onRetryModules}>重试模块目录</button></div>}{!modulesLoading && !modulesError && (modules.length ? <ul className="resource-status-list">{modules.map((module) => { const presentation = moduleRuntimePresentation(module); return <li key={module.name}><div><code>{module.name}</code>{module.display_name && <small>{module.display_name}</small>}</div><span className={presentation.tone}>{presentation.label}</span></li>; })}</ul> : <p className="resource-empty">暂无后端模块状态。</p>)}</>}
       {tab === 'evidence' && (evidence.length ? <ul className="resource-evidence-list">{evidence.map((item) => <li key={`${item.taskId ?? ''}-${item.assetId}-${item.role}`}><img src={item.previewUrl} alt={item.filename ?? `${item.role} 影像`} /><div><strong>{item.filename ?? item.assetId}</strong><small>{item.persisted === false ? '待上传' : item.role}</small></div></li>)}</ul> : <p className="resource-empty">当前没有可展示的影像证据。</p>)}
       {tab === 'history' && <>{loading && <p className="resource-empty" role="status">正在读取历史任务…</p>}{error && <div className="resource-error" role="alert"><p>{error}</p><button type="button" onClick={() => void loadHistory()}>重试</button></div>}{!loading && !error && history?.length === 0 && <p className="resource-empty">暂无后端历史任务。</p>}{!loading && !error && history && history.length > 0 && <ul className="resource-history-list">{history.map((item) => <li key={item.taskId}><button type="button" onClick={() => onSelectTask(item.taskId)} aria-label={`${item.title}，打开任务`}><strong>{item.title}</strong><span>{item.state}</span><small>{item.updatedAt}</small></button></li>)}</ul>}</>}
     </div>

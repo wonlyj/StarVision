@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { ResourceBay } from './ResourceBay';
+import { moduleRuntimePresentation, ResourceBay } from './ResourceBay';
 
 const modules = [
   { name: 'image_captioning', display_name: '影像描述', enabled: true, runtime_state: 'ready' },
@@ -8,11 +8,26 @@ const modules = [
 ];
 
 describe('ResourceBay', () => {
+  it.each([
+    [{ name: 'lazy_module', enabled: true, runtime_state: 'unloaded' }, '按需就绪', 'is-pending'],
+    [{ name: 'loaded_module', enabled: true, runtime_state: 'ready' }, '已加载', 'is-connected'],
+    [{ name: 'running_module', enabled: true, runtime_state: 'busy' }, '推理中', 'is-pending'],
+    [{ name: 'offline_module', enabled: false, runtime_state: 'ready' }, '不可用', 'is-pending'],
+    [{ name: 'unknown_module', enabled: true, runtime_state: 'unexpected' }, '状态未知', 'is-pending'],
+  ] as const)('presents runtime state %# in Chinese without exposing the API token', (module, label, tone) => {
+    expect(moduleRuntimePresentation(module)).toEqual({ label, tone });
+    render(<ResourceBay modules={[module]} evidence={[]} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
+
+    expect(screen.getByText(label)).toBeTruthy();
+    expect(screen.queryByText(module.runtime_state!)).toBeNull();
+    expect(screen.getByText(label).className).toBe(tone);
+  });
+
   it('renders live module capability fields and an explicit empty evidence state', () => {
     render(<ResourceBay modules={modules} evidence={[]} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
 
     expect(screen.getByText('image_captioning')).toBeTruthy();
-    expect(screen.getByText('ready')).toBeTruthy();
+    expect(screen.getByText('已加载')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
     expect(screen.getByText('当前没有可展示的影像证据。')).toBeTruthy();
   });
