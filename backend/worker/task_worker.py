@@ -51,6 +51,9 @@ class TaskWorker:
         self.artifact_paths_verified = artifact_paths_verified
         self.task_timeout_seconds = task_timeout_seconds
         self.process_started_at = self._now()
+        self.current_step_id: str | None = None
+        self.active_module: str | None = None
+        self.last_active_module: str | None = None
         self.code_identity = os.environ.get(
             "STARVISION_CODE_IDENTITY",
             "unknown",
@@ -69,6 +72,7 @@ class TaskWorker:
         if task is None:
             return False
 
+        self.active_module = task.requested_module
         self._heartbeat("busy", task.task_id)
         keeper = _LeaseKeeper(self, task.task_id)
         keeper.start()
@@ -89,13 +93,18 @@ class TaskWorker:
                 task,
                 timeout_seconds=self.task_timeout_seconds,
             )
+            observer = _WorkerExecutionObserver(
+                self,
+                StoreExecutionObserver(self.store, task),
+                task.task_id,
+            )
             outcome = self.executor.execute(
                 ExecutionRequest(
                     task=task,
                     images=images,
                     previous_result=previous_result,
                 ),
-                StoreExecutionObserver(self.store, task),
+                observer,
                 cancellation,
             )
             cancellation.raise_if_cancelled()
@@ -145,18 +154,21 @@ class TaskWorker:
             )
         finally:
             keeper.stop()
+            self.current_step_id = None
+            self.active_module = None
             self._heartbeat("idle", None)
         return True
 
     def _heartbeat(self, status: str, task_id: str | None) -> None:
+        loaded_module = self._reported_module(status)
         self.store.record_worker_heartbeat(
             WorkerHeartbeat(
                 worker_id=self.worker_id,
                 status=status,
                 last_seen_at=self._now(),
                 current_task_id=task_id,
-                current_step_id=None,
-                loaded_module=None,
+                current_step_id=self.current_step_id,
+                loaded_module=loaded_module,
                 registry=tuple(self.executor.registry_names),
                 version="1.0.0",
                 code_identity=self.code_identity,
@@ -165,6 +177,20 @@ class TaskWorker:
             ),
             process_started_at=self.process_started_at,
         )
+
+    def _reported_module(self, status: str) -> str | None:
+        if status == "busy":
+            return self.active_module
+        retained = tuple(getattr(self.executor, "loaded_module_names", ()))
+        if self.last_active_module in retained:
+            return self.last_active_module
+        return retained[-1] if retained else None
+
+    def mark_stopping(self) -> None:
+        """Publish an honest terminal heartbeat before the Worker exits."""
+        self.current_step_id = None
+        self.active_module = None
+        self._heartbeat("stopping", None)
 
     @staticmethod
     def _now() -> str:
@@ -204,3 +230,36 @@ class _LeaseKeeper:
             ):
                 return
             self.worker._heartbeat("busy", self.task_id)
+
+
+class _WorkerExecutionObserver:
+    """Publish active-step identity while preserving durable observations."""
+
+    def __init__(
+        self,
+        worker: TaskWorker,
+        delegate: StoreExecutionObserver,
+        task_id: str,
+    ) -> None:
+        self.worker = worker
+        self.delegate = delegate
+        self.task_id = task_id
+
+    def on_plan_created(self, plan) -> None:
+        self.delegate.on_plan_created(plan)
+
+    def on_step_started(self, task) -> None:
+        self.delegate.on_step_started(task)
+        self.worker.current_step_id = task.task_id
+        self.worker.active_module = task.tool_name
+        self.worker.last_active_module = task.tool_name
+        self.worker._heartbeat("busy", self.task_id)
+
+    def on_step_finished(self, step) -> None:
+        self.delegate.on_step_finished(step)
+        self.worker.current_step_id = None
+        self.worker.active_module = None
+        self.worker._heartbeat("busy", self.task_id)
+
+    def on_step_reused(self, step) -> None:
+        self.delegate.on_step_reused(step)

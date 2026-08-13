@@ -67,6 +67,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except KeyboardInterrupt:
         return 0
     finally:
+        worker.mark_stopping()
         store.close()
 
 

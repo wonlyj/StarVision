@@ -35,6 +35,24 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('preserves the selected task hero title and description after submission', () => {
+    const { container, rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择目标计数模块' }));
+    const hero = container.querySelector('.hero-card')!;
+    const title = hero.querySelector('h1')?.textContent;
+    const description = hero.querySelector('p')?.textContent;
+
+    rerender(<HomeArtboard
+      onSubmitTask={vi.fn()}
+      taskActive
+      taskSnapshot={taskSnapshot({ requested_module: 'object_counting' })}
+    />);
+
+    expect(title).toBe('新建目标计数任务');
+    expect(hero.querySelector('h1')?.textContent).toBe(title);
+    expect(hero.querySelector('p')?.textContent).toBe(description);
+  });
+
   it.each([
     ['edit', false, null],
     ['creating', true, null],

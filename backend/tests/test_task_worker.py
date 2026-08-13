@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from io import BytesIO
+from types import SimpleNamespace
 
 import pytest
 
@@ -14,18 +15,146 @@ from backend.application.resource_services import (
     SessionService,
 )
 from backend.application.task_service import CreateTaskCommand, TaskService
+from backend.domain.execution import ExecutionOutcome, ExecutionRequest
 from backend.domain.models import TaskState
 from backend.domain.module_catalog import MODULE_CATALOG
 from backend.infrastructure.sqlite_store import SQLiteStore
 from backend.worker.fake_executor import FakeTaskExecutor
+from backend.worker.real_executor import StarVisionAgentExecutor
 from backend.worker.result_adapter import ResultAdapter
 from backend.worker.task_worker import TaskWorker
+from orchestrator.src.execution import ExecutionStep, TaskPlan
 
 
 PNG_1X1 = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUB"
     "AScY42YAAAAASUVORK5CYII="
 )
+
+
+class RetainingExecutor:
+    """Small executor that exposes a genuinely retained module to Worker."""
+
+    registry_names = tuple(MODULE_CATALOG)
+
+    def __init__(self, store: SQLiteStore) -> None:
+        self.store = store
+        self.loaded_module_names: tuple[str, ...] = ()
+        self.heartbeat_during_step = None
+        self.heartbeat_after_step = None
+
+    def execute(self, request: ExecutionRequest, observer, cancellation) -> ExecutionOutcome:
+        plan = TaskPlan(
+            tool_name="image_captioning",
+            inputs={},
+            task_id="step-heartbeat",
+            label="image_captioning",
+        )
+        observer.on_plan_created([plan])
+        observer.on_step_started(plan)
+        self.heartbeat_during_step = self.store.latest_worker_heartbeat()
+        self.loaded_module_names = ("image_captioning",)
+        observer.on_step_finished(ExecutionStep(
+            plan=plan,
+            status="success",
+            result={"status": "success", "module": "image_captioning"},
+        ))
+        self.heartbeat_after_step = self.store.latest_worker_heartbeat()
+        return ExecutionOutcome(response="done")
+
+
+def test_real_executor_reports_modules_retained_by_lazy_loader():
+    """The Worker can query real loader state without triggering model load."""
+    executor = StarVisionAgentExecutor(result_adapter=None)  # type: ignore[arg-type]
+
+    assert executor.loaded_module_names == ()
+
+    executor._agent = SimpleNamespace(
+        loader=SimpleNamespace(loaded_modules={"visual_qa", "image_captioning"})
+    )
+
+    assert set(executor.loaded_module_names) == {
+        "visual_qa",
+        "image_captioning",
+    }
+
+
+def test_task_worker_heartbeat_tracks_active_and_retained_module(tmp_path):
+    """Busy and idle heartbeats reflect observed execution and loader state."""
+    store = SQLiteStore(tmp_path / "starvision.sqlite3")
+    store.initialize()
+    session = SessionService(store).create().snapshot
+    conversation = ConversationService(store).create(session.session_id, "test")
+    service = TaskService(store)
+    task = service.create_task(CreateTaskCommand(
+        session_id=session.session_id,
+        conversation_id=conversation.conversation_id,
+        content="module:image_captioning",
+        asset_roles=(),
+        client_request_id="request-heartbeat-module",
+        source="module_execution",
+        requested_module="image_captioning",
+    ))
+    service.queue_task(session.session_id, task.task_id)
+    executor = RetainingExecutor(store)
+    worker = TaskWorker(
+        store,
+        AssetService(store, tmp_path / "storage"),
+        executor,
+        heartbeat_seconds=0.01,
+        runtime_mode="real",
+        artifact_paths_verified=True,
+    )
+
+    assert worker.run_once() is True
+
+    during = executor.heartbeat_during_step
+    assert during is not None
+    assert during.status == "busy"
+    assert during.current_task_id == task.task_id
+    assert during.current_step_id == "step-heartbeat"
+    assert during.loaded_module == "image_captioning"
+    after_step = executor.heartbeat_after_step
+    assert after_step is not None
+    assert after_step.status == "busy"
+    assert after_step.current_task_id == task.task_id
+    assert after_step.current_step_id is None
+    assert after_step.loaded_module is None
+    idle = store.latest_worker_heartbeat()
+    assert idle is not None
+    assert idle.status == "idle"
+    assert idle.current_task_id is None
+    assert idle.current_step_id is None
+    assert idle.loaded_module == "image_captioning"
+    store.close()
+
+
+def test_task_worker_marks_stopping_without_claiming_active_work(tmp_path):
+    """Shutdown heartbeat keeps retained-model truth but clears active work."""
+    store = SQLiteStore(tmp_path / "starvision.sqlite3")
+    store.initialize()
+    executor = RetainingExecutor(store)
+    executor.loaded_module_names = ("image_captioning",)
+    worker = TaskWorker(
+        store,
+        AssetService(store, tmp_path / "storage"),
+        executor,
+        runtime_mode="real",
+        artifact_paths_verified=True,
+    )
+    worker.current_step_id = "step-old"
+    worker.active_module = "image_captioning"
+    worker.last_active_module = "image_captioning"
+
+    worker.mark_stopping()
+
+    heartbeat = store.latest_worker_heartbeat()
+    assert heartbeat is not None
+    assert heartbeat.status == "stopping"
+    assert heartbeat.current_task_id is None
+    assert heartbeat.current_step_id is None
+    assert heartbeat.loaded_module == "image_captioning"
+    store.close()
 
 
 @pytest.mark.parametrize("module_name", tuple(MODULE_CATALOG))
