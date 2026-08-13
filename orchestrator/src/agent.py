@@ -47,6 +47,7 @@ from orchestrator.src.prompts import (
     MULTI_WORD_MATCH,
     COMPOSITE_PATTERNS,
 )
+from shared.attribute_filters import extract_color
 from shared.mllm_runtime import (
     MLLMRuntimeError,
     SharedMLLMRuntime,
@@ -525,21 +526,7 @@ class StarVisionAgent:
     @staticmethod
     def _extract_color(query: str) -> str | None:
         """Extract one supported color constraint from a counting query."""
-        normalized = query.lower()
-        aliases = {
-            "red": ("red", "红色", "红的"),
-            "white": ("white", "白色", "白的"),
-            "blue": ("blue", "蓝色", "蓝的"),
-            "black": ("black", "黑色", "黑的"),
-            "yellow": ("yellow", "黄色", "黄的"),
-            "green": ("green", "绿色", "绿的"),
-            "gray": ("gray", "grey", "灰色", "灰的"),
-            "silver": ("silver", "银色", "银灰色"),
-        }
-        for color, terms in aliases.items():
-            if any(term in normalized for term in terms):
-                return color
-        return None
+        return extract_color(query)
 
     # ═══════════════════════════════════════════════
     # 任务分解

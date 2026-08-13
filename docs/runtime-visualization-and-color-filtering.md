@@ -42,8 +42,9 @@ Worker 分别将三者外置为 `segmentation_mask`、`segmentation_preview` 和
 保持原计数语义。
 
 这是确定性像素过滤，不是重新训练的颜色识别模型。阴影、低分辨率、伪彩色影像、颜色偏移和
-背景混入可能降低可靠性。历史 MME 受控压力测试仍是原候选的冻结证据；新增能力应在独立冻结的
-评测方案中重新测量，不覆盖历史结果。
+背景混入可能降低可靠性。历史 MME 受控压力测试仍是原候选的冻结证据，不得覆盖。颜色条件使用
+独立入口 `python -m modules.object_counting.scripts.evaluate_mme_color` 评测；它只选择含受支持颜色词的
+计数题，并将 `attribute_filters.color` 传入模块。正式指标必须在具备 MME 数据集的环境中重新测量。
 
 计数模块输出 `annotated_image_base64`，Worker 将其外置为 `counting_overlay` Artifact。
 
@@ -52,8 +53,9 @@ Worker 分别将三者外置为 `segmentation_mask`、`segmentation_preview` 和
 视觉定位继续遵循 VRSBench Referring 的单目标契约：一条 `referring_expression` 对应一个
 `bbox`。输出中的 `referring_expression` 是输入文本的原样回显，不是重新生成的图像描述。
 
-模块输出 `annotated_image_base64`，Worker 将其外置为 `grounding_overlay` Artifact。坐标字段是
-机器可读事实源，标注图只用于展示。
+模块输出 `annotated_image_base64`，Worker 将其外置为 `grounding_overlay` Artifact。`horizontal`
+模式绘制水平矩形；`oriented` 模式会使用输出的 `angle` 绘制旋转矩形。坐标字段是机器可读事实源，
+标注图只用于展示。
 
 ## 前端消费规则
 

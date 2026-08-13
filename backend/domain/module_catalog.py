@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Mapping, Tuple
 
 from backend.domain.errors import InvalidModuleRequest
+from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
 
 
 @dataclass(frozen=True)
@@ -124,10 +125,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
                 "properties": {
                     "color": {
                         "type": "string",
-                        "enum": [
-                            "red", "white", "blue", "black", "yellow",
-                            "green", "gray", "silver",
-                        ],
+                        "enum": list(SUPPORTED_COLOR_FILTERS),
                     },
                 },
                 "required": ["color"],

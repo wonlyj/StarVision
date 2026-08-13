@@ -97,6 +97,15 @@ class VisualGroundingModule(BaseModule):
             "error": {"type": "string"},
             "error_type": {"type": "string"},
         },
+        "allOf": [{
+            "if": {"properties": {"status": {"const": "success"}}},
+            "then": {
+                "required": [
+                    "referring_expression",
+                    "annotated_image_base64",
+                ]
+            },
+        }],
     }
 
     supported_datasets = ["VRSBench"]
@@ -228,6 +237,11 @@ class VisualGroundingModule(BaseModule):
                 inputs["image"],
                 [bbox],
                 labels=["target"],
+                angles=(
+                    [float(raw_outputs.get("angle", 0.0))]
+                    if bbox_type == "oriented"
+                    else None
+                ),
             ),
         }
         if bbox_type == "oriented":

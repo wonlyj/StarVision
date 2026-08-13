@@ -78,7 +78,11 @@
     "annotated_image_base64": {"type": "string"},
     "error": {"type": "string"},
     "error_type": {"type": "string"}
-  }
+  },
+  "allOf": [{
+    "if": {"properties": {"status": {"const": "success"}}},
+    "then": {"required": ["referring_expression", "annotated_image_base64"]}
+  }]
 }
 ```
 

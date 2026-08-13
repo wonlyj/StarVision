@@ -9,10 +9,7 @@ from typing import Any, Dict, Iterable, Sequence
 import numpy as np
 from PIL import Image, ImageOps
 
-
-SUPPORTED_COLOR_FILTERS = (
-    "red", "white", "blue", "black", "yellow", "green", "gray", "silver"
-)
+from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
 
 
 def suppress_nested_detections(

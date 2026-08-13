@@ -29,6 +29,7 @@ from modules.object_counting.src.utils import (
     resolve_class_index,
     validate_detection,
 )
+from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
 from shared.visualization import render_bounding_boxes_png_base64
 
 
@@ -77,10 +78,7 @@ class ObjectCountingModule(BaseModule):
                 "properties": {
                     "color": {
                         "type": "string",
-                        "enum": [
-                            "red", "white", "blue", "black", "yellow",
-                            "green", "gray", "silver",
-                        ],
+                        "enum": list(SUPPORTED_COLOR_FILTERS),
                     },
                 },
                 "required": ["color"],
@@ -142,6 +140,10 @@ class ObjectCountingModule(BaseModule):
             "error": {"type": "string"},
             "error_type": {"type": "string"},
         },
+        "allOf": [{
+            "if": {"properties": {"status": {"const": "success"}}},
+            "then": {"required": ["annotated_image_base64"]},
+        }],
     }
 
     supported_datasets = ["VRSBench", "MME-RealWorld"]
