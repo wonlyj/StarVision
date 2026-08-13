@@ -92,12 +92,16 @@ describe('HomeArtboard module task construction', () => {
     }
   });
 
-  it('keeps the edit mission and composer as sized children of a non-scrolling flex slot', () => {
+  it('keeps the edit mission sized while making a clipped composer internally scrollable', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
     const workspace = container.querySelector('.home-workspace-slot[data-mode="edit"]');
+    const composer = workspace?.querySelector(':scope > .task-composer-panel');
 
     expect(workspace?.querySelector(':scope > .mission-panel')).toBeTruthy();
-    expect(workspace?.querySelector(':scope > .task-composer-panel')).toBeTruthy();
+    expect(composer).toBeTruthy();
+    expect(composer?.getAttribute('tabindex')).toBe('0');
+    expect(composer?.getAttribute('data-testid')).toBe('task-composer-scroll');
+    expect(composer?.getAttribute('aria-label')).toBe('任务编辑器');
     const editSlotRule = appStyles.match(/\.home-workspace-slot\[data-mode='edit'\]\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(editSlotRule).toMatch(/display:\s*flex/);
     expect(editSlotRule).toMatch(/flex-direction:\s*column/);
@@ -106,6 +110,13 @@ describe('HomeArtboard module task construction', () => {
     expect(editSlotRule).toMatch(/overflow:\s*hidden/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='edit'\]\s*>\s*\.mission-panel\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1\s+1\s+auto[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='edit'\]\s*>\s*\.task-composer-panel\s*\{[^}]*flex:\s*0\s+0\s+auto[^}]*\}/);
+    const composerRule = appStyles.match(/\.task-composer-panel\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(composerRule).toMatch(/overflow-x:\s*hidden/);
+    expect(composerRule).toMatch(/overflow-y:\s*auto/);
+    expect(composerRule).toMatch(/overscroll-behavior:\s*contain/);
+    expect(composerRule).toMatch(/scrollbar-width:\s*none/);
+    expect(appStyles).toMatch(/\.task-composer-panel::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-composer-panel:focus-visible\s*\{[^}]*outline:[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]\s*\{[^}]*overflow-y:\s*auto[^}]*\}/);
     expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.mission-panel\s*\{[^}]*min-height:\s*880px[^}]*flex-basis:\s*880px[^}]*\}/);
     expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.task-composer-panel\s*\{[^}]*height:\s*auto[^}]*min-height:\s*220px[^}]*\}/);

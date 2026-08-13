@@ -286,7 +286,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
             <div className="privacy-note"><img className="privacy-note-icon" src={localAssets.info} alt="" />影像与任务记录默认保存在本地项目空间，不上传第三方服务。</div>
           </div>
         </section>
-        <form className="task-composer-panel" onSubmit={submit}>
+        <form className="task-composer-panel" tabIndex={0} data-testid="task-composer-scroll" aria-label="任务编辑器" onSubmit={submit}>
           <div className="module-config"><label>执行模块<select name="module" value={selectedModule} onChange={(event) => applyModule(event.target.value as ModuleSelection)}><option value="auto">自动路由（自然语言）</option>{quickModuleEntries.map(({ module, label }) => <option key={module} value={module}>{label}</option>)}</select></label>
             {explicitForm ? <div className="module-parameter-fields">{explicitForm.fields.map((field) => <ParameterField key={field.name} field={field} value={parameterValues[field.name]} onChange={(value) => setParameterValues((values) => ({ ...values, [field.name]: value }))} />)}</div> : null}
           </div>

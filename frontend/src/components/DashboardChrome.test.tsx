@@ -69,6 +69,7 @@ describe('DashboardSidebar module shortcuts', () => {
     expect(appStyles).toMatch(/\.scene-entry\s*\{[^}]*box-sizing:\s*border-box[^}]*max-width:\s*100%[^}]*min-width:\s*0[^}]*\}/);
     expect(appStyles).toMatch(/\.scene-entry\s*\{[^}]*height:\s*70px[^}]*margin:\s*0[^}]*padding:\s*10px\s+14px[^}]*\}/);
     expect(appStyles).toMatch(/\.home-dashboard\s+\.scene-entry\s*\{[^}]*width:\s*100%[^}]*max-width:\s*274px[^}]*margin:\s*0[^}]*\}/);
+    expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.scene-entry[^}]*\{[^}]*width:\s*100%[^}]*max-width:\s*none[^}]*\}/);
     expect(container.querySelector('.scene-entry-scroll')).toBe(navigation);
   });
 
