@@ -14,12 +14,13 @@ describe('ResourceBay', () => {
     [{ name: 'running_module', enabled: true, runtime_state: 'busy' }, '推理中', 'is-pending'],
     [{ name: 'offline_module', enabled: false, runtime_state: 'ready' }, '不可用', 'is-pending'],
     [{ name: 'unknown_module', enabled: true, runtime_state: 'unexpected' }, '状态未知', 'is-pending'],
+    [{ name: 'missing_state_module', enabled: true }, '状态未知', 'is-pending'],
   ] as const)('presents runtime state %# in Chinese without exposing the API token', (module, label, tone) => {
     expect(moduleRuntimePresentation(module)).toEqual({ label, tone });
     render(<ResourceBay modules={[module]} evidence={[]} onLoadHistory={vi.fn()} onSelectTask={vi.fn()} />);
 
     expect(screen.getByText(label)).toBeTruthy();
-    expect(screen.queryByText(module.runtime_state!)).toBeNull();
+    if ('runtime_state' in module) expect(screen.queryByText(module.runtime_state)).toBeNull();
     expect(screen.getByText(label).className).toBe(tone);
   });
 
