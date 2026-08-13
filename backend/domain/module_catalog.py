@@ -104,6 +104,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="根据文本指代表达定位遥感影像中的目标。",
         required_asset_roles=("image",),
         required_parameters=("referring_expression",),
+        result_artifact_kinds=("grounding_overlay",),
     ),
     "object_counting": ModuleCapability(
         name="object_counting",
@@ -118,7 +119,22 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
                 "enum": ["overall", "regional", "with_reasoning"],
                 "default": "overall",
             },
+            "attribute_filters": {
+                "type": "object",
+                "properties": {
+                    "color": {
+                        "type": "string",
+                        "enum": [
+                            "red", "white", "blue", "black", "yellow",
+                            "green", "gray", "silver",
+                        ],
+                    },
+                },
+                "required": ["color"],
+                "additionalProperties": False,
+            },
         },
+        result_artifact_kinds=("counting_overlay",),
     ),
     "scene_classification": ModuleCapability(
         name="scene_classification",
@@ -134,7 +150,11 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         display_name="语义分割",
         description="生成 ISPRS Potsdam 六类地物语义分割结果。",
         required_asset_roles=("image",),
-        result_artifact_kinds=("segmentation_mask",),
+        result_artifact_kinds=(
+            "segmentation_mask",
+            "segmentation_preview",
+            "segmentation_overlay",
+        ),
     ),
 }
 
@@ -208,8 +228,29 @@ def _validate_value(name: str, value: Any, contract: Mapping[str, Any]) -> Any:
         valid = isinstance(value, int) and not isinstance(value, bool)
     elif expected == "number":
         valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+    elif expected == "object":
+        valid = isinstance(value, Mapping)
     if not valid:
         raise InvalidModuleRequest(f"Invalid value for parameter: {name}")
+    if expected == "object":
+        properties = contract.get("properties", {})
+        required = contract.get("required", [])
+        missing = [key for key in required if key not in value]
+        if missing:
+            raise InvalidModuleRequest(
+                f"Missing required nested parameter: {name}.{missing[0]}"
+            )
+        if contract.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(properties))
+            if unknown:
+                raise InvalidModuleRequest(
+                    f"Undeclared nested parameter: {name}.{unknown[0]}"
+                )
+        return {
+            key: _validate_value(f"{name}.{key}", item, properties[key])
+            for key, item in value.items()
+            if key in properties
+        }
     if "enum" in contract and value not in contract["enum"]:
         raise InvalidModuleRequest(f"Invalid enum value for parameter: {name}")
     if "minimum" in contract and value < contract["minimum"]:

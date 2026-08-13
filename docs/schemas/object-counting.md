@@ -35,6 +35,17 @@
       "enum": ["overall", "regional", "with_reasoning"],
       "default": "overall",
       "description": "overall=整图计数, regional=区域计数, with_reasoning=需推理的计数"
+    },
+    "attribute_filters": {
+      "type": "object",
+      "properties": {
+        "color": {
+          "type": "string",
+          "enum": ["red", "white", "blue", "black", "yellow", "green", "gray", "silver"]
+        }
+      },
+      "required": ["color"],
+      "additionalProperties": false
     }
   },
   "additionalProperties": false
@@ -89,6 +100,12 @@
       },
       "description": "逐目标检测详情（可选）"
     },
+    "applied_attribute_filters": {
+      "type": "object",
+      "properties": {"color": {"type": "string"}},
+      "additionalProperties": false
+    },
+    "annotated_image_base64": {"type": "string"},
     "error": {"type": "string"},
     "error_type": {"type": "string"}
   }

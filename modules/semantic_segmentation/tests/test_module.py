@@ -41,6 +41,18 @@ def test_segmentation_mock_returns_lossless_original_size_mask(tmp_path: Path) -
     assert mask.mode == "L"
     assert sum(item["pixel_count"] for item in result["classes"]) == 37 * 29
 
+    preview = Image.open(io.BytesIO(base64.b64decode(
+        result["preview_png_base64"]
+    )))
+    overlay = Image.open(io.BytesIO(base64.b64decode(
+        result["overlay_png_base64"]
+    )))
+    assert preview.mode == "RGB"
+    assert overlay.mode == "RGB"
+    assert preview.size == (37, 29)
+    assert overlay.size == (37, 29)
+    assert max(high - low for low, high in preview.getextrema()) >= 128
+
 
 def test_segmentation_production_checkpoint_runs_tiled_inference(tmp_path: Path) -> None:
     encoder = LightweightEOEncoder(width=4)

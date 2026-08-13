@@ -108,6 +108,10 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "bbox_type": "horizontal",
             "iou_confidence": 1.0,
             "is_unique_target": True,
+            "referring_expression": parameters.get(
+                "referring_expression", "target"
+            ),
+            "annotated_image_base64": _PNG_1X1_BASE64,
         },
         "object_counting": {
             "count": 1,
@@ -115,6 +119,10 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "confidence": 1.0,
             "counting_mode": parameters.get("counting_mode", "overall"),
             "detection_details": [],
+            "applied_attribute_filters": parameters.get(
+                "attribute_filters", {}
+            ),
+            "annotated_image_base64": _PNG_1X1_BASE64,
         },
         "scene_classification": {
             "label": "harbor",
@@ -125,6 +133,8 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
         },
         "semantic_segmentation": {
             "mask_png_base64": _PNG_1X1_BASE64,
+            "preview_png_base64": _PNG_1X1_BASE64,
+            "overlay_png_base64": _PNG_1X1_BASE64,
             "width": 1,
             "height": 1,
             "class_statistics": [],

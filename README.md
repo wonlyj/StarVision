@@ -36,7 +36,10 @@
 
 八模块后端已经完成开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
 持久任务与事件、REST/SSE、Session/Conversation/Asset/Artifact 资源接口、八模块统一异步
-执行接口，以及独立的单 GPU Worker。版本化接口契约位于 `backend/openapi-v1.json`，后端
+执行接口，以及独立的单 GPU Worker。语义分割、目标计数和视觉定位的可视化结果通过 Artifact
+下载地址提供；目标计数支持可选颜色条件，视觉定位结果会回显对应的指代表达。详细设计见
+[`docs/runtime-visualization-and-color-filtering.md`](docs/runtime-visualization-and-color-filtering.md)。版本化接口契约位于
+`backend/openapi-v1.json`，后端
 安装、启动和联调说明见 `backend/README.md`。
 
 前端仍由队员开发。前端必须通过上述 REST/SSE 契约访问后端，不得直接调用模型模块或

@@ -16,6 +16,10 @@ from modules.object_counting.src.model import (
     TinyObjectDetector,
     load_detector_checkpoint,
 )
+from modules.object_counting.src.runtime_postprocessing import (
+    filter_detections_by_color,
+    suppress_nested_detections,
+)
 from modules.object_counting.src.utils import (
     decode_detector_outputs,
     filter_detections_by_region,
@@ -25,6 +29,7 @@ from modules.object_counting.src.utils import (
     resolve_class_index,
     validate_detection,
 )
+from shared.visualization import render_bounding_boxes_png_base64
 
 
 MODULE_ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +43,7 @@ class ObjectCountingModule(BaseModule):
     description = (
         "统计遥感图像中指定类型目标的数量，支持整图、区域和推理计数模式"
     )
-    version = "0.1.0"
+    version = "0.2.0"
 
     input_schema = {
         "type": "object",
@@ -66,6 +71,20 @@ class ObjectCountingModule(BaseModule):
                     "overall=整图计数, regional=区域计数, "
                     "with_reasoning=需推理的计数"
                 ),
+            },
+            "attribute_filters": {
+                "type": "object",
+                "properties": {
+                    "color": {
+                        "type": "string",
+                        "enum": [
+                            "red", "white", "blue", "black", "yellow",
+                            "green", "gray", "silver",
+                        ],
+                    },
+                },
+                "required": ["color"],
+                "additionalProperties": False,
             },
         },
         "additionalProperties": False,
@@ -114,6 +133,12 @@ class ObjectCountingModule(BaseModule):
                 },
                 "description": "逐目标检测详情（可选）",
             },
+            "applied_attribute_filters": {
+                "type": "object",
+                "properties": {"color": {"type": "string"}},
+                "additionalProperties": False,
+            },
+            "annotated_image_base64": {"type": "string"},
             "error": {"type": "string"},
             "error_type": {"type": "string"},
         },
@@ -252,12 +277,27 @@ class ObjectCountingModule(BaseModule):
             for detection in detections
             if detection["confidence"] >= min_confidence
         ]
+        detections = suppress_nested_detections(
+            detections,
+            containment_threshold=float(
+                self.config.get("containment_threshold", 0.8)
+            ),
+        )
 
         counting_mode = inputs.get("counting_mode", "overall")
         if counting_mode == "regional":
             detections = filter_detections_by_region(
                 detections,
                 inputs["region"],
+            )
+
+        attribute_filters = inputs.get("attribute_filters") or {}
+        if "color" in attribute_filters:
+            detections = filter_detections_by_color(
+                detections,
+                inputs["image"],
+                attribute_filters["color"],
+                min_fraction=float(self.config.get("color_match_threshold", 0.2)),
             )
 
         count = len(detections)
@@ -272,6 +312,15 @@ class ObjectCountingModule(BaseModule):
             "confidence": round(aggregate_confidence, 6),
             "counting_mode": counting_mode,
             "detection_details": detections,
+            "applied_attribute_filters": dict(attribute_filters),
+            "annotated_image_base64": render_bounding_boxes_png_base64(
+                inputs["image"],
+                [item["bbox"] for item in detections],
+                labels=[
+                    f"{inputs['object_type']} {index + 1}"
+                    for index in range(len(detections))
+                ],
+            ),
         }
 
     def _resolve_checkpoint_path(self) -> Path:

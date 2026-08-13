@@ -54,6 +54,10 @@ def build_agent():
     tools = {}
     for name, required in schemas.items():
         tools[name] = DummyTool(name, required)
+        if name == "object_counting":
+            tools[name].input_schema["properties"]["attribute_filters"] = {
+                "type": "object"
+            }
         registry.register(tools[name])
     return StarVisionAgent(registry, config={}), tools
 
@@ -84,6 +88,18 @@ def test_rule_inputs_keep_text_fields_out_of_image_mapping():
     )
     assert resolved["image"] == "scene.png"
     assert resolved["question"] == "<from_user>"
+
+
+def test_rule_counting_extracts_color_attribute() -> None:
+    agent, _ = build_agent()
+
+    intent = agent._parse_intent("How many red cars are in the image?")
+
+    assert intent["tasks"][0]["tool"] == "object_counting"
+    assert intent["tasks"][0]["inputs"]["object_type"] == "vehicle"
+    assert intent["tasks"][0]["inputs"]["attribute_filters"] == {
+        "color": "red"
+    }
 
 
 def test_composite_rules_use_regex():

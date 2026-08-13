@@ -102,11 +102,26 @@ def test_fake_worker_executes_every_module_through_one_contract(
     )]
     assert "plan_created" in event_types
     assert "step_completed" in event_types
-    if module_name in {"change_detection", "semantic_segmentation"}:
+    expected_artifact_kinds = {
+        "change_detection": ["change_mask"],
+        "semantic_segmentation": [
+            "segmentation_mask",
+            "segmentation_preview",
+            "segmentation_overlay",
+        ],
+        "object_counting": ["counting_overlay"],
+        "visual_grounding": ["grounding_overlay"],
+    }
+    if module_name in expected_artifact_kinds:
         artifacts = store.list_artifacts(session.session_id, task.task_id)
-        assert len(artifacts) == 1
-        assert artifact_service.resolve_path(
-            session.session_id,
-            artifacts[0].artifact_id,
-        ).is_file()
+        assert [artifact.kind for artifact in artifacts] == (
+            expected_artifact_kinds[module_name]
+        )
+        assert all(
+            artifact_service.resolve_path(
+                session.session_id,
+                artifact.artifact_id,
+            ).is_file()
+            for artifact in artifacts
+        )
     store.close()

@@ -1,6 +1,8 @@
 """Object-counting module behavior tests."""
 
 from pathlib import Path
+import base64
+import io
 
 import pytest
 import torch
@@ -32,7 +34,7 @@ def module() -> ObjectCountingModule:
 def test_module_contract(module: ObjectCountingModule) -> None:
     assert isinstance(module, BaseModule)
     assert module.module_name == "object_counting"
-    assert module.version == "0.1.0"
+    assert module.version == "0.2.0"
     assert "__call__" not in ObjectCountingModule.__dict__
 
 
@@ -53,6 +55,12 @@ def test_mock_pipeline_is_deterministic(
     assert first["counting_mode"] == "overall"
     assert first["detection_details"] == second["detection_details"]
     assert first["confidence"] == second["confidence"]
+    annotated = Image.open(io.BytesIO(base64.b64decode(
+        first["annotated_image_base64"]
+    )))
+    assert annotated.mode == "RGB"
+    assert annotated.size == (80, 60)
+    assert annotated.getpixel((6, 7)) != (32, 64, 96)
 
 
 def test_regional_counting_filters_by_box_center(
@@ -84,6 +92,39 @@ def test_with_reasoning_mode_preserves_contract(
     assert result["status"] == "success"
     assert result["count"] == 3
     assert result["counting_mode"] == "with_reasoning"
+
+
+def test_color_attribute_filters_detected_instances(tmp_path: Path) -> None:
+    image_path = tmp_path / "colored-vehicles.png"
+    image = Image.new("RGB", (100, 100), color=(25, 25, 25))
+    pixels = image.load()
+    for left, top, right, bottom, color in (
+        (8, 12, 22, 28, (220, 30, 30)),
+        (38, 18, 56, 38, (30, 60, 220)),
+        (68, 58, 86, 82, (220, 30, 30)),
+    ):
+        for y in range(top, bottom):
+            for x in range(left, right):
+                pixels[x, y] = color
+    image.save(image_path)
+    module = ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": True,
+        "input_size": [64, 64],
+        "min_confidence": 0.3,
+    })
+
+    result = module({
+        "image": str(image_path),
+        "object_type": "vehicle",
+        "attribute_filters": {"color": "red"},
+    })
+
+    assert result["status"] == "success"
+    assert result["count"] == 2
+    assert result["applied_attribute_filters"] == {"color": "red"}
+    assert len(result["detection_details"]) == 2
 
 
 def test_production_mode_requires_checkpoint(tmp_path: Path) -> None:

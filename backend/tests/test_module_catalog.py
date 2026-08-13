@@ -51,6 +51,19 @@ def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
     assert by_name["visual_qa"]["required_parameters"] == ["question"]
     assert by_name["semantic_segmentation"]["result_artifact_kinds"] == [
         "segmentation_mask",
+        "segmentation_preview",
+        "segmentation_overlay",
+    ]
+    assert by_name["object_counting"]["result_artifact_kinds"] == [
+        "counting_overlay",
+    ]
+    assert by_name["visual_grounding"]["result_artifact_kinds"] == [
+        "grounding_overlay",
+    ]
+    assert by_name["object_counting"]["optional_parameters"][
+        "attribute_filters"
+    ]["properties"]["color"]["enum"] == [
+        "red", "white", "blue", "black", "yellow", "green", "gray", "silver",
     ]
     assert all(item["runtime_state"] == "unloaded" for item in items)
 
@@ -187,3 +200,28 @@ def test_direct_module_rejects_undeclared_paths_and_wrong_asset_roles(tmp_path):
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_ASSET_ROLE"
+
+
+def test_object_counting_rejects_unsupported_color_filter(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        client.post("/api/v1/sessions", json={})
+        asset_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("area.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        response = client.post(
+            "/api/v1/modules/object_counting/executions",
+            json={
+                "client_request_id": "unsupported-color-1",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "parameters": {
+                    "object_type": "vehicle",
+                    "attribute_filters": {"color": "pink"},
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_MODULE_PARAMETERS"

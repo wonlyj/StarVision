@@ -494,6 +494,12 @@ class StarVisionAgent:
             inputs["referring_expression"] = query
         elif tool_name == "object_counting":
             inputs["object_type"] = self._extract_object_type(query)
+            color = self._extract_color(query)
+            if (
+                color is not None
+                and "attribute_filters" in schema.get("properties", {})
+            ):
+                inputs["attribute_filters"] = {"color": color}
 
         return inputs
 
@@ -515,6 +521,25 @@ class StarVisionAgent:
             if any(alias in query_lower for alias in aliases):
                 return object_type
         return "object"
+
+    @staticmethod
+    def _extract_color(query: str) -> str | None:
+        """Extract one supported color constraint from a counting query."""
+        normalized = query.lower()
+        aliases = {
+            "red": ("red", "红色", "红的"),
+            "white": ("white", "白色", "白的"),
+            "blue": ("blue", "蓝色", "蓝的"),
+            "black": ("black", "黑色", "黑的"),
+            "yellow": ("yellow", "黄色", "黄的"),
+            "green": ("green", "绿色", "绿的"),
+            "gray": ("gray", "grey", "灰色", "灰的"),
+            "silver": ("silver", "银色", "银灰色"),
+        }
+        for color, terms in aliases.items():
+            if any(term in normalized for term in terms):
+                return color
+        return None
 
     # ═══════════════════════════════════════════════
     # 任务分解

@@ -74,6 +74,8 @@
       "type": "boolean",
       "description": "目标在其类别中是否唯一"
     },
+    "referring_expression": {"type": "string"},
+    "annotated_image_base64": {"type": "string"},
     "error": {"type": "string"},
     "error_type": {"type": "string"}
   }
