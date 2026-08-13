@@ -61,9 +61,9 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。
 
 ## 验证
 
-2026-08-12 本地完整门禁结果：前端 16 个测试文件、191 项测试通过；生产构建通过；
-后端 49 项测试通过、2 条 warning（Starlette `httpx` 弃用提示，以及当前环境无法写入
-`.pytest_cache` 的权限提示）。
+2026-08-13 本地完整门禁结果：前端 16 个测试文件、221 项测试通过；生产构建通过；
+后端 51 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）。浏览器验收使用
+Fake Worker 验证同页局部渲染、八模块入口、真实任务历史和语义分割输入/输出，不作为真实模型推理证据。
 
 ~~~powershell
 cd frontend
