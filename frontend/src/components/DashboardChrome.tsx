@@ -18,6 +18,7 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRe
   const resourceTriggerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
+  const externalTriggerRef = useRef<HTMLElement | null>(null);
   const lastOpenRequestRef = useRef(openRequest);
   const panelId = useId();
   const closeResourcePanel = () => {
@@ -29,7 +30,8 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRe
     if (resourceOpen) {
       closeButtonRef.current?.focus();
     } else if (restoreFocusRef.current) {
-      resourceTriggerRef.current?.focus();
+      (externalTriggerRef.current ?? resourceTriggerRef.current)?.focus();
+      externalTriggerRef.current = null;
       restoreFocusRef.current = false;
     }
   }, [resourceOpen]);
@@ -37,6 +39,10 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRe
   useEffect(() => {
     if (openRequest <= lastOpenRequestRef.current) return;
     lastOpenRequestRef.current = openRequest;
+    externalTriggerRef.current = document.activeElement instanceof HTMLElement
+      && document.activeElement !== document.body
+      ? document.activeElement
+      : null;
     setResourceOpen(true);
   }, [openRequest]);
 
@@ -74,9 +80,17 @@ const moduleIconFor: Record<ModuleName, string> = {
   semantic_segmentation: iconFor.change,
 };
 
-function stableShortTime(value: string): string {
-  const match = value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
-  return match ? `${match[2]}-${match[3]} ${match[4]}:${match[5]}` : value;
+export function formatRecentTaskTime(value: string, timeZone?: string): string {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return new Intl.DateTimeFormat('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    ...(timeZone ? { timeZone } : {}),
+  }).format(parsed);
 }
 
 export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleSelect, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory }: DashboardSidebarProps) {
@@ -99,7 +113,7 @@ export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleS
         {recentTasksStatus === 'loading' && <p role="status">正在读取最近任务…</p>}
         {recentTasksStatus === 'error' && <p role="alert">最近任务加载失败。</p>}
         {recentTasksStatus === 'ready' && recentTasks.length === 0 && <p>暂无最近任务。</p>}
-        {recentTasksStatus === 'ready' && recentTasks.slice(0, 3).map((task) => <div key={task.taskId}><button type="button" onClick={() => onRecentTaskSelect?.(task.taskId)} aria-label={`${task.title}，打开任务`}><span>{task.title}<small>{stableShortTime(task.updatedAt)}</small></span></button></div>)}
+        {recentTasksStatus === 'ready' && recentTasks.slice(0, 3).map((task) => { const formattedTime = formatRecentTaskTime(task.updatedAt); return <div key={task.taskId}><button type="button" onClick={() => onRecentTaskSelect?.(task.taskId)} aria-label={`${task.title}，${formattedTime}，打开任务`}><span>{task.title}<small><time dateTime={task.updatedAt}>{formattedTime}</time></small></span></button></div>; })}
       </div>
       <button className="all-conversations" type="button" onClick={onViewAllHistory}>查看全部对话 <b>→</b></button>
       <div className="workspace-label"><img src={localAssets.workspace} alt="" />团队工作区 · 本地部署 <b>→</b></div>

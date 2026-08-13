@@ -14,6 +14,7 @@ import {
   listConversations,
   listMessages,
   listModules,
+  listTasks,
   makeClientRequestId,
   streamTaskEvents,
   uploadAsset,
@@ -76,6 +77,7 @@ export default function App() {
   const taskIdRef = useRef<string | null>(null);
   const moduleRequestVersionRef = useRef(0);
   const historyRequestVersionRef = useRef(0);
+  const terminalHistoryRefreshRef = useRef(new Set<string>());
   const localEvidenceRef = useRef<Array<{ file: File; url: string } | null>>([null, null]);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
   const [homeLayout, setHomeLayout] = useState(() => getHomeLayoutMode(getBrowserViewport().width));
@@ -84,42 +86,11 @@ export default function App() {
     ? { ...bootstrapConfig, conversationId }
     : null, [conversationId]);
 
-  const refreshResourceHistory = useCallback(async (providedConversations?: Awaited<ReturnType<typeof listConversations>>['items']) => {
+  const refreshResourceHistory = useCallback(async () => {
     const requestVersion = ++historyRequestVersionRef.current;
     setRecentTasksStatus('loading');
     try {
-      const conversations = (providedConversations ?? (await listConversations(bootstrapConfig)).items).slice(0, 10);
-      if (!conversations.length) {
-        if (requestVersion === historyRequestVersionRef.current) {
-          setRecentTasks([]);
-          setRecentTasksStatus('ready');
-        }
-        return;
-      }
-      const messageResults = await Promise.allSettled(conversations.map((item) => listMessages(bootstrapConfig, item.conversation_id, 20)));
-      const successfulMessages = messageResults.filter((result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof listMessages>>> => result.status === 'fulfilled');
-      if (!successfulMessages.length) throw new Error('所有会话消息读取失败。');
-      const taskIds: string[] = [];
-      const seen = new Set<string>();
-      for (const result of successfulMessages) {
-        for (const message of result.value.items ?? []) {
-          if (!message.task_id || seen.has(message.task_id)) continue;
-          seen.add(message.task_id);
-          taskIds.push(message.task_id);
-          if (taskIds.length === 20) break;
-        }
-        if (taskIds.length === 20) break;
-      }
-      if (!taskIds.length) {
-        if (requestVersion === historyRequestVersionRef.current) {
-          setRecentTasks([]);
-          setRecentTasksStatus('ready');
-        }
-        return;
-      }
-      const taskResults = await Promise.allSettled(taskIds.map((id) => getTask(bootstrapConfig, id)));
-      const tasks = taskResults.filter((result): result is PromiseFulfilledResult<TaskSnapshot> => result.status === 'fulfilled').map((result) => result.value);
-      if (!tasks.length) throw new Error('所有历史任务快照读取失败。');
+      const tasks = (await listTasks(bootstrapConfig, 20)).items.slice(0, 20);
       const history = tasks.map((task) => ({
         taskId: task.task_id,
         title: task.content.trim() || task.requested_module || task.task_id,
@@ -211,7 +182,7 @@ export default function App() {
         setBootstrapError(null);
         if (!disposed) {
           void loadModuleCatalog();
-          void refreshResourceHistory(conversations.items);
+          void refreshResourceHistory();
         }
       } catch (error) {
         if (disposed) return;
@@ -284,39 +255,51 @@ export default function App() {
 
   useEffect(() => {
     if (!taskId) { setSnapshot(null); return; }
+    const requestVersion = taskRequestVersionRef.current;
     cancelRequestedRef.current = false;
     const controller = new AbortController();
     taskStreamAbortRef.current = controller;
     let lastEventId: number | undefined;
     let reconnectAttempts = 0;
+    const isCurrentTask = () => !controller.signal.aborted
+      && taskRequestVersionRef.current === requestVersion
+      && taskIdRef.current === taskId;
+    const refreshAfterFirstTerminalSnapshot = (current: TaskSnapshot) => {
+      if (!isTerminal(current.state) || terminalHistoryRefreshRef.current.has(current.task_id)) return;
+      terminalHistoryRefreshRef.current.add(current.task_id);
+      void refreshResourceHistory();
+    };
     const load = async () => {
       setFeedback('正在读取任务快照…');
       try {
         let current = await getTask(bootstrapConfig, taskId);
-        if (controller.signal.aborted) return;
+        if (!isCurrentTask()) return;
         setSnapshot(current);
         setFeedback(isTerminal(current.state) ? '任务状态已同步。' : '已连接任务状态流。');
+        refreshAfterFirstTerminalSnapshot(current);
         let streamError: unknown;
         while (!controller.signal.aborted && !isTerminal(current.state) && current.state !== 'cancel_requested' && !current.cancel_requested && !cancelRequestedRef.current) {
           try {
             await streamTaskEvents(bootstrapConfig, taskId, (event) => {
               const update = applyTaskEvent(current, event, lastEventId);
-              if (controller.signal.aborted || !update.accepted) return;
+              if (!isCurrentTask() || !update.accepted) return;
               current = update.snapshot;
               lastEventId = update.lastEventId;
               setSnapshot(current);
               setFeedback(`已收到后台事件：${event.type}`);
             }, controller.signal, lastEventId);
-            if (controller.signal.aborted) return;
+            if (!isCurrentTask()) return;
             current = await getTask(bootstrapConfig, taskId);
-            if (controller.signal.aborted) return;
+            if (!isCurrentTask()) return;
             setSnapshot(current);
+            refreshAfterFirstTerminalSnapshot(current);
           } catch (error) {
-            if (controller.signal.aborted) return;
+            if (!isCurrentTask()) return;
             streamError = error;
             current = await getTask(bootstrapConfig, taskId);
-            if (controller.signal.aborted) return;
+            if (!isCurrentTask()) return;
             setSnapshot(current);
+            refreshAfterFirstTerminalSnapshot(current);
           }
           if (isTerminal(current.state) || current.state === 'cancel_requested' || current.cancel_requested || cancelRequestedRef.current) break;
           if (reconnectAttempts < 1) {
@@ -327,12 +310,14 @@ export default function App() {
           streamError ??= new Error('SSE stream ended before the task reached a terminal state');
           break;
         }
-        if (controller.signal.aborted) return;
+        if (!isCurrentTask()) return;
         current = await getTask(bootstrapConfig, taskId);
+        if (!isCurrentTask()) return;
         setSnapshot(current);
         setFeedback(streamError ? '任务状态流重连失败，已回读最新任务快照。' : '任务状态已同步。');
+        refreshAfterFirstTerminalSnapshot(current);
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (!isCurrentTask()) return;
         setFeedback(error instanceof ApiError ? error.message : '任务状态流连接失败，请确认 API 与网络。');
       }
     };
@@ -341,7 +326,7 @@ export default function App() {
       controller.abort();
       if (taskStreamAbortRef.current === controller) taskStreamAbortRef.current = null;
     };
-  }, [taskId]);
+  }, [refreshResourceHistory, taskId]);
 
   const cancel = useCallback(async () => {
     if (!taskId) return;
@@ -355,11 +340,15 @@ export default function App() {
       cancelRequestedRef.current = next.cancel_requested || next.state === 'cancel_requested' || next.state === 'cancelled';
       setSnapshot(next);
       setFeedback(next.cancel_requested ? '已向后端提交停止请求，Worker 会在安全边界结束。' : '任务已停止。');
+      if (isTerminal(next.state) && !terminalHistoryRefreshRef.current.has(next.task_id)) {
+        terminalHistoryRefreshRef.current.add(next.task_id);
+        void refreshResourceHistory();
+      }
     } catch (error) {
       if (!isCurrentTask()) return;
       setFeedback(error instanceof ApiError ? error.message : '停止请求未能发送。');
     }
-  }, [taskId]);
+  }, [refreshResourceHistory, taskId]);
 
   const selectHistoryTask = useCallback((nextTaskId: string) => {
     if (taskIdRef.current === nextTaskId) return;

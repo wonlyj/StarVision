@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
+import { DashboardHeader, DashboardSidebar, formatRecentTaskTime } from './DashboardChrome';
 import { ResourceBay } from './ResourceBay';
 
 describe('DashboardSidebar module shortcuts', () => {
@@ -63,10 +64,18 @@ describe('DashboardSidebar module shortcuts', () => {
     expect(screen.getByText('第二个真实任务')).toBeTruthy();
     expect(screen.queryByText('不应显示的第四条')).toBeNull();
     expect(screen.queryByText('港区变化检测')).toBeNull();
+    const recentTime = screen.getByText(formatRecentTaskTime('2026-08-13T08:04:00Z'));
+    expect(recentTime.tagName).toBe('TIME');
+    expect(recentTime.getAttribute('datetime')).toBe('2026-08-13T08:04:00Z');
+    expect(screen.getByRole('button', { name: new RegExp(`第四个真实任务.*${recentTime.textContent}`) })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /第四个真实任务/ }));
     expect(onRecentTaskSelect).toHaveBeenCalledWith('task-4');
     fireEvent.click(screen.getByRole('button', { name: /查看全部对话/ }));
     expect(onViewAllHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it('formats recent task timestamps in a caller-selected timezone', () => {
+    expect(formatRecentTaskTime('2026-08-13T08:04:00Z', 'Asia/Shanghai')).toContain('16:04');
   });
 
   it.each([
@@ -118,5 +127,21 @@ describe('DashboardHeader resource status', () => {
 
     expect(screen.getByRole('dialog', { name: '资源舱' })).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByRole('button', { name: '关闭资源舱' }));
+  });
+
+  it('restores focus to the connected external view-all trigger after Escape', () => {
+    function ControlledHeader() {
+      const [request, setRequest] = useState(0);
+      return <><button type="button" onClick={() => setRequest((value) => value + 1)}>侧栏查看全部</button><DashboardHeader subtitle="工作台" connectionLabel="已连接" openRequest={request} /></>;
+    }
+    render(<ControlledHeader />);
+    const externalTrigger = screen.getByRole('button', { name: '侧栏查看全部' });
+
+    externalTrigger.focus();
+    fireEvent.click(externalTrigger);
+    const closeButton = screen.getByRole('button', { name: '关闭资源舱' });
+    fireEvent.keyDown(closeButton, { key: 'Escape' });
+
+    expect(document.activeElement).toBe(externalTrigger);
   });
 });

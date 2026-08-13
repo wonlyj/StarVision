@@ -47,6 +47,7 @@ function freshBackend(taskId: string) {
     if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [], next_cursor: null, has_more: false });
     if (url.endsWith('/api/v1/conversations')) return response(conversation, 201);
     if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+    if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
     if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
     if (url.includes('/executions') || url.includes('/messages')) return response(accepted(taskId), 202);
     if (url.endsWith(`/api/v1/tasks/${taskId}`)) return response(snapshot(taskId));
@@ -60,6 +61,7 @@ function existingSessionBackend(taskId: string) {
     if (url.endsWith('/api/v1/sessions/current')) return response(session);
     if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
     if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+    if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
     if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
     if (url.includes('/messages')) return response(accepted(taskId), 202);
     if (url.endsWith(`/api/v1/tasks/${taskId}`)) return response(snapshot(taskId));
@@ -70,7 +72,7 @@ function existingSessionBackend(taskId: string) {
 describe('StarVision front-end task workflow', () => {
   afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState({}, '', '/'); });
 
-  it('loads live modules and composes deduplicated sorted history before selecting a task in place', async () => {
+  it('loads live modules and newest explicit tasks without depending on message task ids', async () => {
     const conversations = [
       { ...conversation, conversation_id: 'cnv-a' },
       { ...conversation, conversation_id: 'cnv-b', title: '第二会话' },
@@ -86,10 +88,8 @@ describe('StarVision front-end task workflow', () => {
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: conversations });
       if (url.endsWith('/api/v1/modules')) return response({ items: [{ name: 'image_captioning', display_name: '影像描述', enabled: true, runtime_state: 'ready' }] });
-      if (url.includes('/conversations/cnv-a/messages')) return response({ items: [{ task_id: 'task-old' }, { task_id: 'task-new' }] });
-      if (url.includes('/conversations/cnv-b/messages')) return response({ items: [{ task_id: 'task-new' }, { task_id: 'task-mid' }, { task_id: 'task-failed' }] });
-      if (url.includes('/conversations/cnv-failed/messages')) return response({ error: { message: '会话不可用' } }, 503);
-      if (url.endsWith('/api/v1/tasks/task-failed')) return response({ error: { message: '任务不可用' } }, 503);
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [snapshots['task-old'], snapshots['task-new'], snapshots['task-mid']] });
+      if (url.includes('/conversations/cnv-a/messages')) return response({ items: [] });
       const taskId = Object.keys(snapshots).find((id) => url.endsWith(`/api/v1/tasks/${id}`));
       if (taskId) return response(snapshots[taskId as keyof typeof snapshots]);
       throw new Error(`unexpected request ${url}`);
@@ -179,6 +179,7 @@ describe('StarVision front-end task workflow', () => {
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
       if (url.endsWith('/api/v1/modules')) return response({ items: [] });
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [currentSnapshot] });
       if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ task_id: 'task-evidence', assets: [{ asset_id: 'persisted-old', role: 'image' }, { asset_id: 'persisted-old', role: 'image' }, { asset_id: 'temporal-context', role: 'image_t1' }] }] });
       if (url.endsWith('/api/v1/tasks/task-evidence')) return response(currentSnapshot);
       throw new Error(`unexpected request ${url}`);
@@ -257,14 +258,14 @@ describe('StarVision front-end task workflow', () => {
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions'))).toBe(true);
   });
 
-  it('refreshes shared recent tasks once after a task is accepted', async () => {
+  it('refreshes shared recent tasks once after acceptance and once at terminal sync', async () => {
     const fetchMock = freshBackend('task-refresh');
     vi.stubGlobal('fetch', fetchMock);
     const { container } = render(<App />);
     await submitImageCaptioning(container);
     await screen.findByText('describe image');
 
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => urlOf(url).endsWith('/api/v1/conversations') && methodOf(init) === 'GET')).toHaveLength(2));
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks?limit=20'))).toHaveLength(3));
   });
 
   it('restores a cookie session and existing conversation without overwriting either on refresh', async () => {
@@ -401,6 +402,72 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => expect(streamReads).toBe(1));
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(streamReads).toBe(1);
+  });
+
+  it('refreshes recent tasks once when the authoritative snapshot first becomes terminal', async () => {
+    let taskReads = 0;
+    let historyReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+      if (url.endsWith('/api/v1/tasks?limit=20')) { historyReads += 1; return response({ items: [] }); }
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-terminal-refresh'), 202);
+      if (url.endsWith('/api/v1/tasks/task-terminal-refresh')) {
+        taskReads += 1;
+        return response(snapshot('task-terminal-refresh', taskReads === 1 ? 'running' : 'completed'));
+      }
+      if (url.endsWith('/api/v1/tasks/task-terminal-refresh/events')) return sse('id: 9\nevent: task_completed\ndata: {"state":"completed"}\n\n');
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<App />);
+    await submitImageCaptioning(container);
+
+    await waitFor(() => expect(historyReads).toBe(3));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(historyReads).toBe(3);
+  });
+
+  it('ignores a late final authoritative read from a previously selected task', async () => {
+    let oldReads = 0;
+    let releaseOldFinal!: (value: Response) => void;
+    const oldFinal = new Promise<Response>((resolve) => { releaseOldFinal = resolve; });
+    const oldTask = { ...snapshot('task-old-final', 'running'), content: '旧任务' };
+    const newTask = { ...snapshot('task-new-current', 'running'), content: '新任务' };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) return response({ items: [] });
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [oldTask, newTask] });
+      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [] });
+      if (url.endsWith('/api/v1/tasks/task-old-final')) {
+        oldReads += 1;
+        if (oldReads === 1) return response(oldTask);
+        if (oldReads === 2) return response({ ...oldTask, state: 'completed', stage: 'completed' });
+        return oldFinal;
+      }
+      if (url.endsWith('/api/v1/tasks/task-old-final/events')) return sse('id: 4\nevent: task_completed\ndata: {"state":"completed"}\n\n');
+      if (url.endsWith('/api/v1/tasks/task-new-current')) return response(newTask);
+      if (url.endsWith('/api/v1/tasks/task-new-current/events')) return openSse();
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(<App />);
+    const oldButton = await screen.findByRole('button', { name: /旧任务.*打开任务/ });
+    fireEvent.click(oldButton);
+    await waitFor(() => expect(oldReads).toBe(3));
+    fireEvent.click(screen.getByRole('button', { name: /新任务.*打开任务/ }));
+    await screen.findByText('新任务');
+
+    releaseOldFinal(response({ ...snapshot('task-old-final', 'completed'), content: '旧任务最终覆盖' }));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(screen.queryByText('旧任务最终覆盖')).toBeNull();
+    expect(screen.getAllByText('新任务').length).toBeGreaterThan(0);
   });
 
   it('cancels a running backend task through its owned task endpoint', async () => {
