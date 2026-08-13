@@ -302,6 +302,48 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks?limit=20'))).toHaveLength(3));
   });
 
+  it('refreshes module runtime state at bounded task lifecycle and ResourceBay boundaries', async () => {
+    let moduleReads = 0;
+    let taskReads = 0;
+    let releaseTerminal!: (value: Response) => void;
+    const terminalStream = new Promise<Response>((resolve) => { releaseTerminal = resolve; });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/modules')) {
+        moduleReads += 1;
+        const runtimeState = moduleReads === 1 ? 'unloaded' : moduleReads === 2 ? 'busy' : 'ready';
+        return response({ items: [{ name: 'image_captioning', display_name: '影像描述', enabled: true, runtime_state: runtimeState }] });
+      }
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-module-refresh'), 202);
+      if (url.endsWith('/api/v1/tasks/task-module-refresh')) {
+        taskReads += 1;
+        return response(snapshot('task-module-refresh', taskReads === 1 ? 'running' : 'completed'));
+      }
+      if (url.endsWith('/api/v1/tasks/task-module-refresh/events')) return terminalStream;
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    const { container } = render(<App />);
+    await waitFor(() => expect(moduleReads).toBe(1));
+
+    await submitImageCaptioning(container);
+    await waitFor(() => expect(moduleReads).toBe(2));
+    expect(container.querySelector('.resource-state--busy')).toBeTruthy();
+
+    releaseTerminal(sse('id: 9\nevent: task_completed\ndata: {"state":"completed"}\n\n'));
+    await waitFor(() => expect(moduleReads).toBe(3));
+    expect(container.querySelector('.resource-state--ready')).toBeTruthy();
+
+    fireEvent.click(container.querySelector<HTMLButtonElement>('.resource-button')!);
+    await waitFor(() => expect(moduleReads).toBe(4));
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(moduleReads).toBe(4);
+  });
+
   it('restores a cookie session and existing conversation without overwriting either on refresh', async () => {
     const fetchMock = existingSessionBackend('task-auto');
     vi.stubGlobal('fetch', fetchMock);

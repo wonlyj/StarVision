@@ -11,9 +11,10 @@ interface DashboardHeaderProps {
   selectedFileCount?: number;
   resourceBay?: ReactNode;
   openRequest?: number;
+  onResourceOpen?: () => void;
 }
 
-export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRequest = 0 }: DashboardHeaderProps) {
+export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRequest = 0, onResourceOpen }: DashboardHeaderProps) {
   const [resourceOpen, setResourceOpen] = useState(false);
   const resourceTriggerRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -44,12 +45,20 @@ export function DashboardHeader({ subtitle, connectionLabel, resourceBay, openRe
       ? document.activeElement
       : null;
     setResourceOpen(true);
-  }, [openRequest]);
+    onResourceOpen?.();
+  }, [onResourceOpen, openRequest]);
+
+  const toggleResourcePanel = () => {
+    setResourceOpen((open) => {
+      if (!open) onResourceOpen?.();
+      return !open;
+    });
+  };
 
   return (
     <header className="dashboard-header">
       <div className="brand"><img src={localAssets.logo} alt="StarVision" /><strong>StarVision</strong><span>{subtitle}</span></div>
-      <div className="header-actions"><span className="connection"><img src={localAssets.statusDot} alt="" />{connectionLabel}</span><button ref={resourceTriggerRef} className="resource-button" type="button" aria-haspopup="dialog" aria-expanded={resourceOpen} aria-controls={panelId} onClick={() => setResourceOpen((open) => !open)}><img src={localAssets.resource} alt="" />资源舱</button></div>
+      <div className="header-actions"><span className="connection"><img src={localAssets.statusDot} alt="" />{connectionLabel}</span><button ref={resourceTriggerRef} className="resource-button" type="button" aria-haspopup="dialog" aria-expanded={resourceOpen} aria-controls={panelId} onClick={toggleResourcePanel}><img src={localAssets.resource} alt="" />资源舱</button></div>
       <section id={panelId} hidden={!resourceOpen} className="resource-status-panel" role="dialog" aria-label="资源舱" aria-modal="false" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeResourcePanel(); } }}>
         <header className="resource-status-heading"><div><small>资源舱</small><h2>真实资源状态</h2></div><button ref={closeButtonRef} type="button" aria-label="关闭资源舱" onClick={closeResourcePanel}>×</button></header>
         {resourceBay ?? <p className="resource-empty">暂无后端资源数据。</p>}
