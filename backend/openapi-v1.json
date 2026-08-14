@@ -336,6 +336,19 @@
             "title": "Client Request Id",
             "type": "string"
           },
+          "content": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
           "conversation_id": {
             "anyOf": [
               {

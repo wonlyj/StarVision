@@ -95,6 +95,8 @@ describe('DashboardSidebar module shortcuts', () => {
     const recentTime = screen.getByText(formatRecentTaskTime('2026-08-13T08:04:00Z'));
     expect(recentTime.tagName).toBe('TIME');
     expect(recentTime.getAttribute('datetime')).toBe('2026-08-13T08:04:00Z');
+    expect(recentTime.parentElement?.className).toBe('recent-task-button');
+    expect(screen.getByText('第四个真实任务').className).toBe('recent-task-title');
     expect(screen.getByRole('button', { name: new RegExp(`第四个真实任务.*${recentTime.textContent}`) })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /第四个真实任务/ }));
     expect(onRecentTaskSelect).toHaveBeenCalledWith('task-4');
@@ -104,6 +106,21 @@ describe('DashboardSidebar module shortcuts', () => {
 
   it('formats recent task timestamps in a caller-selected timezone', () => {
     expect(formatRecentTaskTime('2026-08-13T08:04:00Z', 'Asia/Shanghai')).toContain('16:04');
+  });
+
+  it('uses a transparent single-line recent-task layout with an ellipsis title and right-aligned white time', () => {
+    const recentButtonRule = appStyles.match(/\.recent-task-button\s*\{([^}]*)\}/)?.[1] ?? '';
+    const recentTitleRule = appStyles.match(/\.recent-task-title\s*\{([^}]*)\}/)?.[1] ?? '';
+    const recentTimeRule = appStyles.match(/\.recent-task-button\s+time\s*\{([^}]*)\}/)?.[1] ?? '';
+
+    expect(recentButtonRule).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto/);
+    expect(recentButtonRule).toMatch(/background:\s*transparent/);
+    expect(recentButtonRule).toMatch(/border:\s*0/);
+    expect(recentTitleRule).toMatch(/overflow:\s*hidden/);
+    expect(recentTitleRule).toMatch(/text-overflow:\s*ellipsis/);
+    expect(recentTitleRule).toMatch(/white-space:\s*nowrap/);
+    expect(recentTimeRule).toMatch(/justify-self:\s*end/);
+    expect(recentTimeRule).toMatch(/color:\s*#fff/);
   });
 
   it.each([

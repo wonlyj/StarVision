@@ -81,7 +81,7 @@ describe('StarVision front-end task workflow', () => {
     const snapshots = {
       'task-old': { ...snapshot('task-old'), content: '较早任务', updated_at: '2026-08-10T08:00:00Z' },
       'task-new': { ...snapshot('task-new'), content: '最新任务', assets: [{ asset_id: 'asset/a b', role: 'image' }], updated_at: '2026-08-12T08:00:00Z' },
-      'task-mid': { ...snapshot('task-mid'), content: '', requested_module: 'visual_qa', updated_at: '2026-08-11T08:00:00Z' },
+      'task-mid': { ...snapshot('task-mid'), content: 'module:visual_grounding', requested_module: 'visual_grounding', parameters: { referring_expression: '定位影像中的红色车辆' }, updated_at: '2026-08-11T08:00:00Z' },
     } as const;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
@@ -98,7 +98,8 @@ describe('StarVision front-end task workflow', () => {
     render(<App />);
 
     expect((await screen.findAllByText('最新任务')).length).toBeGreaterThan(0);
-    expect(screen.getByText('visual_qa')).toBeTruthy();
+    expect(screen.getByText('定位影像中的红色车辆')).toBeTruthy();
+    expect(screen.queryByText('module:visual_grounding')).toBeNull();
     expect(screen.getByText('较早任务')).toBeTruthy();
     expect(screen.queryByText('港区变化检测')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /查看全部对话/ }));
@@ -107,7 +108,7 @@ describe('StarVision front-end task workflow', () => {
     const historyButtons = within(dialog).getAllByRole('button', { name: /打开任务/ });
     expect(historyButtons.map((button) => button.textContent)).toEqual([
       expect.stringContaining('最新任务'),
-      expect.stringContaining('visual_qa'),
+      expect.stringContaining('定位影像中的红色车辆'),
       expect.stringContaining('较早任务'),
     ]);
     expect(historyButtons).toHaveLength(3);
@@ -288,7 +289,7 @@ describe('StarVision front-end task workflow', () => {
     expect(window.location.pathname).toBe('/');
     expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
     const execution = fetchMock.mock.calls.find(([url]) => urlOf(url).includes('/modules/image_captioning/executions')) as unknown as [RequestInfo | URL, RequestInit];
-    expect(JSON.parse(execution[1].body as string)).toMatchObject({ conversation_id: 'cnv-live', assets: [{ asset_id: 'asset-1', role: 'image' }] });
+    expect(JSON.parse(execution[1].body as string)).toMatchObject({ conversation_id: 'cnv-live', content: 'describe image', assets: [{ asset_id: 'asset-1', role: 'image' }] });
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions/current'))).toBe(true);
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions'))).toBe(true);
   });

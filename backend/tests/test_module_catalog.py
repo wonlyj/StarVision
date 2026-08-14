@@ -162,6 +162,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
             "/api/v1/modules/scene_classification/executions",
             json={
                 "client_request_id": "scene-1",
+                "content": "识别这张遥感影像中的场景",
                 "assets": [{"asset_id": asset_id, "role": "image"}],
                 "parameters": {"top_k": 3},
             },
@@ -175,6 +176,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
             "/api/v1/modules/scene_classification/executions",
             json={
                 "client_request_id": "scene-1",
+                "content": "识别这张遥感影像中的场景",
                 "assets": [{"asset_id": asset_id, "role": "image"}],
                 "parameters": {"top_k": 3},
             },
@@ -183,6 +185,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
 
     assert snapshot["state"] == "queued"
     assert snapshot["source"] == "module_execution"
+    assert snapshot["content"] == "识别这张遥感影像中的场景"
     assert snapshot["requested_module"] == "scene_classification"
     assert snapshot["parameters"] == {"top_k": 3}
     assert replayed.status_code == 202

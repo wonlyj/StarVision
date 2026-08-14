@@ -122,6 +122,7 @@ describe('StarVision API client', () => {
     await executeModule(config, 'scene_classification', {
       clientRequestId: 'req-1',
       conversationId: 'demo',
+      content: '识别这张遥感影像中的场景',
       assets: [{ asset_id: asset.asset_id, role: 'image' }],
       parameters: { top_k: 5 },
     });
@@ -141,6 +142,7 @@ describe('StarVision API client', () => {
       body: JSON.stringify({
         client_request_id: 'req-1',
         conversation_id: 'demo',
+        content: '识别这张遥感影像中的场景',
         assets: [{ asset_id: 'ast_1', role: 'image' }],
         parameters: { top_k: 5 },
       }),

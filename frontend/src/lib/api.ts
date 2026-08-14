@@ -131,6 +131,7 @@ export interface ModuleCatalogResponse {
 export interface DirectModuleInput {
   clientRequestId: string;
   conversationId?: string;
+  content?: string;
   assets: AssetReference[];
   parameters: Record<string, unknown>;
 }
@@ -266,6 +267,7 @@ export async function executeModule(
     body: JSON.stringify({
       client_request_id: input.clientRequestId,
       ...(input.conversationId === undefined ? {} : { conversation_id: input.conversationId }),
+      ...(input.content === undefined ? {} : { content: input.content }),
       assets: input.assets,
       parameters: input.parameters,
     }),

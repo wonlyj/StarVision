@@ -663,7 +663,7 @@ def create_app(
         task = service.create_task(CreateTaskCommand(
             session_id=resolved.session_id,
             conversation_id=conversation.conversation_id,
-            content=f"module:{module_name}",
+            content=body.content.strip() if body.content else f"module:{module_name}",
             asset_roles=asset_roles,
             client_request_id=body.client_request_id,
             source="module_execution",

@@ -55,6 +55,18 @@ function autoAssetRoles(assetIds: string[]): AssetReference[] {
   throw new Error('自动路由需要上传 1 或 2 张影像。');
 }
 
+function recentTaskTitle(task: TaskSnapshot): string {
+  const content = task.content.trim();
+  if (content && !content.startsWith('module:')) return content;
+
+  for (const key of ['question', 'referring_expression', 'object_type']) {
+    const value = task.parameters[key];
+    if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+
+  return task.requested_module ?? task.task_id;
+}
+
 export default function App() {
   const [taskId, setTaskId] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<TaskSnapshot | null>(null);
@@ -93,7 +105,7 @@ export default function App() {
       const tasks = (await listTasks(bootstrapConfig, 20)).items.slice(0, 20);
       const history = tasks.map((task) => ({
         taskId: task.task_id,
-        title: task.content.trim() || task.requested_module || task.task_id,
+        title: recentTaskTitle(task),
         state: task.state,
         updatedAt: task.updated_at,
       })).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
@@ -224,6 +236,7 @@ export default function App() {
         : await executeModule(taskConfig, request.moduleName, {
           clientRequestId: makeClientRequestId(),
           conversationId: taskConfig.conversationId,
+          content: request.content,
           assets: assetRolesFor(request.moduleName, assetIds),
           parameters: parametersFor(request.moduleName, request.content, request.parameterValues),
         });
