@@ -307,7 +307,7 @@ button:disabled { cursor: not-allowed; }
 .result-workbench-header > span { margin-top: 3px; padding: 8px 11px; border: 1px solid rgba(58, 223, 170, .48); border-radius: 999px; color: #66ecad; background: rgba(3, 67, 61, .4); font-size: 12px; white-space: nowrap; }
 .result-instruction { overflow: hidden; margin: 16px 0 0; color: #99b7d4; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .result-workbench-divider { height: 1px; margin: 18px 0; background: linear-gradient(90deg, rgba(16, 220, 213, .66), rgba(16, 220, 213, .05)); }
-.result-summary-card { width: 100%; max-width: 72ch; padding: 18px 20px; border: 1px solid rgba(18, 102, 142, .82); border-radius: 12px; background: rgba(3, 27, 47, .84); }
+.result-summary-card { width: 100%; max-width: none; padding: 18px 20px; border: 1px solid rgba(18, 102, 142, .82); border-radius: 12px; background: rgba(3, 27, 47, .84); }
 .result-summary-card small { color: #24ddd3; font-size: 12px; }
 .result-summary-card p { margin: 10px 0 0; color: #e0ecf7; font-size: 16px; line-height: 1.72; white-space: pre-wrap; }
 .result-summary-card .result-question { margin-top: 14px; color: #90b4d5; font-size: 13px; }

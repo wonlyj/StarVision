@@ -120,7 +120,6 @@ function terminalCopy(snapshot: TaskSnapshot): { title: string; detail: string; 
 export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '', onNewTask }: TaskContentProps) {
   const [cancelling, setCancelling] = useState(false);
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
-  const moduleName = results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const terminal = snapshot ? terminalCopy(snapshot) : null;
   const cancel = async () => {
     if (!snapshot || cancelling || snapshot.cancel_requested || isTerminal(snapshot.state)) return;
@@ -129,7 +128,6 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
   };
 
   return <section className="task-main-content">
-    <section className="task-context" aria-label="任务上下文"><p>{snapshot?.content || '正在等待后端返回任务说明。'}</p><small>{moduleName}</small></section>
     {terminal
       ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button className="task-restart-button" type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length

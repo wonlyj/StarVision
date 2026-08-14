@@ -14,11 +14,11 @@ const snapshot = (overrides: Partial<TaskSnapshot> = {}): TaskSnapshot => ({
 });
 
 describe('TaskArtboard', () => {
-  it('renders the live backend instruction and requested module while a task is running', () => {
+  it('does not repeat the instruction and module already shown in the task hero', () => {
     render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
 
-    expect(screen.getByText('请描述港区影像')).toBeTruthy();
-    expect(screen.getByText('image_captioning')).toBeTruthy();
+    expect(screen.queryByText('请描述港区影像')).toBeNull();
+    expect(screen.queryByText('image_captioning')).toBeNull();
   });
 
   it('shows a server-controlled source preview while a persisted task is running', () => {
@@ -270,6 +270,7 @@ describe('TaskArtboard', () => {
     expect(main.querySelector(':scope > .task-main-content')).toBeTruthy();
     expect(main.querySelector('.hero-card')).toBeNull();
     expect(main.querySelector('.task-main-column')).toBeNull();
+    expect(main.querySelector('.task-context')).toBeNull();
     expect(screen.getByRole('button', { name: '停止任务' }).closest('.task-main-content')).toBeTruthy();
     expect(evidence.querySelector(':scope > .task-evidence-content')).toBeTruthy();
     expect(evidence.querySelector('aside')).toBeNull();
@@ -318,7 +319,7 @@ describe('TaskArtboard', () => {
 
   it('keeps the honest running status card compact and result reading widths bounded', () => {
     expect(appStyles).toMatch(/\.execution-card\s*\{[^}]*height:\s*auto[^}]*min-height:\s*180px[^}]*\}/);
-    expect(appStyles).toMatch(/\.result-summary-card\s*\{[^}]*max-width:\s*72ch[^}]*\}/);
+    expect(appStyles).toMatch(/\.result-summary-card\s*\{[^}]*max-width:\s*none[^}]*\}/);
     expect(appStyles).toMatch(/\.result-workbench-footer\s*\{[^}]*border-top:[^}]*\}/);
   });
 });

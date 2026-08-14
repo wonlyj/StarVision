@@ -118,11 +118,11 @@ describe('StarVision front-end task workflow', () => {
     expect(window.location.pathname).toBe('/');
     expect(screen.getByLabelText('任务导航')).toBeTruthy();
     const taskReadsBeforeSameSelection = fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new')).length;
-    expect(document.querySelector('.task-context p')?.textContent).toBe('最新任务');
+    expect(document.querySelector('.hero-card p')?.textContent).toBe('最新任务');
 
     fireEvent.click(within(dialog).getByRole('button', { name: /最新任务.*打开任务/ }));
 
-    expect(document.querySelector('.task-context p')?.textContent).toBe('最新任务');
+    expect(document.querySelector('.hero-card p')?.textContent).toBe('最新任务');
     expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new'))).toHaveLength(taskReadsBeforeSameSelection);
     fireEvent.click(within(dialog).getByRole('tab', { name: '当前影像' }));
     expect(screen.getByRole('img', { name: 'image 影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
@@ -279,7 +279,7 @@ describe('StarVision front-end task workflow', () => {
     upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
     send(container, 'describe image');
 
-    await expect(screen.findByText('describe image')).resolves.toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.hero-card p')?.textContent).toBe('describe image'));
     expect(window.location.pathname).toBe('/');
     expect(screen.getByLabelText('StarVision 工作台')).toBeTruthy();
     expect(screen.getByText('新建遥感任务')).toBeTruthy();
@@ -354,7 +354,7 @@ describe('StarVision front-end task workflow', () => {
     upload(container, [new File(['scene'], 'scene.png', { type: 'image/png' })]);
     send(container, 'what is visible in this image?');
 
-    await expect(screen.findByText('describe image')).resolves.toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.hero-card p')?.textContent).toBe('what is visible in this image?'));
     expect(window.location.pathname).toBe('/');
     expect(fetchMock.mock.calls.some(([url]) => urlOf(url).endsWith('/api/v1/sessions'))).toBe(false);
     expect(fetchMock.mock.calls.some(([url, init]) => urlOf(url).endsWith('/api/v1/conversations') && methodOf(init) === 'POST')).toBe(false);
@@ -645,13 +645,13 @@ describe('StarVision front-end task workflow', () => {
     fireEvent.change(editor, { target: { value: 'new instruction' } });
     upload(container, [new File(['new scene'], 'new-scene.png', { type: 'image/png' })]);
     fireEvent.click(container.querySelector<HTMLButtonElement>('button.send-task-button')!);
-    await expect(screen.findByText('new instruction')).resolves.toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.hero-card p')?.textContent).toBe('new instruction'));
 
     await act(async () => {
       releaseCancellation(response({ ...snapshot('task-cancel-late', 'cancel_requested'), cancel_requested: true }));
       await new Promise((resolve) => setTimeout(resolve, 25));
     });
-    expect(screen.getAllByText('new instruction')).toHaveLength(2);
+    expect(screen.getAllByText('new instruction')).toHaveLength(1);
     expect(screen.queryByText('已向后端提交停止请求，Worker 会在安全边界结束。')).toBeNull();
     expect(screen.queryByText('task-cancel-late')).toBeNull();
   });
@@ -682,12 +682,12 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => expect(container.querySelector('button.stop-task-button')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
     await submitImageCaptioning(container);
-    await expect(screen.findByText('new task')).resolves.toBeTruthy();
+    await waitFor(() => expect(document.querySelector('.hero-task-id')?.textContent).toBe('task-new'));
 
     releaseOldSnapshot(response({ ...snapshot('task-old'), content: 'old task' }));
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(screen.queryByText('old task')).toBeNull();
-    expect(screen.getByText('new task')).toBeTruthy();
+    expect(document.querySelector('.hero-task-id')?.textContent).toBe('task-new');
   });
 
   it('shows honest creation feedback and ignores a late acceptance after starting over', async () => {
