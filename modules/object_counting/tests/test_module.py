@@ -64,6 +64,19 @@ def test_mock_pipeline_is_deterministic(
     assert annotated.getpixel((6, 7)) != (32, 64, 96)
 
 
+def test_chinese_object_type_uses_canonical_detector_label(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "车辆",
+    })
+
+    assert result["status"] == "success"
+    assert result["object_type"] == "vehicle"
+
+
 def test_regional_counting_filters_by_box_center(
     module: ObjectCountingModule,
     sample_image: Path,

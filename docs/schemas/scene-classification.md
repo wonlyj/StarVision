@@ -12,7 +12,7 @@
   "required": ["image"],
   "properties": {
     "image": {"type": "string", "minLength": 1, "description": "遥感图像路径"},
-    "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5}
+    "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1}
   },
   "additionalProperties": false
 }
@@ -70,5 +70,8 @@
 | `label_map_id` | string | 类别表身份；NWPU 当前为 `nwpu-resisc45-v1` |
 
 类别表不写死在请求 Schema 中，由 checkpoint 和生成的 `label_map.json` 共同锁定。
+
+`top_k` 表示返回多少个候选场景类别，并不表示一幅图中必须存在多少类场景。默认值为 `1`，只返回
+主分类；需要查看备选类别时，调用方可显式提高该值。
 
 > 代码事实源：`modules/scene_classification/src/module.py`

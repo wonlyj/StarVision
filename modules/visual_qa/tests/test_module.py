@@ -107,9 +107,14 @@ class FakeSharedHandle:
     def __init__(self, outputs):
         self.processor = FakeTokenProcessor()
         self.session_model = FakeSessionModel(outputs)
+        self.translation_requests = []
 
     def session(self):
         return FakeSession(self.session_model)
+
+    def translate_text(self, text, *, target_language, max_new_tokens=256):
+        self.translation_requests.append((text, target_language))
+        return "两艘船"
 
 
 class FakeTokenHandle(FakeSharedHandle):
@@ -235,6 +240,39 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch, tmp_path):
     }]
     assert result["status"] == "success"
     assert result["answer"] == "two ships"
+
+
+def test_production_chinese_answer_is_localized(monkeypatch, tmp_path):
+    adapter_path = tmp_path / "lora_adapter"
+    adapter_path.mkdir()
+    handle = FakeSharedHandle(["two ships"])
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        lambda config, *, adapter_name, adapter_path: handle,
+    )
+    module = VisualQAModule({
+        "mock_mode": False,
+        "device": "cpu",
+        "precision": "fp32",
+        "adapter_path": str(adapter_path),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({
+        "image": SCENE,
+        "question": "图中有多少艘船？",
+        "language": "zh",
+    })
+
+    assert result["status"] == "success"
+    assert result["answer"] == "两艘船"
+    assert handle.translation_requests == [("two ships", "zh")]
 
 
 def test_production_generation_decodes_only_new_tokens(monkeypatch, tmp_path):

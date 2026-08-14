@@ -13,11 +13,17 @@
 - `TaskExecutor`、Fake Executor 与真实 `StarVisionAgentExecutor`。
 - PNG/Base64 产物外置、路径脱敏和稳定错误码。
 - 语义分割提供原始掩膜、彩色预览和原图叠加 Artifact；目标计数和视觉定位提供带框原图
-  Artifact。前端应读取 `artifacts[].download_url`，不得依赖 Worker 内部 Base64 字段。
+  Artifact。前端必须读取 `artifacts[].download_url` 并直接显示模块生成的图像，不得依赖
+  Worker 内部 Base64 字段，也不得在 UI 中根据坐标或掩膜二次绘制结果图。
+- 自然语言自动路由支持 `response_language=auto|zh|en`；文本型模块会校验实际输出语言，必要时
+  复用基础 MLLM 做不改变事实的翻译，而不是只修改 `language` 元数据。
 - 目标计数支持可选 `attribute_filters.color` 和归一化 `region_bbox`；结果包含
   `inference_strategy`、`processed_tiles`、区域回显及颜色过滤摘要。超大影像由 Worker 分块，
   API 仍只负责参数校验和异步任务控制。
 - 版本化 OpenAPI 与受测试保护的仓库快照。
+
+八模块的前端请求映射与结果展示边界见
+[`docs/api-request-mapping.md`](../docs/api-request-mapping.md)。
 
 Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/health/ready` 返回 200，也不能作为真实模型验收证据。
 

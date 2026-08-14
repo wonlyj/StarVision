@@ -698,6 +698,7 @@ def create_app(
                 (asset.asset_id, asset.role) for asset in body.assets
             ),
             client_request_id=body.client_request_id,
+            parameters={"response_language": body.response_language},
             persist_user_message=True,
         ))
         queued = service.queue_task(resolved.session_id, task.task_id)

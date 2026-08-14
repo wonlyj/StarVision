@@ -38,7 +38,7 @@ class SceneClassificationModule(BaseModule):
         "required": ["image"],
         "properties": {
             "image": {"type": "string", "minLength": 1, "description": "遥感图像路径"},
-            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1},
         },
         "additionalProperties": False,
     }
@@ -131,7 +131,7 @@ class SceneClassificationModule(BaseModule):
             raise ValueError("input_size must contain height and width")
         processed: dict[str, Any] = {
             "image_path": str(path.resolve()),
-            "top_k": min(int(inputs.get("top_k", 5)), len(self.class_names)),
+            "top_k": min(int(inputs.get("top_k", 1)), len(self.class_names)),
         }
         if self.backend == "shared_eo" or self.mock_mode:
             processed["image"] = image_to_tensor(
@@ -159,7 +159,7 @@ class SceneClassificationModule(BaseModule):
     def postprocess(self, raw_outputs: torch.Tensor, inputs: dict[str, Any]) -> dict[str, Any]:
         """Convert logits to a versioned Top-K scene prediction."""
         probabilities = torch.softmax(raw_outputs[0], dim=0)
-        requested = min(int(inputs.get("top_k", 5)), len(self.class_names))
+        requested = min(int(inputs.get("top_k", 1)), len(self.class_names))
         scores, indices = probabilities.topk(requested)
         top_k = [
             {"label": self.class_names[int(index)], "label_index": int(index), "confidence": round(float(score), 8)}

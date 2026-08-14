@@ -48,6 +48,7 @@ from orchestrator.src.prompts import (
     COMPOSITE_PATTERNS,
 )
 from shared.attribute_filters import extract_color
+from shared.object_labels import extract_object_type
 from shared.mllm_runtime import (
     MLLMRuntimeError,
     SharedMLLMRuntime,
@@ -57,6 +58,7 @@ from shared.spatial_regions import (
     contains_complex_spatial_relation,
     extract_coarse_region_bbox,
 )
+from shared.text_localization import localize_generated_text
 
 logger = logging.getLogger(__name__)
 
@@ -174,7 +176,12 @@ class StarVisionAgent:
     # 主处理流程
     # ═══════════════════════════════════════════════
 
-    def process(self, user_query: str, images: Optional[Dict[str, Any]] = None) -> str:
+    def process(
+        self,
+        user_query: str,
+        images: Optional[Dict[str, Any]] = None,
+        response_language: str = "auto",
+    ) -> str:
         """
         主处理流程。
 
@@ -185,7 +192,11 @@ class StarVisionAgent:
         Returns:
             自然语言回复
         """
-        return self.process_detailed(user_query, images).response
+        return self.process_detailed(
+            user_query,
+            images,
+            response_language=response_language,
+        ).response
 
     def process_detailed(
         self,
@@ -194,9 +205,15 @@ class StarVisionAgent:
         observer: Optional[ExecutionObserver] = None,
         cancellation: Optional[CancellationToken] = None,
         resume_results: Optional[Mapping[str, Dict[str, Any]]] = None,
+        response_language: str = "auto",
     ) -> ProcessResult:
         """Process a query and return the plan, execution report, and response."""
+        resolved_language = self._resolve_response_language(
+            user_query,
+            response_language,
+        )
         intent = self._parse_intent(user_query)
+        self._apply_response_language(intent, resolved_language)
 
         try:
             plan = self._decompose_task(intent, images or {})
@@ -206,6 +223,10 @@ class StarVisionAgent:
                 error,
             )
             fallback_intent = self._rule_based_parse(user_query)
+            self._apply_response_language(
+                fallback_intent,
+                resolved_language,
+            )
             try:
                 plan = self._decompose_task(fallback_intent, images or {})
                 intent = fallback_intent
@@ -225,7 +246,10 @@ class StarVisionAgent:
         if not plan and intent.get("query_type") == "chat":
             context = ExecutionContext(plan=[])
             self.last_execution_context = context
-            response = self._generate_chat_response(user_query)
+            response = self._generate_chat_response(
+                user_query,
+                resolved_language,
+            )
             return ProcessResult(
                 query=user_query,
                 intent=intent,
@@ -240,7 +264,11 @@ class StarVisionAgent:
             cancellation=cancellation,
             resume_results=resume_results,
         )
-        response = self._generate_response(user_query, context.steps)
+        response = self._generate_response(
+            user_query,
+            context.steps,
+            resolved_language,
+        )
         return ProcessResult(
             query=user_query,
             intent=intent,
@@ -474,8 +502,44 @@ class StarVisionAgent:
 
     @staticmethod
     def _detect_language(query: str) -> str:
-        """根据是否包含中日韩统一表意文字判断查询语言。"""
-        return "zh" if re.search(r"[\u4e00-\u9fff]", query) else "en"
+        """Infer the primary script from CJK characters and Latin words."""
+        cjk_count = len(re.findall(r"[\u4e00-\u9fff]", query))
+        latin_word_count = len(re.findall(r"[A-Za-z]+", query))
+        return "zh" if cjk_count and cjk_count >= latin_word_count else "en"
+
+    def _resolve_response_language(
+        self,
+        query: str,
+        requested: str,
+    ) -> str:
+        """Resolve the API's explicit language or infer it from the query."""
+        if requested == "auto":
+            return self._detect_language(query)
+        if requested not in {"zh", "en"}:
+            raise ValueError("response_language must be one of: auto, zh, en")
+        return requested
+
+    def _apply_response_language(
+        self,
+        intent: Dict[str, Any],
+        language: str,
+    ) -> None:
+        """Propagate one resolved language to every language-aware task."""
+        intent["original_language"] = language
+        for task in intent.get("tasks", []):
+            if not isinstance(task, dict):
+                continue
+            tool = self.registry.describe(str(task.get("tool", "")))
+            properties = (
+                tool.input_schema.get("properties", {})
+                if tool is not None
+                else {}
+            )
+            if "language" not in properties:
+                continue
+            inputs = task.setdefault("inputs", {})
+            if isinstance(inputs, dict):
+                inputs["language"] = language
 
     @staticmethod
     def _is_complex_spatial_count_query(query: str) -> bool:
@@ -504,24 +568,13 @@ class StarVisionAgent:
             if field in image_fields:
                 inputs[field] = "<from_user>"
 
-        # 填充默认值
-        for field, prop in schema.get("properties", {}).items():
-            if "default" in prop and field not in inputs:
-                inputs[field] = prop["default"]
-
-        # 填充全局 config 中的模块默认值
-        module_cfg = self.config.get("modules", {}).get(tool_name, {})
-        for key, val in module_cfg.items():
-            if key in schema.get("properties", {}) and key not in inputs:
-                inputs[key] = val
-
         if tool_name == "visual_qa":
             inputs["question"] = query
             inputs["language"] = self._detect_language(query)
         elif tool_name == "visual_grounding":
             inputs["referring_expression"] = query
         elif tool_name == "object_counting":
-            inputs["object_type"] = self._extract_object_type(query)
+            inputs["object_type"] = extract_object_type(query)
             color = self._extract_color(query)
             if (
                 color is not None
@@ -537,25 +590,6 @@ class StarVisionAgent:
                 inputs["counting_mode"] = "regional"
 
         return inputs
-
-    @staticmethod
-    def _extract_object_type(query: str) -> str:
-        """从常见中英文计数查询中提取规范化目标类别。"""
-        query_lower = query.lower()
-        object_aliases = {
-            "ship": ("船", "舰", "ship", "vessel", "boat"),
-            "building": ("建筑", "房屋", "楼", "building", "house"),
-            "aircraft": ("飞机", "飞行器", "aircraft", "airplane", "plane"),
-            "vehicle": ("车辆", "汽车", "卡车", "车", "vehicle", "car", "truck"),
-            "harbor": ("港口", "港湾", "码头", "harbor", "port"),
-            "oil_tank": ("油罐", "储罐", "oil tank", "storage tank"),
-            "bridge": ("桥", "bridge"),
-            "road": ("道路", "公路", "road"),
-        }
-        for object_type, aliases in object_aliases.items():
-            if any(alias in query_lower for alias in aliases):
-                return object_type
-        return "object"
 
     @staticmethod
     def _extract_color(query: str) -> str | None:
@@ -1113,7 +1147,12 @@ class StarVisionAgent:
     # 回复生成
     # ═══════════════════════════════════════════════
 
-    def _generate_response(self, query: str, steps: List[ExecutionStep]) -> str:
+    def _generate_response(
+        self,
+        query: str,
+        steps: List[ExecutionStep],
+        response_language: str = "auto",
+    ) -> str:
         """
         整合所有工具结果，生成自然语言回复。
 
@@ -1141,15 +1180,30 @@ class StarVisionAgent:
 
         if self._mllm_available:
             try:
-                return self._mllm_generate_response(query, steps)
+                return self._mllm_generate_response(
+                    query,
+                    steps,
+                    response_language,
+                )
             except Exception as e:
                 logger.warning(f"[Agent] MLLM response generation failed: {e}, falling back to rules")
 
-        return self._rule_based_response(query, steps)
+        return self._rule_based_response(
+            query,
+            steps,
+            response_language,
+        )
 
-    def _generate_chat_response(self, query: str) -> str:
+    def _generate_chat_response(
+        self,
+        query: str,
+        response_language: str = "auto",
+    ) -> str:
         """Return a deterministic capability/help response without tools."""
-        language = self._detect_language(query)
+        language = self._resolve_response_language(
+            query,
+            response_language,
+        )
         if language == "en":
             return (
                 "I am the StarVision orchestration center. I can dispatch "
@@ -1167,7 +1221,12 @@ class StarVisionAgent:
             "如果要执行具体分析，请同时提供所需的图像路径或双时相图像。"
         )
 
-    def _mllm_generate_response(self, query: str, steps: List[ExecutionStep]) -> str:
+    def _mllm_generate_response(
+        self,
+        query: str,
+        steps: List[ExecutionStep],
+        response_language: str = "auto",
+    ) -> str:
         """使用 MLLM 生成自然语言回复。"""
         # 构建执行结果摘要
         results_text = self._format_steps_for_mllm(steps)
@@ -1176,15 +1235,45 @@ class StarVisionAgent:
             user_query=query,
             execution_results=results_text,
         )
+        resolved_language = self._resolve_response_language(
+            query,
+            response_language,
+        )
+        language_instruction = (
+            "必须使用简体中文回复。"
+            if resolved_language == "zh"
+            else "You must answer in English."
+        )
+        prompt = f"{prompt}\n\n{language_instruction}"
 
         messages = [
             {"role": "system", "content": "You are a helpful remote sensing analysis assistant."},
             {"role": "user", "content": prompt},
         ]
         response = self._call_mllm_text(messages)
-        return response.strip() or self._rule_based_response(query, steps)
+        response = response.strip()
+        if not response:
+            return self._rule_based_response(
+                query,
+                steps,
+                resolved_language,
+            )
+        if self.mllm_runtime is None:
+            raise ValueError(
+                "MLLM runtime is unavailable for response localization"
+            )
+        return localize_generated_text(
+            response,
+            resolved_language,
+            self.mllm_runtime.handle(),
+        )
 
-    def _rule_based_response(self, query: str, steps: List[ExecutionStep]) -> str:
+    def _rule_based_response(
+        self,
+        query: str,
+        steps: List[ExecutionStep],
+        response_language: str = "auto",
+    ) -> str:
         """
         基于规则的回复生成（MLLM 不可用时的兜底方案）。
 
@@ -1192,13 +1281,21 @@ class StarVisionAgent:
         """
         success_steps = [s for s in steps if s.status == "success"]
         failed_steps = [s for s in steps if s.status != "success"]
+        language = self._resolve_response_language(
+            query,
+            response_language,
+        )
 
         lines = []
 
         # 成功任务
         if success_steps:
             lines.append(
-                f"[SUCCESS] 共完成 {len(success_steps)} 项任务：\n"
+                (
+                    f"[SUCCESS] 共完成 {len(success_steps)} 项任务：\n"
+                    if language == "zh"
+                    else f"[SUCCESS] Completed {len(success_steps)} task(s):\n"
+                )
             )
             for i, step in enumerate(success_steps, 1):
                 label = step.plan.label or step.plan.tool_name
@@ -1217,13 +1314,21 @@ class StarVisionAgent:
 
         # 失败任务
         if failed_steps:
-            lines.append(f"\n[FAILED] {len(failed_steps)} 项任务失败：")
+            lines.append(
+                (
+                    f"\n[FAILED] {len(failed_steps)} 项任务失败："
+                    if language == "zh"
+                    else f"\n[FAILED] {len(failed_steps)} task(s) failed:"
+                )
+            )
             for step in failed_steps:
                 label = step.plan.label or step.plan.tool_name
                 error = step.error or (step.result or {}).get("error") or "未知错误"
                 lines.append(f"  - [{label}]: {error}")
 
-        return "\n".join(lines) if lines else "无任务执行结果。"
+        if lines:
+            return "\n".join(lines)
+        return "无任务执行结果。" if language == "zh" else "No task results."
 
     def _format_result_value(self, key: str, val: Any) -> str:
         """格式化单个结果字段值。"""

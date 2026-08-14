@@ -98,3 +98,7 @@ Base64。前端应读取每个步骤结果中的：
 ```
 
 前端根据 `kind` 选择主要展示图，并保留坐标、计数、类别统计和置信度等结构化数据。
+
+这是强制的职责边界：`visual_grounding`、`object_counting` 和 `semantic_segmentation` 的最终
+可视化均由模块生成并由后端保存为 Artifact。前端只负责读取 `download_url` 和显示图像，禁止
+依据 `bbox`、`detection_details` 或类别索引掩膜自行绘制定位框、计数框或分割着色结果。

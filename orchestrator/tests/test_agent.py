@@ -1,4 +1,5 @@
 from orchestrator.src.agent import StarVisionAgent, TaskPlan
+from orchestrator.src.execution import ExecutionStep
 from orchestrator.src.tool_registry import ToolRegistry
 
 
@@ -64,6 +65,12 @@ def build_agent():
             tools[name].input_schema["properties"]["counting_mode"] = {
                 "type": "string"
             }
+        if name in {"change_captioning", "image_captioning", "visual_qa"}:
+            tools[name].input_schema["properties"]["language"] = {
+                "type": "string",
+                "enum": ["zh", "en"],
+                "default": "zh",
+            }
         registry.register(tools[name])
     return StarVisionAgent(registry, config={}), tools
 
@@ -94,6 +101,63 @@ def test_rule_inputs_keep_text_fields_out_of_image_mapping():
     )
     assert resolved["image"] == "scene.png"
     assert resolved["question"] == "<from_user>"
+
+
+def test_explicit_response_language_overrides_query_language() -> None:
+    agent, tools = build_agent()
+
+    agent.process_detailed(
+        "描述这张遥感图像",
+        {"image": "scene.png"},
+        response_language="en",
+    )
+
+    assert tools["image_captioning"].calls[-1]["language"] == "en"
+
+
+def test_auto_response_language_uses_the_querys_primary_script() -> None:
+    agent, _ = build_agent()
+
+    assert agent._resolve_response_language(
+        "Describe the 北京 airport image",
+        "auto",
+    ) == "en"
+    assert agent._resolve_response_language(
+        "请描述 NDVI 图像",
+        "auto",
+    ) == "zh"
+
+
+def test_wrong_language_mllm_summary_falls_back_to_requested_language(
+    monkeypatch,
+) -> None:
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    monkeypatch.setattr(
+        agent,
+        "_call_mllm_text",
+        lambda messages: "This response ignored the language request.",
+    )
+    steps = [
+        ExecutionStep(
+            plan=TaskPlan(
+                "image_captioning",
+                {},
+                task_id="caption",
+            ),
+            status="success",
+            result={"caption": "一幅遥感图像。"},
+        )
+    ]
+
+    response = agent._generate_response(
+        "请描述图像",
+        steps,
+        response_language="zh",
+    )
+
+    assert "This response" not in response
+    assert "完成 1 项任务" in response
 
 
 def test_rule_counting_extracts_color_attribute() -> None:

@@ -33,11 +33,11 @@ from modules.object_counting.src.utils import (
     filter_detections_by_region,
     load_image_tensor,
     non_max_suppression,
-    normalize_object_type,
     parse_input_size,
     resolve_class_index,
     validate_detection,
 )
+from shared.object_labels import normalize_object_type
 from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
 from shared.visualization import render_bounding_boxes_png_base64
 
@@ -252,6 +252,7 @@ class ObjectCountingModule(BaseModule):
             raise ValueError("image must not be empty")
         if not object_type:
             raise ValueError("object_type must not be empty")
+        canonical_object_type = normalize_object_type(object_type)
 
         region = inputs.get("region")
         region_bbox = inputs.get("region_bbox")
@@ -295,8 +296,8 @@ class ObjectCountingModule(BaseModule):
             "original_size": original_size,
             "input_size": input_size,
             "inference_strategy": strategy,
-            "object_type": object_type,
-            "normalized_object_type": normalize_object_type(object_type),
+            "object_type": canonical_object_type,
+            "normalized_object_type": canonical_object_type,
             "region": region.strip() if isinstance(region, str) else None,
             "region_bbox": (
                 [float(value) for value in region_bbox]
@@ -415,11 +416,12 @@ class ObjectCountingModule(BaseModule):
         inputs: Dict[str, Any],
     ) -> Dict[str, Any]:
         """Filter detections and assemble the canonical output payload."""
+        object_type = normalize_object_type(inputs["object_type"])
         detections = [
             validate_detection(detection)
             for detection in raw_outputs["detections"]
         ]
-        min_confidence = self._confidence_threshold(inputs["object_type"])
+        min_confidence = self._confidence_threshold(object_type)
         detections = [
             detection
             for detection in detections
@@ -478,7 +480,7 @@ class ObjectCountingModule(BaseModule):
         )
         result = {
             "count": count,
-            "object_type": inputs["object_type"],
+            "object_type": object_type,
             "confidence": round(aggregate_confidence, 6),
             "counting_mode": counting_mode,
             "detection_details": detections,
@@ -489,7 +491,7 @@ class ObjectCountingModule(BaseModule):
                 inputs["image"],
                 [item["bbox"] for item in detections],
                 labels=[
-                    f"{inputs['object_type']} {index + 1}"
+                    f"{object_type} {index + 1}"
                     for index in range(len(detections))
                 ],
             ),

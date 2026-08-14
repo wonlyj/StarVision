@@ -19,10 +19,15 @@ SCENE = str(FIXTURES / "scene.ppm")
 class FakeSharedHandle:
     def __init__(self):
         self.processor = object()
+        self.translation_requests = []
 
     def generate(self, **processed_inputs):
         assert "prompt" not in processed_inputs
         return ["An airport apron contains two aircraft and service roads."]
+
+    def translate_text(self, text, *, target_language, max_new_tokens=256):
+        self.translation_requests.append((text, target_language))
+        return "机场停机坪上有两架飞机和若干条服务道路。"
 
 
 class FakeTokenProcessor:
@@ -220,7 +225,7 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch, tmp_path):
 
     result = module({
         "image": SCENE,
-        "language": "en",
+        "language": "zh",
         "style": "concise",
     })
 
@@ -230,7 +235,8 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch, tmp_path):
         "adapter_path": str(adapter_path.resolve()),
     }]
     assert result["status"] == "success"
-    assert result["caption"] == "An airport apron contains two aircraft and service roads."
+    assert result["caption"] == "机场停机坪上有两架飞机和若干条服务道路。"
+    assert result["language"] == "zh"
 
 
 def test_production_generation_decodes_only_new_tokens(monkeypatch, tmp_path):
