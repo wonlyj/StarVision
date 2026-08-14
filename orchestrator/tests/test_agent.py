@@ -54,6 +54,16 @@ def build_agent():
     tools = {}
     for name, required in schemas.items():
         tools[name] = DummyTool(name, required)
+        if name == "object_counting":
+            tools[name].input_schema["properties"]["attribute_filters"] = {
+                "type": "object"
+            }
+            tools[name].input_schema["properties"]["region_bbox"] = {
+                "type": "array"
+            }
+            tools[name].input_schema["properties"]["counting_mode"] = {
+                "type": "string"
+            }
         registry.register(tools[name])
     return StarVisionAgent(registry, config={}), tools
 
@@ -84,6 +94,44 @@ def test_rule_inputs_keep_text_fields_out_of_image_mapping():
     )
     assert resolved["image"] == "scene.png"
     assert resolved["question"] == "<from_user>"
+
+
+def test_rule_counting_extracts_color_attribute() -> None:
+    agent, _ = build_agent()
+
+    intent = agent._parse_intent("How many red cars are in the image?")
+
+    assert intent["tasks"][0]["tool"] == "object_counting"
+    assert intent["tasks"][0]["inputs"]["object_type"] == "vehicle"
+    assert intent["tasks"][0]["inputs"]["attribute_filters"] == {
+        "color": "red"
+    }
+
+
+def test_rule_counting_extracts_coarse_region_bbox() -> None:
+    agent, _ = build_agent()
+
+    intent = agent._parse_intent(
+        "How many red cars are in the bottom right area?"
+    )
+
+    inputs = intent["tasks"][0]["inputs"]
+    assert inputs["counting_mode"] == "regional"
+    assert inputs["region_bbox"] == [0.5, 0.5, 1.0, 1.0]
+
+
+def test_rule_counting_rejects_unsupported_reference_relation() -> None:
+    agent, _ = build_agent()
+
+    for query in (
+        "How many red cars are below the white building in the bottom right area?",
+        "How many red cars are on the lower right side of the road?",
+    ):
+        intent = agent._parse_intent(query)
+
+        assert intent["tasks"] == []
+        assert intent["query_type"] == "chat"
+        assert intent["unsupported_reason"] == "complex_spatial_counting"
 
 
 def test_composite_rules_use_regex():

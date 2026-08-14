@@ -1,6 +1,8 @@
 """Visual-grounding module behavior tests."""
 
 from pathlib import Path
+import base64
+import io
 
 import pytest
 import torch
@@ -30,7 +32,7 @@ def module() -> VisualGroundingModule:
 def test_module_contract(module: VisualGroundingModule) -> None:
     assert isinstance(module, BaseModule)
     assert module.module_name == "visual_grounding"
-    assert module.version == "0.2.0"
+    assert module.version == "0.3.0"
     assert "__call__" not in VisualGroundingModule.__dict__
 
 
@@ -51,6 +53,12 @@ def test_mock_pipeline_is_deterministic(
     assert first["bbox_type"] == "horizontal"
     assert 0 <= first["bbox"][0] < first["bbox"][2] <= 1
     assert 0 <= first["bbox"][1] < first["bbox"][3] <= 1
+    assert first["referring_expression"] == inputs["referring_expression"]
+    annotated = Image.open(io.BytesIO(base64.b64decode(
+        first["annotated_image_base64"]
+    )))
+    assert annotated.mode == "RGB"
+    assert annotated.size == (96, 64)
 
 
 def test_oriented_mode_includes_angle(

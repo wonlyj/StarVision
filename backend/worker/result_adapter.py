@@ -54,13 +54,26 @@ class ResultAdapter:
                         encoded,
                     ))
         elif module_name == "semantic_segmentation":
-            encoded = data.pop("mask_png_base64", None)
+            for field, kind in (
+                ("mask_png_base64", "segmentation_mask"),
+                ("preview_png_base64", "segmentation_preview"),
+                ("overlay_png_base64", "segmentation_overlay"),
+            ):
+                encoded = data.pop(field, None)
+                if isinstance(encoded, str) and encoded:
+                    artifacts.append(self._create_png(
+                        task, step_id, kind, encoded
+                    ))
+        elif module_name in {"object_counting", "visual_grounding"}:
+            encoded = data.pop("annotated_image_base64", None)
             if isinstance(encoded, str) and encoded:
+                kind = (
+                    "counting_overlay"
+                    if module_name == "object_counting"
+                    else "grounding_overlay"
+                )
                 artifacts.append(self._create_png(
-                    task,
-                    step_id,
-                    "segmentation_mask",
-                    encoded,
+                    task, step_id, kind, encoded
                 ))
 
         data = _remove_server_paths(data)

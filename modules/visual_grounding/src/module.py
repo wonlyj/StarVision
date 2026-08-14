@@ -9,6 +9,7 @@ import torch
 from jsonschema import Draft7Validator
 
 from modules.base_module import BaseModule
+from shared.visualization import render_bounding_boxes_png_base64
 from modules.visual_grounding.src.model import (
     DeterministicMockGrounder,
     GroundingHead,
@@ -34,7 +35,7 @@ class VisualGroundingModule(BaseModule):
 
     module_name = "visual_grounding"
     description = "根据自然语言指代描述，在遥感图像中定位目标并返回归一化边界框"
-    version = "0.2.0"
+    version = "0.3.0"
 
     input_schema = {
         "type": "object",
@@ -91,9 +92,20 @@ class VisualGroundingModule(BaseModule):
                 "type": "boolean",
                 "description": "目标在其类别中是否唯一",
             },
+            "referring_expression": {"type": "string"},
+            "annotated_image_base64": {"type": "string"},
             "error": {"type": "string"},
             "error_type": {"type": "string"},
         },
+        "allOf": [{
+            "if": {"properties": {"status": {"const": "success"}}},
+            "then": {
+                "required": [
+                    "referring_expression",
+                    "annotated_image_base64",
+                ]
+            },
+        }],
     }
 
     supported_datasets = ["VRSBench"]
@@ -219,6 +231,17 @@ class VisualGroundingModule(BaseModule):
             "iou_confidence": round(confidence, 6),
             "is_unique_target": bool(
                 raw_outputs.get("is_unique_target", False)
+            ),
+            "referring_expression": inputs["referring_expression"],
+            "annotated_image_base64": render_bounding_boxes_png_base64(
+                inputs["image"],
+                [bbox],
+                labels=["target"],
+                angles=(
+                    [float(raw_outputs.get("angle", 0.0))]
+                    if bbox_type == "oriented"
+                    else None
+                ),
             ),
         }
         if bbox_type == "oriented":

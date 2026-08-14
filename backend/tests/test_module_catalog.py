@@ -7,10 +7,13 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 from fastapi.testclient import TestClient
+import pytest
 
 from backend.api.app import create_app
 from backend.application.task_service import TaskService
 from backend.config import BackendSettings
+from backend.domain.errors import InvalidModuleRequest
+from backend.domain.module_catalog import MODULE_CATALOG, validate_direct_request
 
 
 PNG_1X1 = base64.b64decode(
@@ -51,6 +54,19 @@ def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
     assert by_name["visual_qa"]["required_parameters"] == ["question"]
     assert by_name["semantic_segmentation"]["result_artifact_kinds"] == [
         "segmentation_mask",
+        "segmentation_preview",
+        "segmentation_overlay",
+    ]
+    assert by_name["object_counting"]["result_artifact_kinds"] == [
+        "counting_overlay",
+    ]
+    assert by_name["visual_grounding"]["result_artifact_kinds"] == [
+        "grounding_overlay",
+    ]
+    assert by_name["object_counting"]["optional_parameters"][
+        "attribute_filters"
+    ]["properties"]["color"]["enum"] == [
+        "red", "white", "blue", "black", "yellow", "green", "gray", "silver",
     ]
     assert all(item["runtime_state"] == "unloaded" for item in items)
 
@@ -187,3 +203,131 @@ def test_direct_module_rejects_undeclared_paths_and_wrong_asset_roles(tmp_path):
 
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "INVALID_ASSET_ROLE"
+
+
+def test_object_counting_rejects_unsupported_color_filter(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        client.post("/api/v1/sessions", json={})
+        asset_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("area.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        response = client.post(
+            "/api/v1/modules/object_counting/executions",
+            json={
+                "client_request_id": "unsupported-color-1",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "parameters": {
+                    "object_type": "vehicle",
+                    "attribute_filters": {"color": "pink"},
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_MODULE_PARAMETERS"
+
+
+def test_object_counting_accepts_normalized_region_bbox(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+        asset_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("area.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        response = client.post(
+            "/api/v1/modules/object_counting/executions",
+            json={
+                "session_id": session_id,
+                "client_request_id": "region-bbox-1",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "parameters": {
+                    "object_type": "vehicle",
+                    "counting_mode": "regional",
+                    "region_bbox": [0.0, 0.25, 0.75, 1.0],
+                },
+            },
+        )
+
+    assert response.status_code == 202
+
+
+def test_object_counting_catalog_versions_region_contract(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app) as client:
+        modules = client.get("/api/v1/modules").json()["items"]
+
+    counting = next(item for item in modules if item["name"] == "object_counting")
+    assert counting["input_schema_version"] == "1.1"
+    assert counting["output_schema_version"] == "1.1"
+
+
+def test_object_counting_rejects_bbox_with_explicit_overall_mode(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+        asset_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("area.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        response = client.post(
+            "/api/v1/modules/object_counting/executions",
+            json={
+                "session_id": session_id,
+                "client_request_id": "bbox-overall-1",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "parameters": {
+                    "object_type": "vehicle",
+                    "counting_mode": "overall",
+                    "region_bbox": [0.0, 0.0, 0.5, 0.5],
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_MODULE_PARAMETERS"
+
+
+def test_object_counting_rejects_non_finite_bbox_at_api_boundary():
+    with pytest.raises(InvalidModuleRequest):
+        validate_direct_request(
+            MODULE_CATALOG["object_counting"],
+            (("asset-1", "image"),),
+            {
+                "object_type": "vehicle",
+                "region_bbox": [0.0, 0.0, float("nan"), 1.0],
+            },
+        )
+
+
+def test_object_counting_rejects_invalid_region_bbox(tmp_path):
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        session_id = client.post("/api/v1/sessions", json={}).json()["session_id"]
+        asset_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("area.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        response = client.post(
+            "/api/v1/modules/object_counting/executions",
+            json={
+                "session_id": session_id,
+                "client_request_id": "invalid-region-bbox-1",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "parameters": {
+                    "object_type": "vehicle",
+                    "counting_mode": "regional",
+                    "region_bbox": [0.75, 0.25, 0.50, 1.0],
+                },
+            },
+        )
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "INVALID_MODULE_PARAMETERS"

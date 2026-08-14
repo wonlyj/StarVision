@@ -15,6 +15,7 @@ from PIL import Image, ImageOps
 from modules.base_module import BaseModule
 from modules.semantic_segmentation.src.data import (
     ISPRS_CLASS_NAMES,
+    ISPRS_PALETTE,
     POTSDAM_LABEL_MAP_ID,
     image_to_tensor,
 )
@@ -38,7 +39,7 @@ class SemanticSegmentationModule(BaseModule):
     """Produce original-resolution six-class semantic masks."""
     module_name = "semantic_segmentation"
     description = "对遥感图像逐像素分类，输出与原图同尺寸的无损类别索引掩膜及类别占比"
-    version = "0.1.0"
+    version = "0.2.0"
     input_schema = {
         "type": "object",
         "required": ["image"],
@@ -54,6 +55,8 @@ class SemanticSegmentationModule(BaseModule):
             "module_version": {"type": "string"},
             "inference_time_ms": {"type": "number"},
             "mask_png_base64": {"type": "string"},
+            "preview_png_base64": {"type": "string"},
+            "overlay_png_base64": {"type": "string"},
             "mask_width": {"type": "integer", "minimum": 1},
             "mask_height": {"type": "integer", "minimum": 1},
             "classes": {"type": "array", "items": {"type": "object", "required": ["class_id", "label", "pixel_count", "ratio"], "properties": {"class_id": {"type": "integer"}, "label": {"type": "string"}, "pixel_count": {"type": "integer"}, "ratio": {"type": "number"}}}},
@@ -63,7 +66,7 @@ class SemanticSegmentationModule(BaseModule):
         },
         "allOf": [{
             "if": {"properties": {"status": {"const": "success"}}},
-            "then": {"required": ["mask_png_base64", "mask_width", "mask_height", "classes", "label_map_id"]},
+            "then": {"required": ["mask_png_base64", "preview_png_base64", "overlay_png_base64", "mask_width", "mask_height", "classes", "label_map_id"]},
             "else": {"required": ["error", "error_type"]},
         }],
     }
@@ -210,8 +213,13 @@ class SemanticSegmentationModule(BaseModule):
         """Encode a lossless class-index PNG and class-area summary."""
         mask = raw_outputs.detach().cpu().numpy().astype(np.uint8)
         image = Image.fromarray(mask, mode="L")
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG", optimize=True)
+        palette = np.asarray(ISPRS_PALETTE, dtype=np.uint8)
+        preview = Image.fromarray(palette[mask], mode="RGB")
+        with Image.open(inputs["image"]) as source:
+            original = ImageOps.exif_transpose(source).convert("RGB")
+        if original.size != preview.size:
+            raise ValueError("Segmentation mask size does not match the input image")
+        overlay = Image.blend(original, preview, 0.45)
         total = int(mask.size)
         classes = []
         for class_id, label in enumerate(self.class_names):
@@ -223,12 +231,20 @@ class SemanticSegmentationModule(BaseModule):
                 "ratio": round(count / total, 8),
             })
         return {
-            "mask_png_base64": base64.b64encode(buffer.getvalue()).decode("ascii"),
+            "mask_png_base64": self._encode_png(image),
+            "preview_png_base64": self._encode_png(preview),
+            "overlay_png_base64": self._encode_png(overlay),
             "mask_width": image.width,
             "mask_height": image.height,
             "classes": classes,
             "label_map_id": self.label_map_id,
         }
+
+    @staticmethod
+    def _encode_png(image: Image.Image) -> str:
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG", optimize=True)
+        return base64.b64encode(buffer.getvalue()).decode("ascii")
 
     def _resolve_path(self, value: Any) -> Path:
         """Resolve a project-relative deployment artifact path."""
