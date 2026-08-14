@@ -13,10 +13,15 @@ from modules.change_captioning.src.utils import (
 class FakeSharedHandle:
     def __init__(self):
         self.processor = object()
+        self.translation_requests = []
 
     def generate(self, **processed_inputs):
         assert "prompt" not in processed_inputs
         return ["A new building appears beside the road."]
+
+    def translate_text(self, text, *, target_language, max_new_tokens=256):
+        self.translation_requests.append((text, target_language))
+        return "道路旁出现了一栋新建筑。"
 
 
 class FakeTokenProcessor:
@@ -212,7 +217,8 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch):
         "adapter_path": str(adapter_path),
     }]
     assert result["status"] == "success"
-    assert result["caption"] == "A new building appears beside the road."
+    assert result["caption"] == "道路旁出现了一栋新建筑。"
+    assert result["language"] == "zh"
 
 
 def test_dual_image_prompt_contains_two_image_tokens():
@@ -258,7 +264,11 @@ def test_production_generation_decodes_only_new_tokens(monkeypatch):
         },
     })
 
-    result = module({"image_t1": image_t1, "image_t2": image_t2})
+    result = module({
+        "image_t1": image_t1,
+        "image_t2": image_t2,
+        "language": "en",
+    })
 
     assert result["status"] == "success"
     assert result["caption"] == "new caption tokens"
@@ -288,7 +298,11 @@ def test_real_generation_moves_tensors_to_model_device(monkeypatch):
         },
     })
 
-    result = module({"image_t1": image_t1, "image_t2": image_t2})
+    result = module({
+        "image_t1": image_t1,
+        "image_t2": image_t2,
+        "language": "en",
+    })
 
     assert result["status"] == "success"
     assert result["caption"] == "new caption tokens"

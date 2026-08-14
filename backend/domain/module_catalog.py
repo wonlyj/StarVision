@@ -8,6 +8,7 @@ from typing import Any, Dict, Mapping, Tuple
 
 from backend.domain.errors import InvalidModuleRequest
 from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
+from shared.object_labels import normalize_object_type
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,6 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="检测两期遥感影像中的像素级变化和变化对象。",
         required_asset_roles=("image_t1", "image_t2"),
         optional_parameters={
-            "return_mask_image": {"type": "boolean", "default": True},
             "confidence_threshold": {
                 "type": "number",
                 "minimum": 0.0,
@@ -57,6 +57,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
             },
         },
         result_artifact_kinds=("change_mask",),
+        input_schema_version="1.1",
     ),
     "change_captioning": ModuleCapability(
         name="change_captioning",
@@ -89,16 +90,9 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         required_asset_roles=("image",),
         required_parameters=("question",),
         optional_parameters={
-            "question_type": {
-                "type": "string",
-                "enum": [
-                    "object_category", "presence", "quantity", "color",
-                    "shape", "size", "position", "direction", "scene",
-                    "reasoning",
-                ],
-            },
             "language": {"type": "string", "enum": ["zh", "en"], "default": "zh"},
         },
+        input_schema_version="1.1",
     ),
     "visual_grounding": ModuleCapability(
         name="visual_grounding",
@@ -122,11 +116,6 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
                 "minItems": 4,
                 "maxItems": 4,
             },
-            "counting_mode": {
-                "type": "string",
-                "enum": ["overall", "regional", "with_reasoning"],
-                "default": "overall",
-            },
             "attribute_filters": {
                 "type": "object",
                 "properties": {
@@ -140,7 +129,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
             },
         },
         result_artifact_kinds=("counting_overlay",),
-        input_schema_version="1.1",
+        input_schema_version="1.2",
         output_schema_version="1.1",
     ),
     "scene_classification": ModuleCapability(
@@ -149,8 +138,9 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="对遥感影像进行 NWPU-RESISC45 场景分类。",
         required_asset_roles=("image",),
         optional_parameters={
-            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1},
         },
+        input_schema_version="1.1",
     ),
     "semantic_segmentation": ModuleCapability(
         name="semantic_segmentation",
@@ -222,30 +212,21 @@ def validate_direct_request(
         elif "default" in contract:
             normalized[name] = contract["default"]
     if capability.name == "object_counting":
+        normalized["object_type"] = normalize_object_type(
+            normalized["object_type"]
+        )
         region_bbox = normalized.get("region_bbox")
-        if region_bbox is not None and "counting_mode" not in parameters:
-            normalized["counting_mode"] = "regional"
-        elif (
-            region_bbox is not None
-            and normalized.get("counting_mode") != "regional"
-        ):
-            raise InvalidModuleRequest(
-                "region_bbox requires counting_mode='regional' when mode is set"
-            )
+        normalized["counting_mode"] = (
+            "regional"
+            if region_bbox is not None or normalized.get("region")
+            else "overall"
+        )
         if region_bbox is not None and (
             region_bbox[2] <= region_bbox[0]
             or region_bbox[3] <= region_bbox[1]
         ):
             raise InvalidModuleRequest(
                 "region_bbox must satisfy x2 > x1 and y2 > y1"
-            )
-        if (
-            normalized.get("counting_mode") == "regional"
-            and not normalized.get("region")
-            and region_bbox is None
-        ):
-            raise InvalidModuleRequest(
-                "regional counting requires region or region_bbox"
             )
     return normalized
 

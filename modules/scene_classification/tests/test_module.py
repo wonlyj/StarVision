@@ -37,6 +37,18 @@ def test_scene_module_mock_contract(tmp_path: Path) -> None:
     assert sum(item["confidence"] for item in result["top_k"]) <= 1.000001
 
 
+def test_scene_default_returns_only_the_primary_class(tmp_path: Path) -> None:
+    image = tmp_path / "scene.png"
+    Image.new("RGB", (32, 24), color=(20, 40, 80)).save(image)
+    module = SceneClassificationModule({"mock_mode": True, "device": "cpu"})
+
+    result = module({"image": str(image)})
+
+    assert result["status"] == "success"
+    assert len(result["top_k"]) == 1
+    assert result["label"] == result["top_k"][0]["label"]
+
+
 def test_scene_production_checkpoint_uses_shared_encoder(tmp_path: Path) -> None:
     encoder = LightweightEOEncoder(width=4)
     encoder_path = tmp_path / "eo_encoder.pth"

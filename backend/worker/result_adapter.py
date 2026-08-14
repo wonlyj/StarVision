@@ -45,7 +45,7 @@ class ResultAdapter:
         if module_name == "change_detection":
             mask_data = data.get("change_mask_data")
             if isinstance(mask_data, dict):
-                encoded = mask_data.pop("mask_image_base64", None)
+                encoded = mask_data.pop("mask_base64", None)
                 if isinstance(encoded, str) and encoded:
                     artifacts.append(self._create_png(
                         task,

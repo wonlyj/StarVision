@@ -79,7 +79,7 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
     results: Dict[str, Dict[str, Any]] = {
         "change_detection": {
             "change_mask_data": {
-                "mask_image_base64": _PNG_1X1_BASE64,
+                "mask_base64": _PNG_1X1_BASE64,
                 "shape": [1, 1],
                 "classes": [0, 1],
             },

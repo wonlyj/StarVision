@@ -289,6 +289,16 @@
             "minLength": 1,
             "title": "Content",
             "type": "string"
+          },
+          "response_language": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "zh",
+              "en"
+            ],
+            "title": "Response Language",
+            "type": "string"
           }
         },
         "required": [

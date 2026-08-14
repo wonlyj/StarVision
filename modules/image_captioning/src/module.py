@@ -22,6 +22,7 @@ from modules.image_captioning.src.utils import (
 )
 from shared.mllm_runtime import get_shared_mllm_handle
 from shared.generation import generate_with_model
+from shared.text_localization import localize_generated_text
 
 
 logger = logging.getLogger(__name__)
@@ -141,6 +142,11 @@ class ImageCaptioningModule(BaseModule):
             raw_outputs,
             getattr(self.model, "processor", None),
             input_token_count=input_count,
+        )
+        caption = localize_generated_text(
+            caption,
+            language,
+            self.model,
         )
         return {
             "caption": caption,

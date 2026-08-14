@@ -77,6 +77,12 @@ class StarVisionAgentExecutor(TaskExecutor):
                 observer=observer,
                 cancellation=cancellation,
                 resume_results=resume_results,
+                response_language=str(
+                    (request.task.parameters or {}).get(
+                        "response_language",
+                        "auto",
+                    )
+                ),
             )
             plan = detailed.plan
             context = detailed.context
