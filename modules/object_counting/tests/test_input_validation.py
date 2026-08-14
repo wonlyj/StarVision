@@ -74,7 +74,7 @@ def test_invalid_inputs_return_standard_error(
 
     assert result["status"] == "error"
     assert result["module"] == "object_counting"
-    assert result["module_version"] == "0.2.0"
+    assert result["module_version"] == "0.3.0"
     assert result["error_type"] == error_type
     assert isinstance(result["inference_time_ms"], float)
 
@@ -91,7 +91,7 @@ def test_regional_mode_requires_region(
 
     assert result["status"] == "error"
     assert result["error_type"] == "ValueError"
-    assert "region is required" in result["error"]
+    assert "region or region_bbox is required" in result["error"]
 
 
 def test_unknown_region_fails_explicitly(

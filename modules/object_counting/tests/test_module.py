@@ -6,6 +6,7 @@ import io
 
 import pytest
 import torch
+from jsonschema import ValidationError
 from PIL import Image
 
 from modules.base_module import BaseModule
@@ -34,7 +35,7 @@ def module() -> ObjectCountingModule:
 def test_module_contract(module: ObjectCountingModule) -> None:
     assert isinstance(module, BaseModule)
     assert module.module_name == "object_counting"
-    assert module.version == "0.2.0"
+    assert module.version == "0.3.0"
     assert "__call__" not in ObjectCountingModule.__dict__
 
 
@@ -77,6 +78,83 @@ def test_regional_counting_filters_by_box_center(
     assert result["status"] == "success"
     assert result["count"] == 2
     assert result["counting_mode"] == "regional"
+
+
+def test_regional_counting_accepts_normalized_region_bbox(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "vehicle",
+        "region_bbox": [0.0, 0.0, 0.60, 0.50],
+        "counting_mode": "regional",
+    })
+
+    assert result["status"] == "success"
+    assert result["count"] == 2
+    assert result["applied_region_bbox"] == [0.0, 0.0, 0.60, 0.50]
+
+
+def test_region_bbox_without_mode_normalizes_to_regional(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "vehicle",
+        "region_bbox": [0.0, 0.0, 0.60, 0.50],
+    })
+
+    assert result["status"] == "success"
+    assert result["counting_mode"] == "regional"
+    assert result["count"] == 2
+
+
+def test_region_bbox_rejects_non_finite_coordinate(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "vehicle",
+        "region_bbox": [0.0, 0.0, float("nan"), 1.0],
+    })
+
+    assert result["status"] == "error"
+    assert "finite" in result["error"]
+
+
+def test_region_bbox_rejects_explicit_non_regional_mode(
+    module: ObjectCountingModule,
+    sample_image: Path,
+) -> None:
+    result = module({
+        "image": str(sample_image),
+        "object_type": "vehicle",
+        "region_bbox": [0.0, 0.0, 0.60, 0.50],
+        "counting_mode": "overall",
+    })
+
+    assert result["status"] == "error"
+    assert "requires counting_mode='regional'" in result["error"]
+
+
+@pytest.mark.parametrize(
+    "invalid_bbox",
+    ["0011", [0.0, 0.0, True, 1.0], [0.0, 0.0, 1.0]],
+)
+def test_preprocess_rejects_non_numeric_bbox_shape(
+    module: ObjectCountingModule,
+    sample_image: Path,
+    invalid_bbox: object,
+) -> None:
+    with pytest.raises(ValidationError):
+        module.preprocess({
+            "image": str(sample_image),
+            "object_type": "vehicle",
+            "region_bbox": invalid_bbox,
+        })
 
 
 def test_with_reasoning_mode_preserves_contract(
@@ -125,6 +203,17 @@ def test_color_attribute_filters_detected_instances(tmp_path: Path) -> None:
     assert result["count"] == 2
     assert result["applied_attribute_filters"] == {"color": "red"}
     assert len(result["detection_details"]) == 2
+    assert result["color_filter_summary"] == {
+        "requested_color": "red",
+        "candidate_count": 3,
+        "matched_count": 2,
+        "score_threshold": 0.35,
+    }
+    assert all(
+        0.0 <= detection["color_confidence"] <= 1.0
+        and 0.0 <= detection["combined_confidence"] <= 1.0
+        for detection in result["detection_details"]
+    )
 
 
 def test_production_mode_requires_checkpoint(tmp_path: Path) -> None:
@@ -166,6 +255,81 @@ def test_explicit_checkpoint_runs_production_chain(
     assert result["status"] == "success"
     assert result["object_type"] == "ship"
     assert 0 <= result["count"] <= 5
+
+
+def test_large_image_uses_tiled_inference_through_module_contract(
+    tmp_path: Path,
+) -> None:
+    image_path = tmp_path / "large-scene.png"
+    Image.new("RGB", (112, 96), color=(32, 64, 96)).save(image_path)
+    checkpoint = tmp_path / "detector.pth"
+    trained_shape = TinyObjectDetector(["vehicle"], width=8)
+    torch.save({
+        "state_dict": trained_shape.state_dict(),
+        "class_names": ["vehicle"],
+        "model_config": {"width": 8},
+    }, checkpoint)
+    module = ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": False,
+        "checkpoint": str(checkpoint),
+        "input_size": [32, 32],
+        "min_confidence": 0.99,
+        "large_image_threshold": 64,
+        "tile_size": 64,
+        "tile_overlap": 0.25,
+        "max_tiles": 16,
+    })
+
+    result = module({
+        "image": str(image_path),
+        "object_type": "vehicle",
+    })
+
+    assert result["status"] == "success"
+    assert result["inference_strategy"] == "tiled"
+    assert result["processed_tiles"] == 4
+    assert result["count"] == 0
+    rendered = Image.open(io.BytesIO(base64.b64decode(
+        result["annotated_image_base64"]
+    )))
+    assert rendered.size == (112, 96)
+
+
+def test_large_image_tiles_only_explicit_region_bbox(tmp_path: Path) -> None:
+    image_path = tmp_path / "large-region-scene.png"
+    Image.new("RGB", (112, 96), color=(32, 64, 96)).save(image_path)
+    checkpoint = tmp_path / "detector.pth"
+    trained_shape = TinyObjectDetector(["vehicle"], width=8)
+    torch.save({
+        "state_dict": trained_shape.state_dict(),
+        "class_names": ["vehicle"],
+        "model_config": {"width": 8},
+    }, checkpoint)
+    module = ObjectCountingModule({
+        "device": "cpu",
+        "precision": "fp32",
+        "mock_mode": False,
+        "checkpoint": str(checkpoint),
+        "input_size": [32, 32],
+        "min_confidence": 0.99,
+        "large_image_threshold": 64,
+        "tile_size": 64,
+        "tile_overlap": 0.25,
+        "max_tiles": 16,
+    })
+
+    result = module({
+        "image": str(image_path),
+        "object_type": "vehicle",
+        "counting_mode": "regional",
+        "region_bbox": [0.5, 0.5, 1.0, 1.0],
+    })
+
+    assert result["status"] == "success"
+    assert result["inference_strategy"] == "tiled"
+    assert result["processed_tiles"] == 1
 
 
 def test_detector_stays_below_parameter_target() -> None:

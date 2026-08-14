@@ -122,6 +122,9 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "applied_attribute_filters": parameters.get(
                 "attribute_filters", {}
             ),
+            "applied_region_bbox": parameters.get("region_bbox"),
+            "inference_strategy": "direct",
+            "processed_tiles": 1,
             "annotated_image_base64": _PNG_1X1_BASE64,
         },
         "scene_classification": {
@@ -141,4 +144,9 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "label_map_id": "isprs-potsdam-6class-v1",
         },
     }
+    if (
+        module_name == "object_counting"
+        and parameters.get("region_bbox") is None
+    ):
+        results[module_name].pop("applied_region_bbox", None)
     return {**common, **results[module_name]}

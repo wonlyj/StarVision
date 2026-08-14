@@ -14,6 +14,9 @@
 - PNG/Base64 产物外置、路径脱敏和稳定错误码。
 - 语义分割提供原始掩膜、彩色预览和原图叠加 Artifact；目标计数和视觉定位提供带框原图
   Artifact。前端应读取 `artifacts[].download_url`，不得依赖 Worker 内部 Base64 字段。
+- 目标计数支持可选 `attribute_filters.color` 和归一化 `region_bbox`；结果包含
+  `inference_strategy`、`processed_tiles`、区域回显及颜色过滤摘要。超大影像由 Worker 分块，
+  API 仍只负责参数校验和异步任务控制。
 - 版本化 OpenAPI 与受测试保护的仓库快照。
 
 Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/health/ready` 返回 200，也不能作为真实模型验收证据。

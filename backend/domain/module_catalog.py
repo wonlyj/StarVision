@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Dict, Mapping, Tuple
 
 from backend.domain.errors import InvalidModuleRequest
@@ -115,6 +116,12 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         required_parameters=("object_type",),
         optional_parameters={
             "region": {"type": "string"},
+            "region_bbox": {
+                "type": "array",
+                "items": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                "minItems": 4,
+                "maxItems": 4,
+            },
             "counting_mode": {
                 "type": "string",
                 "enum": ["overall", "regional", "with_reasoning"],
@@ -133,6 +140,8 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
             },
         },
         result_artifact_kinds=("counting_overlay",),
+        input_schema_version="1.1",
+        output_schema_version="1.1",
     ),
     "scene_classification": ModuleCapability(
         name="scene_classification",
@@ -212,6 +221,32 @@ def validate_direct_request(
             normalized[name] = _validate_value(name, parameters[name], contract)
         elif "default" in contract:
             normalized[name] = contract["default"]
+    if capability.name == "object_counting":
+        region_bbox = normalized.get("region_bbox")
+        if region_bbox is not None and "counting_mode" not in parameters:
+            normalized["counting_mode"] = "regional"
+        elif (
+            region_bbox is not None
+            and normalized.get("counting_mode") != "regional"
+        ):
+            raise InvalidModuleRequest(
+                "region_bbox requires counting_mode='regional' when mode is set"
+            )
+        if region_bbox is not None and (
+            region_bbox[2] <= region_bbox[0]
+            or region_bbox[3] <= region_bbox[1]
+        ):
+            raise InvalidModuleRequest(
+                "region_bbox must satisfy x2 > x1 and y2 > y1"
+            )
+        if (
+            normalized.get("counting_mode") == "regional"
+            and not normalized.get("region")
+            and region_bbox is None
+        ):
+            raise InvalidModuleRequest(
+                "regional counting requires region or region_bbox"
+            )
     return normalized
 
 
@@ -226,8 +261,12 @@ def _validate_value(name: str, value: Any, contract: Mapping[str, Any]) -> Any:
         valid = isinstance(value, int) and not isinstance(value, bool)
     elif expected == "number":
         valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if valid and isinstance(value, float) and not math.isfinite(value):
+            valid = False
     elif expected == "object":
         valid = isinstance(value, Mapping)
+    elif expected == "array":
+        valid = isinstance(value, (list, tuple))
     if not valid:
         raise InvalidModuleRequest(f"Invalid value for parameter: {name}")
     if expected == "object":
@@ -249,6 +288,16 @@ def _validate_value(name: str, value: Any, contract: Mapping[str, Any]) -> Any:
             for key, item in value.items()
             if key in properties
         }
+    if expected == "array":
+        if "minItems" in contract and len(value) < contract["minItems"]:
+            raise InvalidModuleRequest(f"Too few items for parameter: {name}")
+        if "maxItems" in contract and len(value) > contract["maxItems"]:
+            raise InvalidModuleRequest(f"Too many items for parameter: {name}")
+        item_contract = contract.get("items", {})
+        return [
+            _validate_value(f"{name}[{index}]", item, item_contract)
+            for index, item in enumerate(value)
+        ]
     if "enum" in contract and value not in contract["enum"]:
         raise InvalidModuleRequest(f"Invalid enum value for parameter: {name}")
     if "minimum" in contract and value < contract["minimum"]:

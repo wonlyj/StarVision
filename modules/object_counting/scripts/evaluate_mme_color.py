@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 import json
 from pathlib import Path
+import random
+import re
 import sys
 from typing import Any, Callable, Dict, Optional, Sequence
 
@@ -14,9 +17,16 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from modules.object_counting import ObjectCountingModule
-from modules.object_counting.scripts.evaluate_mme import parse_mme_count_sample
+from modules.object_counting.scripts.evaluate_mme import (
+    OBJECT_PATTERNS,
+    parse_mme_count_sample,
+)
 from modules.object_counting.src.metrics import CountingMetricAccumulator
 from shared.attribute_filters import extract_color
+from shared.spatial_regions import (
+    contains_complex_spatial_relation,
+    extract_coarse_region_bbox,
+)
 
 
 ModuleCallable = Callable[[Dict[str, Any]], Dict[str, Any]]
@@ -26,13 +36,46 @@ def parse_mme_color_count_sample(
     sample: Dict[str, Any],
 ) -> Optional[Dict[str, Any]]:
     """Parse one supported MME count question with an explicit color condition."""
+    question = str(sample.get("Text", ""))
+    target_match = re.match(
+        r"\s*how\s+many\s+(.+?)\s+"
+        r"(?:are|is|were|was|can|do|does|did|have|has)\b",
+        question,
+        flags=re.IGNORECASE,
+    )
+    if target_match is None:
+        return None
+    target_phrase = target_match.group(1).strip()
+    relation_clause = question[target_match.start(1):]
+    if contains_complex_spatial_relation(relation_clause):
+        return None
+    object_type = next(
+        (
+            name
+            for pattern, name in OBJECT_PATTERNS
+            if re.search(pattern, target_phrase, re.IGNORECASE)
+        ),
+        None,
+    )
+    if object_type is None:
+        return None
+    if re.search(
+        r"\b(?:non[-\s]?|not\s+)"
+        r"(?:red|white|blue|black|yellow|green|gray|grey|silver)\b",
+        target_phrase,
+        flags=re.IGNORECASE,
+    ):
+        return None
+    color = extract_color(target_phrase)
+    if color is None:
+        return None
     parsed = parse_mme_count_sample(sample)
     if parsed is None:
         return None
-    color = extract_color(str(sample.get("Text", "")))
-    if color is None:
-        return None
+    parsed["object_type"] = object_type
+    parsed["target_phrase"] = target_phrase
     parsed["attribute_filters"] = {"color": color}
+    parsed["region_bbox"] = extract_coarse_region_bbox(question)
     return parsed
 
 
@@ -42,6 +85,7 @@ def evaluate_color_conditioned_samples(
     dataset_root: Path,
     module: ModuleCallable,
     max_samples: int | None = None,
+    sample_seed: int = 17,
 ) -> Dict[str, Any]:
     """Evaluate color-conditioned count questions through the module interface."""
     all_parsed = [
@@ -51,11 +95,16 @@ def evaluate_color_conditioned_samples(
         )
         if item is not None
     ]
-    selected = all_parsed[:max_samples] if max_samples is not None else all_parsed
+    selected = _stratified_selection(
+        all_parsed,
+        max_samples=max_samples,
+        seed=sample_seed,
+    )
     accumulator = CountingMetricAccumulator()
-    multiple_choice_correct = 0
+    multiple_choice_correct_total = 0
     evaluated = 0
     missing_images = 0
+    sample_results: list[Dict[str, Any]] = []
     for sample in selected:
         image = dataset_root / str(sample["image"])
         if not image.is_file():
@@ -66,7 +115,12 @@ def evaluate_color_conditioned_samples(
             "object_type": sample["object_type"],
             "attribute_filters": dict(sample["attribute_filters"]),
         }
-        if sample["region"]:
+        if sample["region_bbox"] is not None:
+            inputs.update({
+                "region_bbox": list(sample["region_bbox"]),
+                "counting_mode": "regional",
+            })
+        elif sample["region"]:
             inputs.update({"region": sample["region"], "counting_mode": "regional"})
         result = module(inputs)
         if result.get("status") != "success":
@@ -78,14 +132,33 @@ def evaluate_color_conditioned_samples(
             target_count=int(sample["target_count"]),
         )
         choices = sample["numeric_choices"]
+        is_multiple_choice_correct = False
         if choices:
             predicted_letter = min(
                 choices,
                 key=lambda letter: (abs(choices[letter] - predicted), letter),
             )
-            multiple_choice_correct += int(
+            is_multiple_choice_correct = (
                 predicted_letter == sample["ground_truth_letter"]
             )
+            multiple_choice_correct_total += int(is_multiple_choice_correct)
+        color_summary = result.get("color_filter_summary") or {}
+        sample_results.append({
+            "question_id": sample["question_id"],
+            "image": sample["image"],
+            "object_type": sample["object_type"],
+            "color": sample["attribute_filters"]["color"],
+            "region_bbox": sample["region_bbox"],
+            "target_count": int(sample["target_count"]),
+            "predicted_count": predicted,
+            "absolute_error": abs(predicted - int(sample["target_count"])),
+            "multiple_choice_correct": is_multiple_choice_correct,
+            "inference_strategy": result.get("inference_strategy"),
+            "processed_tiles": result.get("processed_tiles"),
+            "detector_candidates": color_summary.get("candidate_count"),
+            "color_matches": color_summary.get("matched_count"),
+            "color_score_threshold": color_summary.get("score_threshold"),
+        })
         evaluated += 1
     return {
         "color_conditioned_questions_total": len(all_parsed),
@@ -93,9 +166,10 @@ def evaluate_color_conditioned_samples(
         "evaluated": evaluated,
         "missing_images": missing_images,
         "multiple_choice_accuracy": (
-            multiple_choice_correct / evaluated if evaluated else 0.0
+            multiple_choice_correct_total / evaluated if evaluated else 0.0
         ),
         "count_metrics": accumulator.compute(),
+        "samples": sample_results,
     }
 
 
@@ -108,6 +182,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--output-json")
     parser.add_argument("--max-samples", type=int)
+    parser.add_argument("--sample-seed", type=int, default=17)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument(
         "--precision", choices=["fp32", "fp16", "bf16"], default="bf16"
@@ -133,6 +208,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "annotation": str(annotation),
             "checkpoint": str(Path(args.checkpoint).expanduser()),
             "max_samples": args.max_samples,
+            "sample_seed": args.sample_seed,
             "selection_use": "post_selection_color_stress_only",
             "dry_run": bool(args.dry_run),
         }
@@ -152,6 +228,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             dataset_root=root,
             module=module,
             max_samples=args.max_samples,
+            sample_seed=args.sample_seed,
         )
         result = {
             **plan,
@@ -176,6 +253,42 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except (OSError, ValueError, RuntimeError, json.JSONDecodeError) as error:
         print(f"[object_counting evaluate_mme_color] {error}", file=sys.stderr)
         return 2
+
+
+def _stratified_selection(
+    samples: Sequence[Dict[str, Any]],
+    *,
+    max_samples: int | None,
+    seed: int,
+) -> list[Dict[str, Any]]:
+    """Select a deterministic round-robin sample across object/color strata."""
+    if max_samples is None or max_samples >= len(samples):
+        return list(samples)
+    if max_samples < 0:
+        raise ValueError("max_samples must be non-negative")
+    grouped: dict[tuple[str, str], list[Dict[str, Any]]] = defaultdict(list)
+    for sample in samples:
+        grouped[(
+            str(sample["object_type"]),
+            str(sample["attribute_filters"]["color"]),
+        )].append(sample)
+    generator = random.Random(seed)
+    groups = []
+    for key in sorted(grouped):
+        values = list(grouped[key])
+        generator.shuffle(values)
+        groups.append(values)
+    generator.shuffle(groups)
+    selected: list[Dict[str, Any]] = []
+    while len(selected) < max_samples and groups:
+        remaining = []
+        for values in groups:
+            if values and len(selected) < max_samples:
+                selected.append(values.pop())
+            if values:
+                remaining.append(values)
+        groups = remaining
+    return selected
 
 
 if __name__ == "__main__":

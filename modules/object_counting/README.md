@@ -1,7 +1,7 @@
 # object_counting
 
 > 负责人：队员D  
-> 版本：0.2.0
+> 版本：0.3.0
 > 数据集：VRSBench、MME-RealWorld RS
 
 ## 功能
@@ -14,6 +14,16 @@
 
 输入和输出严格遵守 `docs/schemas/object-counting.md`。模块继承
 `BaseModule`，未覆写 `BaseModule.__call__`。
+
+0.3.0 运行时增强包括：超大影像自动重叠分块、全图坐标回映射与全局去重；可选
+`region_bbox` 归一化区域；颜色候选的软评分与融合置信度；以及始终返回的带框 PNG。默认任一边
+超过 2048 像素时使用 1280 像素分块、0.2 重叠率和 120 分块上限。输出会回显
+`inference_strategy`、`processed_tiles`、`applied_region_bbox` 和颜色过滤摘要，便于前后端诊断。
+
+MME 颜色条件的独立评测入口是
+`python -m modules.object_counting.scripts.evaluate_mme_color`。它只评估目标短语直接包含颜色、
+且没有复杂空间关系的计数题，并以固定随机种子进行“对象类别 + 颜色”分层抽样；该结果不得覆盖
+第二轮冻结候选的历史受控证据。
 
 ## 第二轮训练状态
 

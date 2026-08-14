@@ -18,7 +18,7 @@
 | `image_captioning` | 第一轮 adapter → `weights/lora_adapter` | 不属于本次第二轮；保留第一轮真实验收，继续复查指标口径、样例和耗时。 |
 | `visual_qa` | clean_weak_rebalance_v1 seed42 → `weights/lora_adapter` | 第二轮 adapter 已替换，48 条本机部署测评和默认路径验收通过。 |
 | `visual_grounding` | seed3407 best-mean-IoU → `grounding_head.pth` | 第二轮权重已替换，100 条本机部署测评和默认路径验收通过。 |
-| `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重已替换，200 条本机部署测评和默认路径验收通过；seed73 保留为 fallback。 |
+| `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重和默认路径验收不变；运行时新增大图分块、显式区域、软颜色评分和带框结果，seed73 保留为 fallback。 |
 | `scene_classification` | B1 seed17，任务专属 MiT-B0 + 分类头 | NWPU-RESISC45 test Accuracy 0.948254；默认路径真实验收通过。 |
 | `semantic_segmentation` | B1 seed42，任务专属 MiT-B0 + 多尺度分割头 | Potsdam 整 tile mIoU 0.682298；默认路径真实验收通过。 |
 
@@ -37,7 +37,7 @@
 八模块后端已经完成开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
 持久任务与事件、REST/SSE、Session/Conversation/Asset/Artifact 资源接口、八模块统一异步
 执行接口，以及独立的单 GPU Worker。语义分割、目标计数和视觉定位的可视化结果通过 Artifact
-下载地址提供；目标计数支持可选颜色条件，视觉定位结果会回显对应的指代表达。详细设计见
+下载地址提供；目标计数支持大图分块、显式区域和可选颜色条件，视觉定位结果会回显对应的指代表达。详细设计见
 [`docs/runtime-visualization-and-color-filtering.md`](docs/runtime-visualization-and-color-filtering.md)。版本化接口契约位于
 `backend/openapi-v1.json`，后端
 安装、启动和联调说明见 `backend/README.md`。

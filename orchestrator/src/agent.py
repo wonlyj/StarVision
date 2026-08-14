@@ -53,6 +53,10 @@ from shared.mllm_runtime import (
     SharedMLLMRuntime,
     get_shared_mllm_runtime,
 )
+from shared.spatial_regions import (
+    contains_complex_spatial_relation,
+    extract_coarse_region_bbox,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -363,6 +367,19 @@ class StarVisionAgent:
         query_lower = query.lower()
         language = self._detect_language(query)
 
+        if self._is_complex_spatial_count_query(query):
+            logger.warning(
+                "[Agent] Rule fallback cannot safely resolve a reference-aware "
+                "spatial count query"
+            )
+            return {
+                "tasks": [],
+                "query_type": "chat",
+                "original_language": language,
+                "query": query,
+                "unsupported_reason": "complex_spatial_counting",
+            }
+
         # 1. 检查复合模式
         for keywords, tools, _ in COMPOSITE_PATTERNS:
             if self._matches_patterns(query_lower, keywords):
@@ -460,6 +477,16 @@ class StarVisionAgent:
         """根据是否包含中日韩统一表意文字判断查询语言。"""
         return "zh" if re.search(r"[\u4e00-\u9fff]", query) else "en"
 
+    @staticmethod
+    def _is_complex_spatial_count_query(query: str) -> bool:
+        """Keep rule fallback from inventing reference-aware count semantics."""
+        asks_for_count = re.search(
+            r"\bhow\s+many\b|多少|几(?:个|艘|辆|架|栋|座|处|只|条)",
+            query,
+            flags=re.IGNORECASE,
+        ) is not None
+        return asks_for_count and contains_complex_spatial_relation(query)
+
     def _default_inputs_for_tool(
         self, tool_name: str, query: str = ""
     ) -> Dict[str, Any]:
@@ -501,6 +528,13 @@ class StarVisionAgent:
                 and "attribute_filters" in schema.get("properties", {})
             ):
                 inputs["attribute_filters"] = {"color": color}
+            region_bbox = extract_coarse_region_bbox(query)
+            if (
+                region_bbox is not None
+                and "region_bbox" in schema.get("properties", {})
+            ):
+                inputs["region_bbox"] = region_bbox
+                inputs["counting_mode"] = "regional"
 
         return inputs
 

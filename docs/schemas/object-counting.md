@@ -36,6 +36,13 @@
       "default": "overall",
       "description": "overall=整图计数, regional=区域计数, with_reasoning=需推理的计数"
     },
+    "region_bbox": {
+      "type": "array",
+      "items": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+      "minItems": 4,
+      "maxItems": 4,
+      "description": "Optional normalized [x1, y1, x2, y2] region"
+    },
     "attribute_filters": {
       "type": "object",
       "properties": {
@@ -95,7 +102,17 @@
             "minItems": 4,
             "maxItems": 4
           },
-          "confidence": {"type": "number"}
+          "confidence": {"type": "number"},
+          "color_confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          },
+          "combined_confidence": {
+            "type": "number",
+            "minimum": 0.0,
+            "maximum": 1.0
+          }
         }
       },
       "description": "逐目标检测详情（可选）"
@@ -105,13 +122,44 @@
       "properties": {"color": {"type": "string"}},
       "additionalProperties": false
     },
+    "color_filter_summary": {
+      "type": "object",
+      "properties": {
+        "requested_color": {"type": "string"},
+        "candidate_count": {"type": "integer", "minimum": 0},
+        "matched_count": {"type": "integer", "minimum": 0},
+        "score_threshold": {
+          "type": "number",
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      },
+      "additionalProperties": false
+    },
+    "applied_region_bbox": {
+      "type": "array",
+      "items": {"type": "number"},
+      "minItems": 4,
+      "maxItems": 4
+    },
     "annotated_image_base64": {"type": "string"},
+    "inference_strategy": {
+      "type": "string",
+      "enum": ["direct", "tiled"]
+    },
+    "processed_tiles": {"type": "integer", "minimum": 1},
     "error": {"type": "string"},
     "error_type": {"type": "string"}
   },
   "allOf": [{
     "if": {"properties": {"status": {"const": "success"}}},
-    "then": {"required": ["annotated_image_base64"]}
+    "then": {
+      "required": [
+        "annotated_image_base64",
+        "inference_strategy",
+        "processed_tiles"
+      ]
+    }
   }]
 }
 ```
@@ -132,8 +180,11 @@
 | counting_mode | 说明 |
 |---------------|------|
 | `overall` | 整张图像中目标的总数 |
-| `regional` | 仅计数指定区域内的目标（需填 `region` 字段） |
+| `regional` | 仅计数指定区域内的目标（`region` 或 `region_bbox` 至少提供一个） |
 | `with_reasoning` | 需推理的计数（如"有遮挡的建筑"） |
+
+只传 `region_bbox` 时实现会将未显式设置的 `counting_mode` 归一化为 `regional`；若调用方显式
+设置了其他模式，则请求会被拒绝，避免小图直推和大图分块出现不同的区域语义。
 
 ### 核心输出字段
 
