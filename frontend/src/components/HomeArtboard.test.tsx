@@ -35,22 +35,65 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
-  it('preserves the selected task hero title and description after submission', () => {
-    const { container, rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: '选择目标计数模块' }));
-    const hero = container.querySelector('.hero-card')!;
-    const title = hero.querySelector('h1')?.textContent;
-    const description = hero.querySelector('p')?.textContent;
+  it('uses the active module, instruction and evidence as the task hero summary', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue({ ...accepted, taskId: 'task-caption' });
+    const { container, rerender } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+    fireEvent.click(screen.getByRole('button', { name: '选择影像描述模块' }));
+    taskText(container, '描述篮球场与周边车辆');
+    upload(container, [image('court.png')]);
+    submit(container);
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledTimes(1));
 
     rerender(<HomeArtboard
-      onSubmitTask={vi.fn()}
+      onSubmitTask={onSubmitTask}
       taskActive
-      taskSnapshot={taskSnapshot({ requested_module: 'object_counting' })}
+      taskSnapshot={taskSnapshot({
+        task_id: 'task-caption',
+        requested_module: 'image_captioning',
+        content: 'module:image_captioning',
+        assets: [{ asset_id: 'asset-court', role: 'image' }],
+      })}
     />);
 
-    expect(title).toBe('新建目标计数任务');
-    expect(hero.querySelector('h1')?.textContent).toBe(title);
-    expect(hero.querySelector('p')?.textContent).toBe(description);
+    const hero = container.querySelector('.hero-card')!;
+    expect(hero.querySelector('h1')?.textContent).toBe('image_captioning');
+    expect(hero.querySelector('p')?.textContent).toBe('描述篮球场与周边车辆');
+    expect(hero.querySelector('.hero-task-assets')?.textContent).toBe('image: asset-court');
+    expect(hero.querySelector('.hero-task-id')?.textContent).toBe('task-caption');
+
+    rerender(<HomeArtboard onSubmitTask={onSubmitTask} taskActive taskSnapshot={taskSnapshot({
+      task_id: 'task-history',
+      requested_module: null,
+      source: 'message',
+      content: '比较两张历史影像的变化',
+      assets: [{ asset_id: 'asset-before', role: 'image_t1' }, { asset_id: 'asset-after', role: 'image_t2' }],
+    })} />);
+
+    expect(hero.querySelector('h1')?.textContent).toBe('auto_route');
+    expect(hero.querySelector('p')?.textContent).toBe('比较两张历史影像的变化');
+  });
+
+  it('keeps the same evidence frame and only replaces the lower evidence card', () => {
+    const { container, rerender } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('court.png')]);
+
+    const editPreviewClasses = container.querySelector('.evidence-preview')?.className;
+    expect(screen.getByText('证据优先')).toBeTruthy();
+
+    rerender(<HomeArtboard onSubmitTask={vi.fn()} taskActive taskSnapshot={taskSnapshot({
+      requested_module: 'image_captioning',
+      assets: [{ asset_id: 'asset-court', role: 'image' }],
+    })} />);
+
+    expect(container.querySelector('.task-evidence-content .evidence-preview')?.className).toBe(editPreviewClasses);
+    expect(container.querySelector('.temporal-evidence')).toBeNull();
+    expect(container.querySelector('.task-evidence-content .evidence-card.execution-info')).toBeTruthy();
+    expect(container.querySelector('.execution-info .evidence-card-art')).toBeTruthy();
+    expect(screen.queryByText('证据优先')).toBeNull();
+    expect(screen.getByRole('heading', { name: '执行信息' })).toBeTruthy();
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*display:\s*contents[^}]*\}/);
+    expect(appStyles).not.toMatch(/\.task-evidence-content\s+\.evidence-preview\s*\{[^}]*height:/);
   });
 
   it.each([
@@ -165,7 +208,7 @@ describe('HomeArtboard module task construction', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} taskActive taskSnapshot={taskSnapshot()} />);
 
     expect(container.querySelector('.evidence-content-slot > .task-evidence-content')).toBeTruthy();
-    expect(container.querySelector('.evidence-content-slot .evidence-card')).toBeNull();
+    expect(container.querySelector('.evidence-content-slot .evidence-card.execution-info')).toBeTruthy();
     expect(container.querySelectorAll('.evidence-column > .right-background')).toHaveLength(1);
 
     for (const declarations of [
@@ -179,7 +222,7 @@ describe('HomeArtboard module task construction', () => {
     }
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
     expect(appStyles).toMatch(/\.evidence-content-slot::?-webkit-scrollbar\s*\{[^}]*display:\s*none[^}]*\}/);
-    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*auto[^}]*overflow:\s*visible[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*display:\s*contents[^}]*\}/);
   });
 
   it('blocks a disabled explicit module in both the button and submit handler', () => {

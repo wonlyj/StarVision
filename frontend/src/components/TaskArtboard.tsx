@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { localAssets } from '../assets';
 import type { TaskSnapshot } from '../lib/api';
 import { moduleFormFor, type ModuleName } from '../lib/module-contract';
 import { toResultPresentation, type ModuleResult } from '../lib/result-presentation';
@@ -151,5 +152,5 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
   const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
 
-  return <div className="task-evidence-content"><div className="temporal-evidence"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /></div><section className="execution-info"><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></section></div>;
+  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></div></section></div>;
 }

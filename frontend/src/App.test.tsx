@@ -140,6 +140,7 @@ describe('StarVision front-end task workflow', () => {
     render(<App />);
 
     expect(await screen.findByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
+    await screen.findByText(/模块目录不可用/);
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
     const dialog = await screen.findByRole('dialog', { name: '资源舱' });
     expect(within(dialog).getByRole('alert').textContent).toContain('模块目录离线');
@@ -650,7 +651,7 @@ describe('StarVision front-end task workflow', () => {
       releaseCancellation(response({ ...snapshot('task-cancel-late', 'cancel_requested'), cancel_requested: true }));
       await new Promise((resolve) => setTimeout(resolve, 25));
     });
-    expect(screen.getByText('new instruction')).toBeTruthy();
+    expect(screen.getAllByText('new instruction')).toHaveLength(2);
     expect(screen.queryByText('已向后端提交停止请求，Worker 会在安全边界结束。')).toBeNull();
     expect(screen.queryByText('task-cancel-late')).toBeNull();
   });

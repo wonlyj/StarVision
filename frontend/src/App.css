@@ -84,6 +84,8 @@ button:disabled { cursor: not-allowed; }
 .hero-card > div { position: absolute; top: 26px; left: 28px; }
 .hero-card h1 { margin: 0; font-size: 23px; line-height: 1.35; }
 .hero-card p { margin: 5px 0 0; color: #abbfdb; font-size: 14px; }
+.hero-card .hero-task-assets { display: block; max-width: 640px; margin-top: 22px; overflow: hidden; color: #86a6c5; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.hero-card > .hero-task-id { position: absolute; z-index: 2; top: 28px; right: 24px; max-width: 260px; overflow: hidden; color: #8ba5bd; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 10px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .mission-panel { position: relative; overflow: hidden; border: 1px solid rgba(13, 79, 117, .9); border-radius: 16px; background: #021729; }
 .mission-map { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .mission-content { position: relative; height: 100%; padding: 0; text-align: center; }
@@ -174,12 +176,9 @@ button:disabled { cursor: not-allowed; }
 .follow-up { margin-top: 37px; min-height: 122px; padding: 18px; border: 1px solid rgba(13, 79, 117, .85); border-radius: 12px; background: rgba(3, 25, 43, .75); }
 .follow-up p { margin: 0; color: #94adca; font-size: 13px; }.follow-up button { float: right; margin-top: 25px; padding: 10px 17px; border: 1px solid #18d7d4; border-radius: 9px; color: #c3fffb; background: rgba(4, 118, 133, .75); }
 .task-feedback { margin: 10px 0 0; color: #7fc7ff; font-size: 12px; }
-.task-evidence-content { height: auto; min-height: 0; overflow: visible; }
-.temporal-evidence, .execution-info { position: relative; margin: 16px; padding: 16px; border: 1px solid rgba(13, 79, 117, .76); border-radius: 12px; background: rgba(3, 24, 42, .88); }
-.temporal-evidence { margin-top: 16px; }
-.task-evidence-content .evidence-preview { height: 370px; margin-top: 16px; }
+.task-evidence-content { display: contents; }
 .temporal-images { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin-top: 17px; }.temporal-images div { display: grid; min-height: 370px; align-content: start; gap: 16px; padding: 16px; border: 1px solid #155675; border-radius: 8px; color: #c4d7e9; background-image: linear-gradient(rgba(2, 30, 44, .74), rgba(2, 30, 44, .74)), url('/local-assets/topography.png'); background-size: cover; }.temporal-images span { margin-top: 150px; color: #75a7af; font-size: 11px; text-align: center; }
-.execution-info { min-height: 252px; }.execution-info dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 22px 0 0; font-size: 13px; }.execution-info dt { color: #88a5c1; }.execution-info dd { margin: 0; color: #d5e5f4; font-family: ui-monospace, monospace; }.execution-info .truth { color: #5ce68d; }
+.execution-info dl { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 20px; margin: 22px 0 0; font-size: 13px; }.execution-info dt { color: #88a5c1; }.execution-info dd { margin: 0; color: #d5e5f4; font-family: ui-monospace, monospace; }.execution-info .truth { color: #5ce68d; }
 @media (prefers-reduced-motion: reduce) { .capability-card { transition: none; } }
 
 /* 1920×1080 Figma 首页：真实响应式布局，不再缩放整张画板。 */

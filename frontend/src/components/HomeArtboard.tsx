@@ -86,6 +86,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
   const [evidenceSlots, setEvidenceSlots] = useState<EvidenceSlots>(emptyEvidenceSlots);
   const [assetPreviews, setAssetPreviews] = useState<[string | null, string | null]>([null, null]);
+  const [submittedTaskContext, setSubmittedTaskContext] = useState<{ taskId: string; moduleName: ModuleSelection; content: string } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -96,6 +97,14 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   const selectedFiles = evidenceSlots.filter((file): file is File => file !== null);
   const explicitForm = selectedModule === 'auto' ? null : moduleFormFor(selectedModule);
   const taskTitle = selectedModule === 'auto' ? '新建遥感任务' : `新建${moduleLabels[selectedModule]}任务`;
+  const activeTaskModule = taskSnapshot
+    ? taskSnapshot.requested_module ?? 'auto_route'
+    : selectedModule === 'auto' ? 'auto_route' : selectedModule;
+  const submittedContextMatches = Boolean(taskSnapshot && submittedTaskContext?.taskId === taskSnapshot.task_id);
+  const activeTaskBrief = submittedContextMatches
+    ? submittedTaskContext!.content
+    : taskSnapshot?.content || content.trim() || '正在创建可追踪的遥感分析任务。';
+  const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join(' · ') ?? '';
   const selectedCapability = selectedModule === 'auto' ? undefined : moduleCatalog.find((module) => module.name === selectedModule);
   const availabilityMessage = selectedModule === 'auto'
     ? moduleCatalogStatus === 'ready' && !moduleCatalog.some((module) => module.enabled)
@@ -157,6 +166,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
     invalidatePendingRequest();
     updateEvidenceSlots(nextSlots);
     setAssetPreviews([null, null]);
+    setSubmittedTaskContext(null);
     setFeedback(selectionCount > maxFiles ? `一次最多上传 ${maxFiles} 张影像。` : null);
   };
 
@@ -186,6 +196,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
     setParameterValues(defaultsFor(task.module));
     updateEvidenceSlots(emptyEvidenceSlots());
     setAssetPreviews([null, null]);
+    setSubmittedTaskContext(null);
     setContent('');
     setFeedback(null);
     requestedSlotRef.current = null;
@@ -260,6 +271,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
     try {
       const result = await onSubmitTask({ moduleName: selectedModule, content: instruction, slots: evidenceSlots, parameterValues });
       if (requestVersion === requestVersionRef.current) {
+        setSubmittedTaskContext({ taskId: result.taskId, moduleName: selectedModule, content: instruction });
         setAssetPreviews(result.assetPreviews);
         setFeedback(`任务已创建：${result.taskId}`);
       }
@@ -277,7 +289,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
     <div className="dashboard-grid">
       <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={onRecentTaskSelect} onViewAllHistory={onViewAllHistory} />
       <section className="home-main-column">
-        <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskTitle}</h1><p>描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。</p></div></section>
+        <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskActive ? activeTaskModule : taskTitle}</h1><p>{taskActive ? activeTaskBrief : '描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。'}</p>{taskActive && activeTaskAssets ? <small className="hero-task-assets">{activeTaskAssets}</small> : null}</div>{taskActive && taskSnapshot ? <code className="hero-task-id">{taskSnapshot.task_id}</code> : null}</section>
         <div className="home-workspace-slot" data-mode={taskActive ? 'task' : 'edit'} {...(taskActive ? { tabIndex: 0, 'data-testid': 'home-workspace-scroll', 'aria-label': '任务内容' } : {})}>
         {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
         <section className="mission-panel" aria-labelledby="mission-title">

@@ -292,7 +292,7 @@ describe('TaskArtboard', () => {
     }
 
     expect(appStyles).toMatch(/\.evidence-content-slot\s*\{[^}]*flex:\s*1[^}]*\}/);
-    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*height:\s*auto[^}]*overflow:\s*visible[^}]*\}/);
+    expect(appStyles).toMatch(/\.task-evidence-content\s*\{[^}]*display:\s*contents[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\s*\{[^}]*min-height:\s*0[^}]*flex:\s*1[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]\s*\{[^}]*min-height:\s*0[^}]*overflow-x:\s*hidden[^}]*overflow-y:\s*auto[^}]*\}/);
     expect(appStyles).toMatch(/\.result-workbench-list\s*\{[^}]*min-height:\s*0[^}]*\}/);
