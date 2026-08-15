@@ -88,3 +88,22 @@ frontend/
 ├─ 联调指南.md
 └─ 待完成接口与联调事项.md
 ~~~
+
+## 目录维护说明
+
+| 路径/文件 | 作用 |
+| --- | --- |
+| `src/` | React 应用源码；详见 [src/README.md](./src/README.md)。 |
+| `public/` | Vite 原样发布的静态文件；详见 [public/README.md](./public/README.md)。 |
+| `package.json` / `package-lock.json` | 前端脚本、依赖声明与锁定版本。 |
+| `index.html` | Vite 的 HTML 入口与 React 挂载容器。 |
+| `vite.config.ts` | Vite 开发服务器、代理和测试配置。 |
+| `tsconfig.json` / `tsconfig.node.json` | 浏览器源码与 Node 配置文件的 TypeScript 编译选项。 |
+| `.env.example` | 可提交的环境变量示例；复制为 `.env.local` 后在本机填写。 |
+| `.gitignore` | 忽略依赖、构建产物、编译缓存和本机环境变量。 |
+| `联调指南.md` | 八模块 API、Worker、Fake/Real 边界和联调流程。 |
+| `待完成接口与联调事项.md` | 尚未覆盖的接口能力及后续联调事项。 |
+
+`node_modules/`、`dist/`、`.pytest_cache/`、`*.tsbuildinfo`、编译生成的
+`vite.config.js` / `vite.config.d.ts` 和 `.env.local` 都是依赖安装、构建、测试或本机配置内容，
+不作为源码维护，也不纳入目录逐文件说明。
