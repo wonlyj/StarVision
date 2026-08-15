@@ -2,17 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { toResultPresentation } from './result-presentation';
 
 describe('toResultPresentation', () => {
-  it('maps an eight-module change detector result and turns its authorized mask into a content URL', () => {
+  it('keeps the change detector mask and annotation presentation independent', () => {
     expect(toResultPresentation({
       module_name: 'change_detection',
       status: 'success',
       summary: '变化检测完成，已生成变化掩膜。',
       data: { estimated_miou: 0.82 },
-      artifacts: [{ artifact_id: 'art_change_1', kind: 'change_mask', media_type: 'image/png' }],
+      artifacts: [{
+        artifact_id: 'art_change_1',
+        kind: 'change_mask',
+        media_type: 'image/png',
+        download_url: '/api/v1/artifacts/art_change_1/content',
+      }],
     }, 'http://127.0.0.1:8000/')).toEqual(expect.objectContaining({
       module: 'change_detection',
       text: '变化检测完成，已生成变化掩膜。',
-      maskUrl: 'http://127.0.0.1:8000/api/v1/artifacts/art_change_1/content',
+      maskUrl: '/api/v1/artifacts/art_change_1/content',
       metrics: [{ label: 'MIoU', value: 0.82 }],
     }));
   });
@@ -43,26 +48,43 @@ describe('toResultPresentation', () => {
     });
   });
 
-  it('keeps only annotations returned by a grounding or counting module', () => {
+  it('uses the backend grounding overlay without drawing the returned bbox in the browser', () => {
     const presentation = toResultPresentation({
       module_name: 'visual_grounding',
       status: 'success',
       summary: '已完成目标定位。',
       data: { bbox: [0.1, 0.2, 0.3, 0.4], confidence: 0.8 },
-      artifacts: [],
+      artifacts: [{
+        artifact_id: 'art_grounding_1',
+        kind: 'grounding_overlay',
+        media_type: 'image/png',
+        download_url: '/api/v1/artifacts/art_grounding_1/content',
+      }],
     }, 'http://api.example');
 
-    expect(presentation.annotations?.[0]?.box?.[0]).toBeCloseTo(0.1);
-    expect(presentation.annotations?.[0]?.box?.[1]).toBeCloseTo(0.2);
-    expect(presentation.annotations?.[0]?.box?.[2]).toBeCloseTo(0.2);
-    expect(presentation.annotations?.[0]?.box?.[3]).toBeCloseTo(0.2);
-    expect(toResultPresentation({
+    expect(presentation.resultImageUrl).toBe('/api/v1/artifacts/art_grounding_1/content');
+    expect(presentation.annotations).toBeUndefined();
+  });
+
+  it('uses the backend counting overlay without drawing detection details in the browser', () => {
+    const presentation = toResultPresentation({
       module_name: 'object_counting',
       status: 'success',
       summary: '目标计数完成。',
-      data: { count: 3 },
-      artifacts: [],
-    }, 'http://api.example').annotations).toBeUndefined();
+      data: {
+        count: 3,
+        detection_details: [{ bbox: [0.1, 0.2, 0.5, 0.7], confidence: 0.88 }],
+      },
+      artifacts: [{
+        artifact_id: 'art_counting_1',
+        kind: 'counting_overlay',
+        media_type: 'image/png',
+        download_url: '/api/v1/artifacts/art_counting_1/content',
+      }],
+    }, 'http://api.example');
+
+    expect(presentation.resultImageUrl).toBe('/api/v1/artifacts/art_counting_1/content');
+    expect(presentation.annotations).toBeUndefined();
   });
 
   it('maps scene top-k and segmentation class statistics without inventing visual regions', () => {
@@ -86,10 +108,30 @@ describe('toResultPresentation', () => {
       status: 'success',
       summary: '语义分割完成。',
       data: { class_statistics: [{ label: 'building', pixels: 123, ratio: 0.25 }] },
-      artifacts: [{ artifact_id: 'art_seg_1', kind: 'segmentation_mask', media_type: 'image/png' }],
+      artifacts: [
+        {
+          artifact_id: 'art_seg_mask',
+          kind: 'segmentation_mask',
+          media_type: 'image/png',
+          download_url: '/api/v1/artifacts/art_seg_mask/content',
+        },
+        {
+          artifact_id: 'art_seg_preview',
+          kind: 'segmentation_preview',
+          media_type: 'image/png',
+          download_url: '/api/v1/artifacts/art_seg_preview/content',
+        },
+        {
+          artifact_id: 'art_seg_overlay',
+          kind: 'segmentation_overlay',
+          media_type: 'image/png',
+          download_url: '/api/v1/artifacts/art_seg_overlay/content',
+        },
+      ],
     }, 'http://api.example');
 
-    expect(segmentation.maskUrl).toBe('http://api.example/api/v1/artifacts/art_seg_1/content');
+    expect(segmentation.resultImageUrl).toBe('/api/v1/artifacts/art_seg_overlay/content');
+    expect(segmentation.maskUrl).toBeUndefined();
     expect(segmentation.classStatistics).toEqual([{ label: 'building', pixels: 123, ratio: 0.25 }]);
     expect(segmentation.annotations).toBeUndefined();
   });
@@ -181,7 +223,7 @@ describe('toResultPresentation', () => {
     expect(qa.text).toBe('无法从当前影像可靠判断。');
   });
 
-  it('converts normalized xyxy counting detections into evidence boxes without creating absent detections', () => {
+  it('does not redraw normalized xyxy counting detections when no result overlay is available', () => {
     const counting = toResultPresentation({
       module_name: 'object_counting',
       status: 'success',
@@ -193,14 +235,10 @@ describe('toResultPresentation', () => {
       artifacts: [],
     }, 'http://api.example');
 
-    expect(counting.annotations?.[0]?.box?.[0]).toBeCloseTo(0.1);
-    expect(counting.annotations?.[0]?.box?.[1]).toBeCloseTo(0.2);
-    expect(counting.annotations?.[0]?.box?.[2]).toBeCloseTo(0.4);
-    expect(counting.annotations?.[0]?.box?.[3]).toBeCloseTo(0.5);
-    expect(counting.annotations).toHaveLength(1);
+    expect(counting.annotations).toBeUndefined();
   });
 
-  it('converts visual grounding xyxy output into the xywh coordinates required by the evidence layer', () => {
+  it('does not redraw visual grounding coordinates when no result overlay is available', () => {
     const grounding = toResultPresentation({
       module_name: 'visual_grounding',
       status: 'success',
@@ -209,13 +247,10 @@ describe('toResultPresentation', () => {
       artifacts: [],
     }, 'http://api.example');
 
-    expect(grounding.annotations?.[0]?.box?.[0]).toBeCloseTo(0.2);
-    expect(grounding.annotations?.[0]?.box?.[1]).toBeCloseTo(0.1);
-    expect(grounding.annotations?.[0]?.box?.[2]).toBeCloseTo(0.6);
-    expect(grounding.annotations?.[0]?.box?.[3]).toBeCloseTo(0.5);
+    expect(grounding.annotations).toBeUndefined();
   });
 
-  it('ignores non-positive xyxy boxes while retaining explicitly returned annotations', () => {
+  it('does not redraw explicit counting annotations returned as structured data', () => {
     const counting = toResultPresentation({
       module_name: 'object_counting',
       status: 'success',
@@ -227,7 +262,7 @@ describe('toResultPresentation', () => {
       artifacts: [],
     }, 'http://api.example');
 
-    expect(counting.annotations).toEqual([{ label: '后端标注', box: [0.1, 0.2, 0.3, 0.4] }]);
+    expect(counting.annotations).toBeUndefined();
     expect(toResultPresentation({
       module_name: 'object_counting',
       status: 'success',

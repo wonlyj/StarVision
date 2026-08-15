@@ -18,6 +18,8 @@ export interface ResultAnnotation {
 export interface ResultArtifact {
   artifact_id: string;
   kind: string;
+  /** Session-protected URL supplied by the v1 ArtifactResponse. */
+  download_url?: string;
   media_type?: string;
   width?: number;
   height?: number;
@@ -53,6 +55,8 @@ export interface ResultPresentation {
   summary?: string;
   text?: string;
   maskUrl?: string;
+  /** Backend-rendered visualization; the browser must not recreate it. */
+  resultImageUrl?: string;
   metrics?: ResultMetric[];
   annotations?: ResultAnnotation[];
   topK?: TopKItem[];
@@ -63,36 +67,54 @@ export interface ResultPresentation {
 }
 
 /**
- * Convert a Worker result into safe display data. Artifact URLs are intentionally
- * constructed from an artifact identifier rather than trusting a server-supplied
- * path, so the browser only ever requests the authorized v1 content endpoint.
+ * Convert a Worker result into display data. Artifact URLs come from the v1
+ * response and are validated again by the evidence component before loading.
  */
 export function toResultPresentation(result: ModuleResult, apiBaseUrl: string): ResultPresentation;
 export function toResultPresentation(
   result: ModuleResult,
-  apiBaseUrl: string,
+  _apiBaseUrl: string,
 ): ResultPresentation {
   const data = result.data;
   const classStatistics = classStatisticsFrom(data);
-  const mask = result.artifacts.find((artifact) => (
-    artifact.kind === 'change_mask' || artifact.kind === 'segmentation_mask'
-  ));
+  const mask = result.module_name === 'change_detection'
+    ? result.artifacts.find((artifact) => artifact.kind === 'change_mask')
+    : undefined;
+  const resultImage = resultArtifactFor(result.module_name, result.artifacts);
 
-  const maskUrl = mask ? artifactContentUrl(apiBaseUrl, mask.artifact_id) : undefined;
+  const maskUrl = artifactDownloadUrl(mask);
   return compactPresentation({
     module: result.module_name,
     status: result.status,
     summary: result.summary,
     text: resultText(result.module_name, data, result.summary),
     maskUrl,
+    resultImageUrl: artifactDownloadUrl(resultImage),
     metrics: metricsFrom(data, classStatistics),
-    annotations: annotationsFrom(data),
+    annotations: result.module_name === 'change_detection' ? annotationsFrom(data) : undefined,
     topK: topKFrom(data),
     classStatistics,
     refusal: booleanValue(data.refusal),
     artifacts: result.artifacts,
     inferenceTimeMs: numberValue(data.inference_time_ms),
   });
+}
+
+function resultArtifactFor(moduleName: ModuleName, artifacts: ResultArtifact[]): ResultArtifact | undefined {
+  const kind = moduleName === 'visual_grounding'
+    ? 'grounding_overlay'
+    : moduleName === 'object_counting'
+      ? 'counting_overlay'
+      : moduleName === 'semantic_segmentation'
+        ? 'segmentation_overlay'
+        : undefined;
+  return kind ? artifacts.find((artifact) => artifact.kind === kind) : undefined;
+}
+
+function artifactDownloadUrl(artifact: ResultArtifact | undefined): string | undefined {
+  return typeof artifact?.download_url === 'string' && artifact.download_url.trim()
+    ? artifact.download_url
+    : undefined;
 }
 
 function compactPresentation(presentation: ResultPresentation): ResultPresentation {
@@ -104,10 +126,6 @@ function compactPresentation(presentation: ResultPresentation): ResultPresentati
     ...(presentation.classStatistics?.length ? {} : { classStatistics: undefined }),
     ...(presentation.artifacts?.length ? {} : { artifacts: undefined }),
   };
-}
-
-function artifactContentUrl(apiBaseUrl: string, artifactId: string): string {
-  return `${apiBaseUrl.replace(/\/$/, '')}/api/v1/artifacts/${encodeURIComponent(artifactId)}/content`;
 }
 
 function resultText(moduleName: ModuleName, data: Record<string, unknown>, summary: string): string {
