@@ -76,12 +76,12 @@ function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
   const usableStatus = (status: string | undefined) => status === 'success' || status === 'partial';
   const usableVisual = presentations.find((presentation) => (
     usableStatus(presentation.status)
-    && (presentation.maskUrl || presentation.annotations?.length)
+    && (presentation.resultImageUrl || presentation.maskUrl || presentation.annotations?.length)
   ));
   const usableSegmentation = presentations.find((presentation) => (
     presentation.module === 'semantic_segmentation'
     && usableStatus(presentation.status)
-    && presentation.maskUrl
+    && presentation.resultImageUrl
   ));
   const segmentationFallback = presentations.find((presentation) => presentation.module === 'semantic_segmentation');
   return usableSegmentation ?? usableVisual ?? segmentationFallback ?? presentations[0] ?? null;

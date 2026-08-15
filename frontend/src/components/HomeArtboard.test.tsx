@@ -342,7 +342,7 @@ describe('HomeArtboard module task construction', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择场景分类模块' }));
 
     expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('scene_classification');
-    expect(container.querySelector<HTMLInputElement>('input[name="top_k"]')?.value).toBe('5');
+    expect(container.querySelector<HTMLInputElement>('input[name="top_k"]')?.value).toBe('1');
     expect(container.querySelector<HTMLInputElement>('input[type="file"]')?.multiple).toBe(false);
   });
 
@@ -494,7 +494,7 @@ describe('HomeArtboard module task construction', () => {
     await waitFor(() => expect(onSubmitTask).toHaveBeenCalledWith(expect.objectContaining({
       moduleName: 'change_detection',
       content: 'detect changes',
-      parameterValues: { return_mask_image: true, confidence_threshold: 0.5 },
+      parameterValues: { confidence_threshold: 0.5 },
     })));
     const request = onSubmitTask.mock.calls[0][0];
     expect(request.slots[0]?.name).toBe('before.png');

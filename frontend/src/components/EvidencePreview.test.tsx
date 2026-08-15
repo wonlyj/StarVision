@@ -33,7 +33,7 @@ describe('EvidencePreview', () => {
       displayMode="explicit-temporal"
       slots={[file('before.png'), file('after.png')]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'object_counting', annotations: [{ label: 'plane 1', imageIndex: 1, box: [0.1, 0.2, 0.3, 0.4] }] }}
+      presentation={{ module: 'change_detection', annotations: [{ label: 'plane 1', imageIndex: 1, box: [0.1, 0.2, 0.3, 0.4] }] }}
     />);
 
     const annotation = screen.getByLabelText('plane 1');
@@ -48,7 +48,7 @@ describe('EvidencePreview', () => {
       displayMode="explicit-temporal"
       slots={[file('before.png'), file('after.png')]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'object_counting', annotations: [
+      presentation={{ module: 'change_detection', annotations: [
         { label: 'plane', imageIndex: 1, box: [0.1, 0.2, 0.3, 0.4] },
         { label: 'plane', imageIndex: 1, box: [0.4, 0.5, 0.2, 0.1] },
       ] }}
@@ -201,7 +201,7 @@ describe('EvidencePreview', () => {
       slots={[file('landscape-200x100.png'), null]}
       assetPreviews={['/api/v1/assets/landscape/preview', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', summary: '建筑与道路分割完成', maskUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
+      presentation={{ module: 'semantic_segmentation', summary: '建筑与道路分割完成', resultImageUrl: '/api/v1/artifacts/segment-1/content', annotations: [{ label: 'landscape', box: [0.1, 0.2, 0.3, 0.4] }] }}
     />);
 
     const frames = container.querySelectorAll('.evidence-preview-images > .evidence-image-frame');
@@ -213,8 +213,32 @@ describe('EvidencePreview', () => {
     expect(input.closest('.evidence-image-frame')).toBe(frames[0]);
     expect(output.closest('.evidence-image-frame')).toBe(frames[1]);
     expect(frames[0].querySelector('.evidence-mask')).toBeNull();
-    expect(screen.getByLabelText('landscape').closest('.evidence-image-viewport')).toBe(input.closest('.evidence-image-viewport'));
+    expect(screen.queryByLabelText('landscape')).toBeNull();
     expect(screen.getByText('模型输出')).toBeTruthy();
+  });
+
+  it.each([
+    ['visual_grounding', '视觉定位结果', '/api/v1/artifacts/grounding/content'],
+    ['object_counting', '目标计数结果', '/api/v1/artifacts/counting/content'],
+  ] as const)('renders the backend %s overlay beside the unchanged input', (module, resultLabel, resultImageUrl) => {
+    const { container } = render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/scene/preview', null]}
+      onSelectSlot={vi.fn()}
+      presentation={{
+        module,
+        resultImageUrl,
+        annotations: [{ label: 'browser-box-must-not-render', box: [0.1, 0.2, 0.3, 0.4] }],
+        maskUrl: '/api/v1/artifacts/browser-mask-must-not-render/content',
+      }}
+    />);
+
+    expect(container.querySelectorAll('.evidence-preview-images > .evidence-image-frame')).toHaveLength(2);
+    expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('/api/v1/assets/scene/preview');
+    expect(screen.getByRole('img', { name: resultLabel }).getAttribute('src')).toBe(resultImageUrl);
+    expect(screen.queryByLabelText('browser-box-must-not-render')).toBeNull();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
   });
 
   it('opens each successful source preview with the matching URL and restores focus after Escape', () => {
@@ -248,7 +272,7 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       assetPreviews={['/api/v1/assets/scene/preview', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment/content' }}
     />);
 
     fireEvent.load(screen.getByRole('img', { name: '语义分割结果' }));
@@ -267,7 +291,7 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       assetPreviews={['file:///C:/private/scene.png', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', maskUrl: 'https://evil.test/api/v1/artifacts/segment/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: 'https://evil.test/api/v1/artifacts/segment/content' }}
     />);
 
     expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
@@ -281,7 +305,7 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       assetPreviews={['/api/v1/assets/scene/preview', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment/content' }}
     />);
     fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
     expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
@@ -322,7 +346,7 @@ describe('EvidencePreview', () => {
     };
     const { rerender } = render(<EvidencePreview
       {...props}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-one/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment-one/content' }}
     />);
 
     expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
@@ -333,7 +357,7 @@ describe('EvidencePreview', () => {
 
     rerender(<EvidencePreview
       {...props}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-two/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment-two/content' }}
     />);
     expect(screen.queryByRole('button', { name: '放大语义分割结果' })).toBeNull();
     fireEvent.load(screen.getByRole('img', { name: '语义分割结果' }));
@@ -485,7 +509,7 @@ describe('EvidencePreview', () => {
       slots={[file('first.png'), file('second.png')]}
       assetPreviews={['/api/v1/assets/first/preview', '/api/v1/assets/second/preview']}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment/content' }}
     />);
 
     expect(container.querySelectorAll('.evidence-preview-images > .evidence-image-frame')).toHaveLength(2);
@@ -499,7 +523,7 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       assetPreviews={['/api/v1/assets/scene/preview', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', status: 'failed', maskUrl: 'file:///C:/private/segment.png' }}
+      presentation={{ module: 'semantic_segmentation', status: 'failed', resultImageUrl: 'file:///C:/private/segment.png' }}
     />);
 
     expect(container.querySelectorAll('.evidence-preview-images > .evidence-image-frame')).toHaveLength(2);
@@ -517,7 +541,7 @@ describe('EvidencePreview', () => {
     };
     const { rerender } = render(<EvidencePreview
       {...props}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-bad/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment-bad/content' }}
     />);
 
     fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
@@ -526,7 +550,7 @@ describe('EvidencePreview', () => {
 
     rerender(<EvidencePreview
       {...props}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-good/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment-good/content' }}
     />);
     expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('/api/v1/artifacts/segment-good/content');
     fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
@@ -534,7 +558,7 @@ describe('EvidencePreview', () => {
 
     rerender(<EvidencePreview
       {...props}
-      presentation={{ module: 'semantic_segmentation', maskUrl: 'file:///C:/private/segment.png' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: 'file:///C:/private/segment.png' }}
     />);
     expect(screen.queryByRole('img', { name: '语义分割结果' })).toBeNull();
     expect(screen.getByText('暂无可用的语义分割结果')).toBeTruthy();
@@ -553,7 +577,7 @@ describe('EvidencePreview', () => {
       slots={[file('scene.png'), null]}
       assetPreviews={['/api/v1/assets/scene/preview', null]}
       onSelectSlot={vi.fn()}
-      presentation={{ module: 'semantic_segmentation', maskUrl: '/api/v1/artifacts/segment-1/content' }}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/segment-1/content' }}
     />);
 
     fireEvent.error(screen.getByRole('img', { name: '语义分割结果' }));
@@ -582,7 +606,8 @@ describe('EvidencePreview', () => {
       onSelectSlot={vi.fn()}
       presentation={{ module: 'object_counting', maskUrl: '/api/v1/artifacts/analysis-1/content' }}
     />);
-    expect(screen.getByText('分析掩膜')).toBeTruthy();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+    expect(screen.queryByText('分析掩膜')).toBeNull();
   });
 
   it('shows one generic frame without describing one automatic upload as temporal', () => {
@@ -624,7 +649,7 @@ describe('EvidencePreview', () => {
       assetPreviews={[null, '/api/v1/assets/slot-two/preview']}
       onSelectSlot={onSelectSlot}
       onRemoveSlot={onRemoveSlot}
-      presentation={{ module: 'object_counting', annotations: [{ label: 'slot two target', imageIndex: 1, box: [0.1, 0.2, 0.3, 0.4] }] }}
+      presentation={{ module: 'change_detection', annotations: [{ label: 'slot two target', imageIndex: 1, box: [0.1, 0.2, 0.3, 0.4] }] }}
     />);
 
     expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(1);

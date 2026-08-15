@@ -168,7 +168,7 @@ describe('TaskArtboard', () => {
           status: 'success',
           summary: '变化完成',
           data: { annotations: [{ label: '变化区域', image_index: 1, box: [0.1, 0.2, 0.3, 0.4] }] },
-          artifacts: [{ artifact_id: 'mask-after', kind: 'change_mask' }],
+          artifacts: [{ artifact_id: 'mask-after', kind: 'change_mask', download_url: '/api/v1/artifacts/mask-after/content' }],
         }],
       },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
@@ -177,7 +177,7 @@ describe('TaskArtboard', () => {
     expect(sources).toHaveLength(2);
     expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-before/preview');
     expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
-    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
+    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('/api/v1/artifacts/mask-after/content');
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 
@@ -193,7 +193,7 @@ describe('TaskArtboard', () => {
         response: '任务完成',
         results: [
           { module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] },
-          { module_name: 'semantic_segmentation', status: 'success', summary: '语义分割完成', data: {}, artifacts: [{ artifact_id: 'segment-output', kind: 'segmentation_mask', media_type: 'image/png' }] },
+          { module_name: 'semantic_segmentation', status: 'success', summary: '语义分割完成', data: {}, artifacts: [{ artifact_id: 'segment-output', kind: 'segmentation_overlay', media_type: 'image/png', download_url: '/api/v1/artifacts/segment-output/content' }] },
         ],
       },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
@@ -201,7 +201,7 @@ describe('TaskArtboard', () => {
     const frames = container.querySelectorAll('.task-evidence-content .evidence-preview-images > .evidence-image-frame');
     expect(frames).toHaveLength(2);
     expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-segmented/preview');
-    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/segment-output/content');
+    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('/api/v1/artifacts/segment-output/content');
     expect(container.querySelector('.task-evidence-content .evidence-mask')).toBeNull();
     expect(container.textContent).not.toContain('asset-unused');
   });
@@ -226,26 +226,27 @@ describe('TaskArtboard', () => {
       assets: [{ asset_id: 'asset-before', role: 'image' }, { asset_id: 'asset-after', role: 'image' }],
       result: { response: '任务完成', results: [
         { module_name: 'semantic_segmentation', status: 'failed', summary: '分割失败', data: {}, artifacts: [] },
-        { module_name: 'change_detection', status: 'success', summary: '变化检测完成', data: {}, artifacts: [{ artifact_id: 'change-mask', kind: 'change_mask' }] },
+        { module_name: 'change_detection', status: 'success', summary: '变化检测完成', data: {}, artifacts: [{ artifact_id: 'change-mask', kind: 'change_mask', download_url: '/api/v1/artifacts/change-mask/content' }] },
       ] },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/change-mask/content');
+    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/artifacts/change-mask/content');
     expect(screen.getByText('变化检测掩膜')).toBeTruthy();
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
 
-  it('prefers successful grounding annotations over a failed semantic result for an automatic task', () => {
+  it('prefers a successful backend grounding overlay over a failed semantic result for an automatic task', () => {
     render(<TaskEvidenceContent snapshot={snapshot({
       state: 'completed', requested_module: null,
       assets: [{ asset_id: 'asset-scene', role: 'image' }],
       result: { response: '任务完成', results: [
         { module_name: 'semantic_segmentation', status: 'failed', summary: '分割失败', data: {}, artifacts: [] },
-        { module_name: 'visual_grounding', status: 'partial', summary: '定位到候选区域', data: { annotations: [{ label: '候选建筑', box: [0.1, 0.2, 0.3, 0.4] }] }, artifacts: [] },
+        { module_name: 'visual_grounding', status: 'partial', summary: '定位到候选区域', data: { bbox: [0.1, 0.2, 0.4, 0.6] }, artifacts: [{ artifact_id: 'grounding-result', kind: 'grounding_overlay', download_url: '/api/v1/artifacts/grounding-result/content' }] },
       ] },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(screen.getByLabelText('候选建筑')).toBeTruthy();
+    expect(screen.getByRole('img', { name: '视觉定位结果' }).getAttribute('src')).toBe('/api/v1/artifacts/grounding-result/content');
+    expect(screen.queryByLabelText('候选建筑')).toBeNull();
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
 

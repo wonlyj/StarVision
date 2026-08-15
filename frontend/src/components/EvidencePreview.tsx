@@ -38,6 +38,7 @@ function previewContextSignature(
       summary: presentation.summary ?? null,
       text: presentation.text ?? null,
       maskUrl: presentation.maskUrl ?? null,
+      resultImageUrl: presentation.resultImageUrl ?? null,
       metrics: (presentation.metrics ?? []).map((metric) => ({ label: metric.label, value: metric.value })),
       annotations: (presentation.annotations ?? []).map((annotation) => ({
         label: annotation.label,
@@ -55,6 +56,7 @@ function previewContextSignature(
       artifacts: (presentation.artifacts ?? []).map((artifact) => ({
         artifactId: artifact.artifact_id,
         kind: artifact.kind,
+        downloadUrl: artifact.download_url ?? null,
         mediaType: artifact.media_type ?? null,
         width: artifact.width ?? null,
         height: artifact.height ?? null,
@@ -170,10 +172,14 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const contextSignature = previewContextSignature(displayMode, slots, assetPreviews, presentation);
   const temporal = displayMode === 'explicit-temporal';
-  const maskUrl = artifactContentUrl(presentation?.maskUrl, apiBaseUrl);
-  const semanticComparison = presentation?.module === 'semantic_segmentation';
-  const maskAlt = presentation?.module === 'change_detection' ? '变化检测掩膜' : '分析掩膜';
-  const layerLabel = presentation?.module === 'change_detection' ? '变化检测掩膜' : '分析掩膜';
+  const changeDetection = presentation?.module === 'change_detection';
+  const resultModule = presentation?.module === 'semantic_segmentation'
+    ? 'semantic_segmentation'
+    : presentation?.resultImageUrl && (presentation.module === 'visual_grounding' || presentation.module === 'object_counting')
+      ? presentation.module
+      : null;
+  const maskUrl = changeDetection ? artifactContentUrl(presentation?.maskUrl, apiBaseUrl) : undefined;
+  const resultImageUrl = resultModule ? artifactContentUrl(presentation?.resultImageUrl, apiBaseUrl) : undefined;
   const populatedSlots = ([0, 1] as const).filter((index) => slots[index] !== null);
   const sourceSlots: Array<[File | null, string, 0 | 1]> = temporal
     ? [[slots[0], '前时相', 0], [slots[1], '后时相', 1]]
@@ -182,7 +188,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         ? populatedSlots.map((index, position) => [slots[index], `输入影像 ${position + 1}`, index])
         : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]]
       : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]];
-  const visibleSlots = semanticComparison ? sourceSlots.slice(0, 1) : sourceSlots;
+  const visibleSlots = resultModule ? sourceSlots.slice(0, 1) : sourceSlots;
   const maskImageIndex = presentation?.module === 'change_detection' && visibleSlots.some(([, , index]) => index === 1)
     ? 1
     : visibleSlots[0][2];
@@ -190,7 +196,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
 
   useEffect(() => setLightbox(null), [contextSignature]);
 
-  return <section className={`evidence-preview evidence-preview--${semanticComparison ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
+  return <section className={`evidence-preview evidence-preview--${resultModule ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
       <div><small>已加载证据</small><strong>{temporal ? '双时相输入影像' : '输入影像'}</strong></div>
     </header>
@@ -200,26 +206,31 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         file={file}
         label={label}
         sourceUrl={assetPreviewUrl(assetPreviews?.[index] ?? undefined, apiBaseUrl)}
-        annotations={(presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : visibleSlots[0][2])) === index)}
-        maskUrl={!semanticComparison && maskUrl && index === maskImageIndex ? maskUrl : undefined}
-        maskAlt={maskAlt}
-        imageAlt={semanticComparison ? '输入影像' : undefined}
+        annotations={changeDetection ? (presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : visibleSlots[0][2])) === index) : []}
+        maskUrl={changeDetection && maskUrl && index === maskImageIndex ? maskUrl : undefined}
+        maskAlt="变化检测掩膜"
+        imageAlt={resultModule ? '输入影像' : undefined}
         onOpenPreview={(src, title) => setLightbox({ src, title })}
         onPreviewUnavailable={closeIfUnavailable}
         activePreviewSrc={lightbox?.src}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
-      {semanticComparison ? <SemanticOutputFrame url={maskUrl} status={presentation.status} summary={presentation.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
+      {resultModule ? <ResultOutputFrame module={resultModule} url={resultImageUrl} status={presentation?.status} summary={presentation?.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
     </div>
-    {!semanticComparison && maskUrl && <p className="evidence-layer-label">{layerLabel}</p>}
+    {changeDetection && maskUrl && <p className="evidence-layer-label">变化检测掩膜</p>}
     {lightbox ? <ImageLightbox {...lightbox} onClose={() => setLightbox(null)} /> : null}
   </section>;
 }
 
-function SemanticOutputFrame({ url, status, summary, onOpenPreview, onPreviewUnavailable }: { url?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
+function ResultOutputFrame({ module, url, status, summary, onOpenPreview, onPreviewUnavailable }: { module: 'semantic_segmentation' | 'visual_grounding' | 'object_counting'; url?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
   const [outputFailed, setOutputFailed] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
+  const resultTitle = module === 'semantic_segmentation'
+    ? '语义分割结果'
+    : module === 'visual_grounding'
+      ? '视觉定位结果'
+      : '目标计数结果';
 
   useEffect(() => {
     setOutputFailed(false);
@@ -229,20 +240,20 @@ function SemanticOutputFrame({ url, status, summary, onOpenPreview, onPreviewUna
   }, [url, onPreviewUnavailable]);
 
   const fallback = outputFailed
-    ? '语义分割结果加载失败'
+    ? `${resultTitle}加载失败`
     : status === 'failed'
-      ? '语义分割未生成可用结果'
-      : '暂无可用的语义分割结果';
+      ? `${resultTitle.replace('结果', '')}未生成可用结果`
+      : `暂无可用的${resultTitle}`;
 
   return <figure className="evidence-image-frame evidence-result-frame">
     <div className="evidence-image-viewport">
       <div className="evidence-image-stage" data-image-fit="contain">
         {url && !outputFailed
-          ? <><img className="evidence-result-image" src={url} alt="语义分割结果" onLoad={() => setLoadedSrc(url)} onError={() => { setLoadedSrc(null); setOutputFailed(true); onPreviewUnavailable(url); }} />{loadedSrc === url ? <button type="button" className="evidence-zoom-trigger" aria-label="放大语义分割结果" onClick={(event) => { event.currentTarget.focus(); onOpenPreview(url, '语义分割结果'); }} /> : null}</>
+          ? <><img className="evidence-result-image" src={url} alt={resultTitle} onLoad={() => setLoadedSrc(url)} onError={() => { setLoadedSrc(null); setOutputFailed(true); onPreviewUnavailable(url); }} />{loadedSrc === url ? <button type="button" className="evidence-zoom-trigger" aria-label={`放大${resultTitle}`} onClick={(event) => { event.currentTarget.focus(); onOpenPreview(url, resultTitle); }} /> : null}</>
           : <div className="evidence-image-fallback evidence-result-fallback"><span>{fallback}</span></div>}
       </div>
     </div>
-    <figcaption><b>模型输出</b><span>{summary || '语义分割结果'}</span></figcaption>
+    <figcaption><b>模型输出</b><span>{summary || resultTitle}</span></figcaption>
   </figure>;
 }
 

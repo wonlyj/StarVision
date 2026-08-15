@@ -12,7 +12,7 @@
 | `home-task.test.ts` | 验证快捷任务与模块提示映射。 |
 | `task-state.ts` | 任务快照与 SSE 事件的状态折叠、终态识别和状态文案。 |
 | `task-state.test.ts` | 验证事件去重、状态迁移和终态规则。 |
-| `result-presentation.ts` | 将后端标准 `ModuleResult` 映射为浏览器安全的文字、指标、标注和 artifact URL。 |
+| `result-presentation.ts` | 将后端标准 `ModuleResult` 映射为文字、指标与可信 artifact `download_url`；定位、计数和语义分割使用后端结果图，变化检测保留独立掩膜/标注。 |
 | `result-presentation.test.ts` | 验证八模块输出映射、掩膜、框点和统计。 |
 | `layout.ts` | 根据浏览器宽度计算三栏工作台布局模式和列宽。 |
 | `layout.test.ts` | 验证宽屏、紧凑和堆叠布局阈值。 |
