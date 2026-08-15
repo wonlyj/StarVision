@@ -188,6 +188,7 @@ describe('StarVision API client', () => {
     expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({
           content: '比较两期港区影像',
           client_request_id: 'req-1',
+          response_language: 'auto',
           assets: [
             { asset_id: 'ast_before', role: 'image_t1' },
             { asset_id: 'ast_after', role: 'image_t2' },

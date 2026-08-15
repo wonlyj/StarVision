@@ -18,6 +18,7 @@ export interface CreateTaskInput {
   content: string;
   assets: AssetReference[];
   clientRequestId: string;
+  responseLanguage?: 'auto' | 'zh' | 'en';
 }
 
 export interface TaskAccepted {
@@ -284,6 +285,7 @@ export async function createMessageTask(config: ApiConfig, input: CreateTaskInpu
       content: input.content,
       assets: input.assets,
       client_request_id: input.clientRequestId,
+      response_language: input.responseLanguage ?? 'auto',
     }),
   });
   return parseResponse<TaskAccepted>(response);

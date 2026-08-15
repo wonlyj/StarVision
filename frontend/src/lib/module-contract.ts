@@ -37,10 +37,9 @@ const moduleForms: Record<ModuleName, ModuleForm> = {
   change_detection: {
     evidenceMode: 'temporal',
     fields: [
-      { name: 'return_mask_image', label: '返回掩膜图', type: 'boolean', required: false, defaultValue: true },
       { name: 'confidence_threshold', label: '置信度阈值', type: 'number', required: false, minimum: 0, maximum: 1, defaultValue: 0.5 },
     ],
-    defaults: { return_mask_image: true, confidence_threshold: 0.5 },
+    defaults: { confidence_threshold: 0.5 },
   },
   change_captioning: {
     evidenceMode: 'temporal',
@@ -61,13 +60,6 @@ const moduleForms: Record<ModuleName, ModuleForm> = {
   visual_qa: {
     evidenceMode: 'single',
     fields: [
-      {
-        name: 'question_type',
-        label: '问题类型',
-        type: 'string',
-        required: false,
-        enum: ['object_category', 'presence', 'quantity', 'color', 'shape', 'size', 'position', 'direction', 'scene', 'reasoning'],
-      },
       { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
     ],
     defaults: { language: 'zh' },
@@ -82,16 +74,15 @@ const moduleForms: Record<ModuleName, ModuleForm> = {
     fields: [
       { name: 'object_type', label: '目标类型', type: 'string', required: true },
       { name: 'region', label: '指定区域', type: 'string', required: false },
-      { name: 'counting_mode', label: '计数模式', type: 'string', required: false, enum: ['overall', 'regional', 'with_reasoning'], defaultValue: 'overall' },
     ],
-    defaults: { counting_mode: 'overall' },
+    defaults: {},
   },
   scene_classification: {
     evidenceMode: 'single',
     fields: [
-      { name: 'top_k', label: '候选类别数量', type: 'integer', required: false, minimum: 1, maximum: 10, defaultValue: 5 },
+      { name: 'top_k', label: '候选类别数量', type: 'integer', required: false, minimum: 1, maximum: 10, defaultValue: 1 },
     ],
-    defaults: { top_k: 5 },
+    defaults: { top_k: 1 },
   },
   semantic_segmentation: {
     evidenceMode: 'single',
