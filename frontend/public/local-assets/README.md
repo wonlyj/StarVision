@@ -22,6 +22,10 @@
 | `composer-send.png` | 输入框发送任务操作图标。 |
 | `right-background.png` | 右侧影像与证据栏目背景。 |
 | `evidence-card-background.png` | 右侧证据卡背景插图。 |
+| `evidence.png` | 证据优先视觉插图备用素材。 |
+| `right-floor.png` | 右侧证据栏地面网格备用素材。 |
+| `current-step.png` | 任务当前步骤横幅备用素材。 |
+| `checkmark.png` | 步骤完成状态图标备用素材。 |
 | `upload-icon.png` | 影像上传空状态图标。 |
 | `info.png` | 任务提示信息图标。 |
 | `status-dot.png` | 服务或任务状态圆点。 |

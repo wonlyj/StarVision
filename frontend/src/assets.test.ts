@@ -6,10 +6,10 @@ describe('local visual assets', () => {
     expect(localAssets.evidenceCardBackground).toBe('/local-assets/evidence-card-background.png');
   });
 
-  it('does not expose unreferenced legacy artwork', () => {
-    expect(localAssets).not.toHaveProperty('evidence');
-    expect(localAssets).not.toHaveProperty('rightFloor');
-    expect(localAssets).not.toHaveProperty('currentStep');
-    expect(localAssets).not.toHaveProperty('checkmark');
+  it('keeps the four restored design assets available from the registry', () => {
+    expect(localAssets.evidence).toBe('/local-assets/evidence.png');
+    expect(localAssets.rightFloor).toBe('/local-assets/right-floor.png');
+    expect(localAssets.currentStep).toBe('/local-assets/current-step.png');
+    expect(localAssets.checkmark).toBe('/local-assets/checkmark.png');
   });
 });
