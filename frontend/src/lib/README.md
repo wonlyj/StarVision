@@ -6,14 +6,14 @@
 | --- | --- |
 | `api.ts` | v1 REST/SSE 客户端、DTO、Cookie 会话、错误信封与受控请求头。 |
 | `api.test.ts` | 验证会话、任务、上传、模块执行、SSE 分帧与错误处理。 |
-| `module-contract.ts` | 八模块表单字段、参数校验、单/双时相证据角色映射。 |
+| `module-contract.ts` | 八模块公开 Web 表单字段、参数校验、单/双时相证据角色映射；不暴露已退役 Web 参数。 |
 | `module-contract.test.ts` | 验证字段类型、默认值、范围、枚举和必填参数。 |
 | `home-task.ts` | 首页快捷任务定义、八模块入口数据和变化任务本地路由提示。 |
 | `home-task.test.ts` | 验证快捷任务与模块提示映射。 |
 | `task-state.ts` | 任务快照与 SSE 事件的状态折叠、终态识别和状态文案。 |
 | `task-state.test.ts` | 验证事件去重、状态迁移和终态规则。 |
 | `result-presentation.ts` | 将后端标准 `ModuleResult` 映射为文字、指标与可信 artifact `download_url`；定位、计数和语义分割使用后端结果图，变化检测保留独立掩膜/标注。 |
-| `result-presentation.test.ts` | 验证八模块输出映射、掩膜、框点和统计。 |
+| `result-presentation.test.ts` | 验证八模块输出映射、后端 Overlay Artifact、变化检测掩膜和结构化统计。 |
 | `layout.ts` | 根据浏览器宽度计算三栏工作台布局模式和列宽。 |
 | `layout.test.ts` | 验证宽屏、紧凑和堆叠布局阈值。 |
 | `viewport.ts` | 计算画板缩放与视口变换，避免浏览器缩放导致界面拉伸。 |

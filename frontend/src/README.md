@@ -14,5 +14,6 @@
 | `components/` | 可复用页面组件；详见 [components/README.md](./components/README.md)。 |
 | `lib/` | API、模块合同与纯业务工具；详见 [lib/README.md](./lib/README.md)。 |
 
-不要在组件中直接写服务器本机路径、Base64 图像或未注册静态文件 URL。资产与结果图分别必须通过
-受控 `/api/v1/assets/.../preview`、`/api/v1/artifacts/.../content` 路径访问。
+不要在组件中直接写服务器本机路径、Base64 图像或未注册静态文件 URL。资产使用后端
+`preview_url`，结果图使用 `artifacts[].download_url`。视觉定位、目标计数和语义分割不得在
+浏览器中根据坐标或掩膜数据重新绘制；变化检测保留独立的掩膜对照逻辑。

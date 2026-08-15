@@ -12,10 +12,14 @@ StarVision 是独立的 React + TypeScript 前端，提供新建遥感任务、�
 - 八模块任务：change_detection、change_captioning、image_captioning、visual_qa、
   visual_grounding、object_counting、scene_classification、semantic_segmentation。
 - 受控资产上传、本地 Object URL 即时预览，上传成功后切换到 API 返回的受控 preview URL。
-- auto 仅把自然语言作为 Conversation Message 提交；显式模块依据模块契约提交任务。
+- auto 把自然语言和 `response_language=auto|zh|en` 作为 Conversation Message 提交；
+  显式模块依据公开 Web 契约提交任务。
 - 任务页用快照与 SSE 驱动，支持 Last-Event-ID 续连、最终快照回读和取消。
-- 结果页只消费后端 ModuleResult：module_name、status、summary、data、artifacts；
-  支持文字、指标、Top-K、框/点标注和安全 artifact 掩膜。
+- 结果页只消费后端 ModuleResult：module_name、status、summary、data、artifacts。
+- `visual_grounding`、`object_counting` 和 `semantic_segmentation` 直接展示
+  `artifacts[].download_url` 指向的 `grounding_overlay`、`counting_overlay` 和
+  `segmentation_overlay`，浏览器不重新绘制定位框、计数框或分割掩膜。
+- `change_detection` 保持独立展示逻辑，可以将后端 `change_mask` 与双时相输入对照显示。
 
 ## 统一工作台行为
 
@@ -25,11 +29,24 @@ StarVision 是独立的 React + TypeScript 前端，提供新建遥感任务、�
 - 资源舱展示后端返回的真实 modules，以及当前本地待上传证据、当前会话证据和当前任务证据；
   历史任务按需懒加载。后端目前没有全局资产 list 接口，因此资源舱不是跨任务的素材复用库。
 - auto 模式根据用户实际上传的 1 或 2 份证据显示通用输入；显式双时相模块明确标记“前时相”和
-  “后时相”。semantic_segmentation 的输入预览和语义分割输出并排展示。
+  “后时相”。semantic_segmentation 将输入预览和后端 `segmentation_overlay` 并排展示。
 - 已成功加载的输入影像和 semantic_segmentation 输出可以点击打开 lightbox，按 Escape 关闭。
 - “新建”和“重新分析”只重置前端当前工作状态，不删除后端历史任务。
 
 ## 本地启动
+
+Windows 队员可以在仓库根目录双击
+[`启动StarVision真实模型.cmd`](../启动StarVision真实模型.cmd)，一次启动 API、Real Worker 和前端。
+启动器依次使用显式 `-PythonExe`、项目 `.venv`、`STARVISION_PYTHON` 或当前 PATH 中的 `python`，
+不依赖固定盘符、用户名、桌面目录或 Conda 安装路径。首次使用前可执行：
+
+~~~powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/launch-starvision-real.ps1 -ValidateOnly
+~~~
+
+完整一键启动要求当前 Python 环境已经安装项目后端依赖，并且真实模型配置与权重可用。
+
+也可以分别启动前端：
 
 在仓库根目录启动前端：
 
@@ -51,13 +68,25 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。
 | --- | --- | --- |
 | 会话恢复/创建 | GET /api/v1/sessions/current；POST /api/v1/sessions | 首先恢复，仅 401/404 时创建 |
 | 上传影像 | POST /api/v1/assets | 返回受控 preview URL |
-| 自动路由任务 | POST /api/v1/conversations/{conversation_id}/messages | 不在浏览器猜测模块 |
+| 自动路由任务 | POST /api/v1/conversations/{conversation_id}/messages | 携带 `response_language`，不在浏览器猜测模块 |
 | 显式模块任务 | POST /api/v1/modules/{module_name}/executions | 提交前校验模块参数与单/双时相证据 |
 | 获取状态/结果 | GET /api/v1/tasks/{task_id} | SSE 结束或终态后仍回读权威快照 |
 | 任务事件 | GET /api/v1/tasks/{task_id}/events | 使用 Last-Event-ID 断线续连 |
 | 取消任务 | POST /api/v1/tasks/{task_id}/cancel | 终态/取消态不再续连 |
 
 前端不直接调用模型，不展示服务器本机路径或 Base64，也不使用已废弃的 model-test 接口。
+
+## PR #46 / PR #47 后的 Web 契约
+
+- Web 请求不再发送 `return_mask_image`、`question_type`、`counting_mode`；这些字段即使仍存在于
+  独立模块内部 Schema，也不属于 Web API。
+- 自动路由请求携带 `response_language=auto|zh|en`。
+- `scene_classification.top_k` 默认值为 `1`。
+- 定位、计数和语义分割结果图只读取后端 Artifact 的 `download_url`，不根据结构化坐标或类别数据
+  在浏览器中重新绘制。
+- 完整公开参数和结果 Artifact 类型以
+  [`backend/openapi-v1.json`](../backend/openapi-v1.json) 与
+  [`docs/api-request-mapping.md`](../docs/api-request-mapping.md) 为准。
 
 ## 验证
 
