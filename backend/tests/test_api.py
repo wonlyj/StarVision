@@ -111,6 +111,32 @@ def test_task_http_lifecycle_and_sse_resume(tmp_path):
         assert "event: task_cancelled" in events.text
 
 
+def test_message_persists_explicit_response_language(tmp_path):
+    """An auto-routed task retains the frontend's output-language choice."""
+    app = _development_app(tmp_path)
+    with TestClient(app) as client:
+        conversation_id, asset_id = _prepare_task_resources(
+            client,
+            "session-language",
+        )
+        created = client.post(
+            f"/api/v1/conversations/{conversation_id}/messages",
+            headers={"X-Session-ID": "session-language"},
+            json={
+                "content": "Describe this remote-sensing image",
+                "assets": [{"asset_id": asset_id, "role": "image"}],
+                "client_request_id": "language-zh-1",
+                "response_language": "zh",
+            },
+        ).json()
+        snapshot = client.get(
+            created["snapshot_url"],
+            headers={"X-Session-ID": "session-language"},
+        ).json()
+
+    assert snapshot["parameters"] == {"response_language": "zh"}
+
+
 def test_task_resources_are_hidden_from_other_sessions(tmp_path):
     """A task ID does not bypass the session ownership boundary."""
     app = _development_app(tmp_path)

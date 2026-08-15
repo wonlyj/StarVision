@@ -19,6 +19,8 @@
 | 入口 | 用途 |
 | --- | --- |
 | [`interface-spec.md`](interface-spec.md) | `BaseModule` 接口契约 |
+| [`api-request-mapping.md`](api-request-mapping.md) | 八模块 Web 请求参数、输出语言与结果图像展示约定 |
+| [`runtime-visualization-and-color-filtering.md`](runtime-visualization-and-color-filtering.md) | 分割预览、框选结果图、计数颜色条件与前端消费约定 |
 | [`coding-standards.md`](coding-standards.md) | 编码、测试、路径和提交规范 |
 | [`compliance-checklist.md`](compliance-checklist.md) | 提交与交付前检查 |
 | [`git-management.md`](git-management.md) | 分支、权重发布、删除同步和审查规则 |

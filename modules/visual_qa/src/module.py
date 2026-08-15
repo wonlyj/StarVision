@@ -22,6 +22,7 @@ from modules.visual_qa.src.utils import (
 )
 from shared.mllm_runtime import get_shared_mllm_handle
 from shared.generation import generate_with_model
+from shared.text_localization import localize_generated_text
 
 
 logger = logging.getLogger(__name__)
@@ -225,6 +226,14 @@ class VisualQAModule(BaseModule):
             raw_outputs,
             getattr(self.model, "processor", None),
             input_token_count=input_count,
+        )
+        language = str(
+            inputs.get("language") or self.config.get("language", "zh")
+        )
+        answer = localize_generated_text(
+            answer,
+            language,
+            self.model,
         )
         refusal = should_refuse(answer)
         confidence = 0.35 if refusal else 0.80

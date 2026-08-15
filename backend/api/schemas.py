@@ -20,6 +20,7 @@ class CreateMessageRequest(BaseModel):
     content: str = Field(min_length=1, max_length=8000)
     assets: List[AssetReference] = Field(default_factory=list, max_length=2)
     client_request_id: str = Field(min_length=1, max_length=128)
+    response_language: Literal["auto", "zh", "en"] = "auto"
 
 
 class TaskAcceptedResponse(BaseModel):

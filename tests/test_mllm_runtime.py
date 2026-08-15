@@ -10,6 +10,7 @@ from shared.mllm_runtime import (
     clear_shared_mllm_runtimes,
     get_shared_mllm_runtime,
 )
+from shared.text_localization import localize_generated_text
 from shared.generation import generate_with_model, prepare_generation_inputs
 
 
@@ -79,6 +80,44 @@ class FakeBackend:
 
     def unload_base(self, model, processor):
         self.events.append(("unload_base",))
+
+
+class TranslationModel(FakeModel):
+    def generate(self, *args, **kwargs):
+        self.generate_calls.append((self.active_adapter, args, kwargs))
+        return [[10, 11, 21, 22]]
+
+
+class TranslationProcessor:
+    def apply_chat_template(
+        self,
+        messages,
+        tokenize=False,
+        add_generation_prompt=True,
+    ):
+        assert "Do not add or remove facts" in messages[0]["content"]
+        assert "Translate into Simplified Chinese" in messages[1]["content"]
+        return "<translation-prompt>"
+
+    def __call__(self, *, text, return_tensors, padding):
+        assert text == ["<translation-prompt>"]
+        assert return_tensors == "pt"
+        assert padding is True
+        return {"input_ids": [[10, 11]]}
+
+    def decode(self, token_ids, skip_special_tokens=True):
+        assert list(token_ids) == [21, 22]
+        return "道路旁出现了一栋新建筑。"
+
+
+class TranslationBackend(FakeBackend):
+    def __init__(self):
+        super().__init__()
+        self.model = TranslationModel()
+
+    def load_base(self, spec, precision):
+        self.events.append(("load_base", precision))
+        return self.model, TranslationProcessor()
 
 
 @pytest.fixture(autouse=True)
@@ -206,6 +245,24 @@ def test_base_session_temporarily_disables_adapter(tmp_path):
     with runtime.session() as session:
         assert session.adapter_name is None
         assert session.model.active_adapter is None
+
+
+def test_handle_translates_with_base_model_and_no_task_adapter(tmp_path):
+    backend = TranslationBackend()
+    runtime = SharedMLLMRuntime(
+        MLLMRuntimeSpec.from_config(runtime_config()),
+        backend=backend,
+    )
+    handle = runtime.handle("caption", str(tmp_path / "caption"))
+
+    translated = localize_generated_text(
+        "A new building appears beside the road.",
+        "zh",
+        handle,
+    )
+
+    assert translated == "道路旁出现了一栋新建筑。"
+    assert backend.model.generate_calls[0][0] is None
 
 
 def test_unload_is_rejected_during_active_session():

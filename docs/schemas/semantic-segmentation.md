@@ -29,6 +29,8 @@
     "module_version": {"type": "string"},
     "inference_time_ms": {"type": "number"},
     "mask_png_base64": {"type": "string"},
+    "preview_png_base64": {"type": "string"},
+    "overlay_png_base64": {"type": "string"},
     "mask_width": {"type": "integer", "minimum": 1},
     "mask_height": {"type": "integer", "minimum": 1},
     "classes": {
@@ -50,7 +52,7 @@
   },
   "allOf": [{
     "if": {"properties": {"status": {"const": "success"}}},
-    "then": {"required": ["mask_png_base64", "mask_width", "mask_height", "classes", "label_map_id"]},
+    "then": {"required": ["mask_png_base64", "preview_png_base64", "overlay_png_base64", "mask_width", "mask_height", "classes", "label_map_id"]},
     "else": {"required": ["error", "error_type"]}
   }]
 }

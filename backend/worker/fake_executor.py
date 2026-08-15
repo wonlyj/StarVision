@@ -79,7 +79,7 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
     results: Dict[str, Dict[str, Any]] = {
         "change_detection": {
             "change_mask_data": {
-                "mask_image_base64": _PNG_1X1_BASE64,
+                "mask_base64": _PNG_1X1_BASE64,
                 "shape": [1, 1],
                 "classes": [0, 1],
             },
@@ -108,6 +108,10 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "bbox_type": "horizontal",
             "iou_confidence": 1.0,
             "is_unique_target": True,
+            "referring_expression": parameters.get(
+                "referring_expression", "target"
+            ),
+            "annotated_image_base64": _PNG_1X1_BASE64,
         },
         "object_counting": {
             "count": 1,
@@ -115,6 +119,13 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "confidence": 1.0,
             "counting_mode": parameters.get("counting_mode", "overall"),
             "detection_details": [],
+            "applied_attribute_filters": parameters.get(
+                "attribute_filters", {}
+            ),
+            "applied_region_bbox": parameters.get("region_bbox"),
+            "inference_strategy": "direct",
+            "processed_tiles": 1,
+            "annotated_image_base64": _PNG_1X1_BASE64,
         },
         "scene_classification": {
             "label": "harbor",
@@ -125,10 +136,17 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
         },
         "semantic_segmentation": {
             "mask_png_base64": _PNG_1X1_BASE64,
+            "preview_png_base64": _PNG_1X1_BASE64,
+            "overlay_png_base64": _PNG_1X1_BASE64,
             "width": 1,
             "height": 1,
             "class_statistics": [],
             "label_map_id": "isprs-potsdam-6class-v1",
         },
     }
+    if (
+        module_name == "object_counting"
+        and parameters.get("region_bbox") is None
+    ):
+        results[module_name].pop("applied_region_bbox", None)
     return {**common, **results[module_name]}

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any, Dict, Mapping, Tuple
 
 from backend.domain.errors import InvalidModuleRequest
+from shared.attribute_filters import SUPPORTED_COLOR_FILTERS
+from shared.object_labels import normalize_object_type
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,6 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="检测两期遥感影像中的像素级变化和变化对象。",
         required_asset_roles=("image_t1", "image_t2"),
         optional_parameters={
-            "return_mask_image": {"type": "boolean", "default": True},
             "confidence_threshold": {
                 "type": "number",
                 "minimum": 0.0,
@@ -55,6 +57,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
             },
         },
         result_artifact_kinds=("change_mask",),
+        input_schema_version="1.1",
     ),
     "change_captioning": ModuleCapability(
         name="change_captioning",
@@ -87,16 +90,9 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         required_asset_roles=("image",),
         required_parameters=("question",),
         optional_parameters={
-            "question_type": {
-                "type": "string",
-                "enum": [
-                    "object_category", "presence", "quantity", "color",
-                    "shape", "size", "position", "direction", "scene",
-                    "reasoning",
-                ],
-            },
             "language": {"type": "string", "enum": ["zh", "en"], "default": "zh"},
         },
+        input_schema_version="1.1",
     ),
     "visual_grounding": ModuleCapability(
         name="visual_grounding",
@@ -104,6 +100,7 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="根据文本指代表达定位遥感影像中的目标。",
         required_asset_roles=("image",),
         required_parameters=("referring_expression",),
+        result_artifact_kinds=("grounding_overlay",),
     ),
     "object_counting": ModuleCapability(
         name="object_counting",
@@ -113,12 +110,27 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         required_parameters=("object_type",),
         optional_parameters={
             "region": {"type": "string"},
-            "counting_mode": {
-                "type": "string",
-                "enum": ["overall", "regional", "with_reasoning"],
-                "default": "overall",
+            "region_bbox": {
+                "type": "array",
+                "items": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                "minItems": 4,
+                "maxItems": 4,
+            },
+            "attribute_filters": {
+                "type": "object",
+                "properties": {
+                    "color": {
+                        "type": "string",
+                        "enum": list(SUPPORTED_COLOR_FILTERS),
+                    },
+                },
+                "required": ["color"],
+                "additionalProperties": False,
             },
         },
+        result_artifact_kinds=("counting_overlay",),
+        input_schema_version="1.2",
+        output_schema_version="1.1",
     ),
     "scene_classification": ModuleCapability(
         name="scene_classification",
@@ -126,15 +138,20 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
         description="对遥感影像进行 NWPU-RESISC45 场景分类。",
         required_asset_roles=("image",),
         optional_parameters={
-            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5},
+            "top_k": {"type": "integer", "minimum": 1, "maximum": 10, "default": 1},
         },
+        input_schema_version="1.1",
     ),
     "semantic_segmentation": ModuleCapability(
         name="semantic_segmentation",
         display_name="语义分割",
         description="生成 ISPRS Potsdam 六类地物语义分割结果。",
         required_asset_roles=("image",),
-        result_artifact_kinds=("segmentation_mask",),
+        result_artifact_kinds=(
+            "segmentation_mask",
+            "segmentation_preview",
+            "segmentation_overlay",
+        ),
     ),
 }
 
@@ -194,6 +211,23 @@ def validate_direct_request(
             normalized[name] = _validate_value(name, parameters[name], contract)
         elif "default" in contract:
             normalized[name] = contract["default"]
+    if capability.name == "object_counting":
+        normalized["object_type"] = normalize_object_type(
+            normalized["object_type"]
+        )
+        region_bbox = normalized.get("region_bbox")
+        normalized["counting_mode"] = (
+            "regional"
+            if region_bbox is not None or normalized.get("region")
+            else "overall"
+        )
+        if region_bbox is not None and (
+            region_bbox[2] <= region_bbox[0]
+            or region_bbox[3] <= region_bbox[1]
+        ):
+            raise InvalidModuleRequest(
+                "region_bbox must satisfy x2 > x1 and y2 > y1"
+            )
     return normalized
 
 
@@ -208,8 +242,43 @@ def _validate_value(name: str, value: Any, contract: Mapping[str, Any]) -> Any:
         valid = isinstance(value, int) and not isinstance(value, bool)
     elif expected == "number":
         valid = isinstance(value, (int, float)) and not isinstance(value, bool)
+        if valid and isinstance(value, float) and not math.isfinite(value):
+            valid = False
+    elif expected == "object":
+        valid = isinstance(value, Mapping)
+    elif expected == "array":
+        valid = isinstance(value, (list, tuple))
     if not valid:
         raise InvalidModuleRequest(f"Invalid value for parameter: {name}")
+    if expected == "object":
+        properties = contract.get("properties", {})
+        required = contract.get("required", [])
+        missing = [key for key in required if key not in value]
+        if missing:
+            raise InvalidModuleRequest(
+                f"Missing required nested parameter: {name}.{missing[0]}"
+            )
+        if contract.get("additionalProperties") is False:
+            unknown = sorted(set(value) - set(properties))
+            if unknown:
+                raise InvalidModuleRequest(
+                    f"Undeclared nested parameter: {name}.{unknown[0]}"
+                )
+        return {
+            key: _validate_value(f"{name}.{key}", item, properties[key])
+            for key, item in value.items()
+            if key in properties
+        }
+    if expected == "array":
+        if "minItems" in contract and len(value) < contract["minItems"]:
+            raise InvalidModuleRequest(f"Too few items for parameter: {name}")
+        if "maxItems" in contract and len(value) > contract["maxItems"]:
+            raise InvalidModuleRequest(f"Too many items for parameter: {name}")
+        item_contract = contract.get("items", {})
+        return [
+            _validate_value(f"{name}[{index}]", item, item_contract)
+            for index, item in enumerate(value)
+        ]
     if "enum" in contract and value not in contract["enum"]:
         raise InvalidModuleRequest(f"Invalid enum value for parameter: {name}")
     if "minimum" in contract and value < contract["minimum"]:
