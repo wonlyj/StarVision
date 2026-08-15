@@ -25,7 +25,7 @@
 Run:
 
 ```powershell
-rg -n --fixed-strings "evidence.png|right-floor.png|current-step.png|checkmark.png|localAssets.evidence|localAssets.rightFloor|localAssets.currentStep|localAssets.checkmark" frontend -g '!frontend/node_modules/**' -g '!frontend/dist/**' -g '!frontend/.pytest_cache/**'
+rg -n -e 'evidence\.png' -e 'right-floor\.png' -e 'current-step\.png' -e 'checkmark\.png' -e 'localAssets\.evidence\b' -e 'localAssets\.rightFloor\b' -e 'localAssets\.currentStep\b' -e 'localAssets\.checkmark\b' frontend -g '!frontend/node_modules/**' -g '!frontend/dist/**' -g '!frontend/.pytest_cache/**'
 ```
 
 Expected: the only matches are the four registry values in `frontend/src/assets.ts`.
@@ -113,7 +113,7 @@ Run:
 
 ```powershell
 npm --prefix frontend test -- --run src/assets.test.ts
-rg -n --fixed-strings "evidence.png|right-floor.png|current-step.png|checkmark.png|localAssets.evidence|localAssets.rightFloor|localAssets.currentStep|localAssets.checkmark" frontend -g '!frontend/node_modules/**' -g '!frontend/dist/**' -g '!frontend/.pytest_cache/**'
+rg -n -e 'evidence\.png' -e 'right-floor\.png' -e 'current-step\.png' -e 'checkmark\.png' -e 'localAssets\.evidence\b' -e 'localAssets\.rightFloor\b' -e 'localAssets\.currentStep\b' -e 'localAssets\.checkmark\b' frontend -g '!frontend/node_modules/**' -g '!frontend/dist/**' -g '!frontend/.pytest_cache/**'
 ```
 
 Expected: the test passes and the scan returns no matches.
