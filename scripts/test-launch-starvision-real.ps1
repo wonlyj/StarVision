@@ -31,9 +31,11 @@ Assert-True ($cmdText -match 'scripts\\launch-starvision-real\.ps1') 'CMD launch
 Assert-True ($launcherText -match '\[int\]\$ApiPort') 'Launcher must support an isolated API port for smoke tests.'
 Assert-True ($launcherText -match '\[int\]\$FrontendPort') 'Launcher must support an isolated frontend port for smoke tests.'
 Assert-True ($launcherText -match '\[switch\]\$SmokeTest') 'Launcher must provide a self-cleaning smoke-test mode.'
+Assert-True ($launcherText -notmatch "'-Command'") 'Launcher must not interpolate paths into PowerShell command strings.'
+Assert-True ($launcherText -match 'Start-Process\s+-FilePath\s+\$resolvedPython') 'Launcher must pass the Python executable directly to Start-Process.'
 
 $pythonCommand = Get-Command python -ErrorAction Stop
-$validationOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcherPath -ValidateOnly -PythonExe $pythonCommand.Source -ApiPort 18080 -FrontendPort 15173 2>&1
+$validationOutput = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $launcherPath -ValidateOnly -PythonExe $pythonCommand.Source -ApiPort 18080 -FrontendPort 15173 -RuntimeDataPath ".tmp/launcher'path" 2>&1
 Assert-True ($LASTEXITCODE -eq 0) "ValidateOnly must exit successfully. Output: $($validationOutput -join [Environment]::NewLine)"
 Assert-True (($validationOutput -join [Environment]::NewLine) -match 'Validation completed successfully') 'ValidateOnly must report successful validation.'
 Assert-True (($validationOutput -join [Environment]::NewLine) -match 'http://127\.0\.0\.1:18080') 'ValidateOnly must report the selected API URL.'

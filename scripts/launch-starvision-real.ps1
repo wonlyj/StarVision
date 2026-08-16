@@ -247,24 +247,31 @@ if ($SmokeTest) {
     exit 0
 }
 
-$apiCommand = @"
-`$env:STARVISION_BACKEND_DATA_ROOT = '$RuntimeDataPath'
-`$env:STARVISION_BACKEND_ALLOWED_ORIGINS = '$frontendUrl'
-& '$resolvedPython' -m uvicorn backend.api.main:app --host 127.0.0.1 --port $ApiPort
-"@
-$workerCommand = @"
-`$env:STARVISION_BACKEND_DATA_ROOT = '$RuntimeDataPath'
-`$env:STARVISION_CODE_IDENTITY = '$codeIdentity'
-& '$resolvedPython' -m backend.worker.main --mode real --config configs/default.yaml
-"@
-$frontendCommand = @"
-`$env:VITE_API_PROXY_TARGET = '$apiUrl'
-npm.cmd run dev -- --host 127.0.0.1 --port $FrontendPort --strictPort
-"@
+$previousDataRoot = $env:STARVISION_BACKEND_DATA_ROOT
+$previousOrigins = $env:STARVISION_BACKEND_ALLOWED_ORIGINS
+$previousCodeIdentity = $env:STARVISION_CODE_IDENTITY
+$previousProxyTarget = $env:VITE_API_PROXY_TARGET
 
-Start-Process -FilePath powershell.exe -WorkingDirectory $projectRoot -ArgumentList @('-NoExit', '-NoProfile', '-Command', $apiCommand)
-Start-Process -FilePath powershell.exe -WorkingDirectory $projectRoot -ArgumentList @('-NoExit', '-NoProfile', '-Command', $workerCommand)
-Start-Process -FilePath powershell.exe -WorkingDirectory $frontendRoot -ArgumentList @('-NoExit', '-NoProfile', '-Command', $frontendCommand)
+try {
+    # Start-Process inherits the current environment at process creation time.
+    # Passing executable paths and arguments separately avoids quoting paths into
+    # a second PowerShell command string.
+    $env:STARVISION_BACKEND_DATA_ROOT = $RuntimeDataPath
+    $env:STARVISION_BACKEND_ALLOWED_ORIGINS = $frontendUrl
+    Start-Process -FilePath $resolvedPython -WorkingDirectory $projectRoot -ArgumentList @('-m', 'uvicorn', 'backend.api.main:app', '--host', '127.0.0.1', '--port', "$ApiPort")
+
+    $env:STARVISION_CODE_IDENTITY = $codeIdentity
+    Start-Process -FilePath $resolvedPython -WorkingDirectory $projectRoot -ArgumentList @('-m', 'backend.worker.main', '--mode', 'real', '--config', 'configs/default.yaml')
+
+    $env:VITE_API_PROXY_TARGET = $apiUrl
+    Start-Process -FilePath $npmCommand.Source -WorkingDirectory $frontendRoot -ArgumentList @('run', 'dev', '--', '--host', '127.0.0.1', '--port', "$FrontendPort", '--strictPort')
+}
+finally {
+    $env:STARVISION_BACKEND_DATA_ROOT = $previousDataRoot
+    $env:STARVISION_BACKEND_ALLOWED_ORIGINS = $previousOrigins
+    $env:STARVISION_CODE_IDENTITY = $previousCodeIdentity
+    $env:VITE_API_PROXY_TARGET = $previousProxyTarget
+}
 
 Write-Host 'Started API, real Worker, and frontend in separate windows.' -ForegroundColor Green
 Write-Host "Frontend: $frontendUrl"
