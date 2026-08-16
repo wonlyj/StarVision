@@ -100,7 +100,7 @@ describe('ResourceBay', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('URL', TestURL);
 
-    render(<ResourceBay modules={[]} evidence={[{ assetId: 'asset-1', role: 'image', previewUrl: 'http://api.test/api/v1/assets/asset-1/preview', persisted: true }]} developmentSessionId="development-session" history={[]} historyStatus="ready" onRetryHistory={vi.fn()} onSelectTask={vi.fn()} />);
+    render(<ResourceBay modules={[]} evidence={[{ assetId: 'asset-1', role: 'image', previewUrl: 'http://api.test/api/v1/assets/asset-1/preview', persisted: true }]} developmentSessionId="development-session" apiBaseUrl="http://api.test" history={[]} historyStatus="ready" onRetryHistory={vi.fn()} onSelectTask={vi.fn()} />);
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
 
     await waitFor(() => expect(screen.getByRole('img').getAttribute('src')).toBe('blob:resource-evidence'));

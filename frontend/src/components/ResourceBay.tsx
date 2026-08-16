@@ -34,6 +34,7 @@ interface ResourceBayProps {
   onRetryHistory: () => void;
   onSelectTask: (taskId: string) => void;
   developmentSessionId?: string;
+  apiBaseUrl?: string;
 }
 
 export function moduleRuntimePresentation(module: ModuleCapability): { label: string; tone: 'available' | 'ready' | 'busy' | 'disabled' | 'unknown' } {
@@ -47,7 +48,7 @@ export function moduleRuntimePresentation(module: ModuleCapability): { label: st
   }
 }
 
-export function ResourceBay({ modules, evidence, modulesLoading = false, modulesError, onRetryModules, history, historyStatus, requestedTab, onRetryHistory, onSelectTask, developmentSessionId }: ResourceBayProps) {
+export function ResourceBay({ modules, evidence, modulesLoading = false, modulesError, onRetryModules, history, historyStatus, requestedTab, onRetryHistory, onSelectTask, developmentSessionId, apiBaseUrl }: ResourceBayProps) {
   const [tab, setTab] = useState<Tab>('modules');
   const lastRequestedRevisionRef = useRef(requestedTab?.revision ?? -1);
   const panelId = useId();
@@ -66,14 +67,14 @@ export function ResourceBay({ modules, evidence, modulesLoading = false, modules
     </div>
     <div id={panelId} role="tabpanel" className="resource-tabpanel">
       {tab === 'modules' && <>{modulesLoading && <p className="resource-empty" role="status">正在读取模块目录…</p>}{modulesError && <div className="resource-error" role="alert"><p>{modulesError}</p><button type="button" onClick={onRetryModules}>重试模块目录</button></div>}{!modulesLoading && !modulesError && (modules.length ? <ul className="resource-status-list">{modules.map((module) => { const presentation = moduleRuntimePresentation(module); return <li key={module.name}><div><code>{module.name}</code>{module.display_name && <small>{module.display_name}</small>}</div><span className={`resource-state resource-state--${presentation.tone}`}>{presentation.label}</span></li>; })}</ul> : <p className="resource-empty">暂无后端模块状态。</p>)}</>}
-      {tab === 'evidence' && (evidence.length ? <ul className="resource-evidence-list">{evidence.map((item) => <li key={`${item.taskId ?? ''}-${item.assetId}-${item.role}`}><ResourceEvidenceImage item={item} developmentSessionId={developmentSessionId} /><div><strong>{item.filename ?? item.assetId}</strong><small>{item.persisted === false ? '待上传' : item.role}</small></div></li>)}</ul> : <p className="resource-empty">当前没有可展示的影像证据。</p>)}
+      {tab === 'evidence' && (evidence.length ? <ul className="resource-evidence-list">{evidence.map((item) => <li key={`${item.taskId ?? ''}-${item.assetId}-${item.role}`}><ResourceEvidenceImage item={item} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} /><div><strong>{item.filename ?? item.assetId}</strong><small>{item.persisted === false ? '待上传' : item.role}</small></div></li>)}</ul> : <p className="resource-empty">当前没有可展示的影像证据。</p>)}
       {tab === 'history' && <>{historyStatus === 'loading' && <p className="resource-empty" role="status">正在读取历史任务…</p>}{historyStatus === 'error' && <div className="resource-error" role="alert"><p>历史任务加载失败，请重试。</p><button type="button" onClick={onRetryHistory}>重试</button></div>}{historyStatus === 'ready' && history.length === 0 && <p className="resource-empty">暂无后端历史任务。</p>}{historyStatus === 'ready' && history.length > 0 && <ul className="resource-history-list">{history.map((item) => <li key={item.taskId}><button type="button" onClick={() => onSelectTask(item.taskId)} aria-label={`${item.title}，打开任务`}><strong>{item.title}</strong><span>{item.state}</span><small>{item.updatedAt}</small></button></li>)}</ul>}</>}
     </div>
   </div>;
 }
 
-function ResourceEvidenceImage({ item, developmentSessionId }: { item: ResourceEvidenceItem; developmentSessionId?: string }) {
-  const image = useProtectedImageSource(item.previewUrl, item.persisted === false ? undefined : developmentSessionId);
+function ResourceEvidenceImage({ item, developmentSessionId, apiBaseUrl }: { item: ResourceEvidenceItem; developmentSessionId?: string; apiBaseUrl?: string }) {
+  const image = useProtectedImageSource(item.previewUrl, item.persisted === false ? undefined : developmentSessionId, apiBaseUrl);
   return image.src && !image.failed
     ? <img src={image.src} alt={item.filename ?? `${item.role} 影像`} />
     : <span className="resource-evidence-image-fallback" role="status">{image.loading ? '正在加载影像…' : '影像加载失败'}</span>;

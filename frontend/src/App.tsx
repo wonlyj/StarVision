@@ -156,9 +156,9 @@ export default function App() {
   }, [loadModuleCatalog, loadServiceReadiness]);
 
   const refreshResourceBayStatus = useCallback(() => {
-    if (!moduleError) void loadModuleCatalog();
+    void loadModuleCatalog();
     void loadServiceReadiness();
-  }, [loadModuleCatalog, loadServiceReadiness, moduleError]);
+  }, [loadModuleCatalog, loadServiceReadiness]);
 
   const loadConversationEvidence = useCallback(async (currentConversationId: string) => {
     try {
@@ -438,7 +438,7 @@ export default function App() {
     });
   }, [conversationEvidence, localEvidence, snapshotEvidence, taskId]);
 
-  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} developmentSessionId={bootstrapConfig.developmentSessionId} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={refreshRuntimeStatus} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
+  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} developmentSessionId={bootstrapConfig.developmentSessionId} apiBaseUrl={bootstrapConfig.baseUrl} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={refreshRuntimeStatus} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
 
   const connectionLabel = connectionState === 'connected'
     ? '服务已连接'

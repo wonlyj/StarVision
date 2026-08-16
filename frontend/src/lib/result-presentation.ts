@@ -1,4 +1,5 @@
 import type { ModuleName } from './module-contract';
+import { controlledApiImageUrl } from './controlled-api-image-url';
 
 export interface ResultMetric {
   label: string;
@@ -73,7 +74,7 @@ export interface ResultPresentation {
 export function toResultPresentation(result: ModuleResult, apiBaseUrl: string): ResultPresentation;
 export function toResultPresentation(
   result: ModuleResult,
-  _apiBaseUrl: string,
+  apiBaseUrl: string,
 ): ResultPresentation {
   const data = result.data;
   const classStatistics = classStatisticsFrom(data);
@@ -82,14 +83,14 @@ export function toResultPresentation(
     : undefined;
   const resultImage = resultArtifactFor(result.module_name, result.artifacts);
 
-  const maskUrl = artifactDownloadUrl(mask);
+  const maskUrl = artifactDownloadUrl(mask, apiBaseUrl);
   return compactPresentation({
     module: result.module_name,
     status: result.status,
     summary: result.summary,
     text: resultText(result.module_name, data, result.summary),
     maskUrl,
-    resultImageUrl: artifactDownloadUrl(resultImage),
+    resultImageUrl: artifactDownloadUrl(resultImage, apiBaseUrl),
     metrics: metricsFrom(data, classStatistics),
     annotations: result.module_name === 'change_detection' ? annotationsFrom(data) : undefined,
     topK: topKFrom(data),
@@ -111,10 +112,8 @@ function resultArtifactFor(moduleName: ModuleName, artifacts: ResultArtifact[]):
   return kind ? artifacts.find((artifact) => artifact.kind === kind) : undefined;
 }
 
-function artifactDownloadUrl(artifact: ResultArtifact | undefined): string | undefined {
-  return typeof artifact?.download_url === 'string' && artifact.download_url.trim()
-    ? artifact.download_url
-    : undefined;
+function artifactDownloadUrl(artifact: ResultArtifact | undefined, apiBaseUrl: string): string | undefined {
+  return controlledApiImageUrl(artifact?.download_url, apiBaseUrl, 'artifact-content');
 }
 
 function compactPresentation(presentation: ResultPresentation): ResultPresentation {

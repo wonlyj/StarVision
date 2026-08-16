@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localAssets } from '../assets';
+import { controlledApiImageUrl } from '../lib/controlled-api-image-url';
 import type { ResultAnnotation, ResultPresentation } from '../lib/result-presentation';
 import { useProtectedImageSource } from '../lib/use-protected-image-source';
 import { ImageLightbox } from './ImageLightbox';
@@ -105,6 +106,7 @@ function ImageFrame({
   onPreviewUnavailable,
   activePreviewSrc,
   developmentSessionId,
+  apiBaseUrl,
   onSelect,
   onRemove,
 }: {
@@ -119,6 +121,7 @@ function ImageFrame({
   onPreviewUnavailable: (src: string) => void;
   activePreviewSrc?: string;
   developmentSessionId?: string;
+  apiBaseUrl?: string;
   onSelect: () => void;
   onRemove?: () => void;
 }) {
@@ -127,8 +130,8 @@ function ImageFrame({
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const activePreviewSrcRef = useRef(activePreviewSrc);
   activePreviewSrcRef.current = activePreviewSrc;
-  const protectedSource = useProtectedImageSource(sourceUrl, developmentSessionId);
-  const protectedMask = useProtectedImageSource(maskUrl, developmentSessionId);
+  const protectedSource = useProtectedImageSource(sourceUrl, developmentSessionId, apiBaseUrl);
+  const protectedMask = useProtectedImageSource(maskUrl, developmentSessionId, apiBaseUrl);
 
   useEffect(() => {
     setPreviewFailed(false);
@@ -221,20 +224,21 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         onPreviewUnavailable={closeIfUnavailable}
         activePreviewSrc={lightbox?.src}
         developmentSessionId={developmentSessionId}
+        apiBaseUrl={apiBaseUrl}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
-      {resultModule ? <ResultOutputFrame module={resultModule} url={resultImageUrl} developmentSessionId={developmentSessionId} status={presentation?.status} summary={presentation?.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
+      {resultModule ? <ResultOutputFrame module={resultModule} url={resultImageUrl} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} status={presentation?.status} summary={presentation?.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
     </div>
     {changeDetection && maskUrl && <p className="evidence-layer-label">变化检测掩膜</p>}
     {lightbox ? <ImageLightbox {...lightbox} onClose={() => setLightbox(null)} /> : null}
   </section>;
 }
 
-function ResultOutputFrame({ module, url, developmentSessionId, status, summary, onOpenPreview, onPreviewUnavailable }: { module: 'semantic_segmentation' | 'visual_grounding' | 'object_counting'; url?: string; developmentSessionId?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
+function ResultOutputFrame({ module, url, developmentSessionId, apiBaseUrl, status, summary, onOpenPreview, onPreviewUnavailable }: { module: 'semantic_segmentation' | 'visual_grounding' | 'object_counting'; url?: string; developmentSessionId?: string; apiBaseUrl?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
   const [outputFailed, setOutputFailed] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const protectedOutput = useProtectedImageSource(url, developmentSessionId);
+  const protectedOutput = useProtectedImageSource(url, developmentSessionId, apiBaseUrl);
   const displayUrl = protectedOutput.src;
   const resultTitle = module === 'semantic_segmentation'
     ? '语义分割结果'
@@ -268,26 +272,9 @@ function ResultOutputFrame({ module, url, developmentSessionId, status, summary,
 }
 
 function assetPreviewUrl(value: string | undefined, apiBaseUrl: string | undefined): string | undefined {
-  return controlledApiUrl(value, apiBaseUrl, /^\/api\/v1\/assets\/[^/]+\/preview$/);
+  return controlledApiImageUrl(value, apiBaseUrl, 'asset-preview');
 }
 
 function artifactContentUrl(value: string | undefined, apiBaseUrl: string | undefined): string | undefined {
-  return controlledApiUrl(value, apiBaseUrl, /^\/api\/v1\/artifacts\/[^/]+\/content$/);
-}
-
-function controlledApiUrl(value: string | undefined, apiBaseUrl = '', endpointPattern: RegExp): string | undefined {
-  if (!value) return undefined;
-  try {
-    const pageOrigin = typeof window === 'undefined' ? 'http://starvision.local' : window.location.origin;
-    const apiOrigin = new URL(apiBaseUrl || pageOrigin, pageOrigin).origin;
-    const isRelative = value.startsWith('/') && !value.startsWith('//');
-    const url = new URL(value, apiOrigin);
-    const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
-    const isAuthorizedOrigin = isRelative || url.origin === apiOrigin;
-    if (!isHttp || !isAuthorizedOrigin || url.username || url.password || url.search || url.hash) return undefined;
-    if (!endpointPattern.test(url.pathname)) return undefined;
-    return isRelative && url.origin === pageOrigin ? value : url.href;
-  } catch {
-    return undefined;
-  }
+  return controlledApiImageUrl(value, apiBaseUrl, 'artifact-content');
 }

@@ -1,9 +1,14 @@
 import { useEffect, useState } from 'react';
+import { controlledApiImageUrl } from './controlled-api-image-url';
 
 export interface ProtectedImageSource {
   src?: string;
   loading: boolean;
   failed: boolean;
+}
+
+interface ProtectedImageState extends ProtectedImageSource {
+  key: string;
 }
 
 /**
@@ -14,25 +19,35 @@ export interface ProtectedImageSource {
 export function useProtectedImageSource(
   sourceUrl: string | undefined,
   developmentSessionId?: string,
+  apiBaseUrl = '',
 ): ProtectedImageSource {
-  const needsAuthenticatedFetch = Boolean(sourceUrl && developmentSessionId && !sourceUrl.startsWith('blob:'));
-  const [resolved, setResolved] = useState<ProtectedImageSource>(() => ({
-    src: needsAuthenticatedFetch ? undefined : sourceUrl,
+  const isLocalBlob = Boolean(sourceUrl?.startsWith('blob:'));
+  const controlledSourceUrl = isLocalBlob
+    ? sourceUrl
+    : controlledApiImageUrl(sourceUrl, apiBaseUrl, 'either');
+  const invalidSource = Boolean(sourceUrl && !controlledSourceUrl);
+  const needsAuthenticatedFetch = Boolean(controlledSourceUrl && developmentSessionId && !isLocalBlob);
+  const sourceKey = `${controlledSourceUrl ?? ''}\u0000${developmentSessionId ?? ''}\u0000${invalidSource}`;
+  const desiredState: ProtectedImageState = {
+    key: sourceKey,
+    src: needsAuthenticatedFetch || invalidSource ? undefined : controlledSourceUrl,
     loading: needsAuthenticatedFetch,
-    failed: false,
-  }));
+    failed: invalidSource,
+  };
+  const [resolved, setResolved] = useState<ProtectedImageState>(desiredState);
+  const current = resolved.key === sourceKey ? resolved : desiredState;
 
   useEffect(() => {
-    if (!sourceUrl || !developmentSessionId || sourceUrl.startsWith('blob:')) {
-      setResolved({ src: sourceUrl, loading: false, failed: false });
+    if (invalidSource || !controlledSourceUrl || !developmentSessionId || isLocalBlob) {
+      setResolved(desiredState);
       return undefined;
     }
 
     const controller = new AbortController();
     let objectUrl: string | undefined;
-    setResolved({ src: undefined, loading: true, failed: false });
+    setResolved(desiredState);
 
-    void fetch(sourceUrl, {
+    void fetch(controlledSourceUrl, {
       credentials: 'include',
       headers: { 'X-Session-ID': developmentSessionId },
       signal: controller.signal,
@@ -41,17 +56,17 @@ export function useProtectedImageSource(
       const blob = await response.blob();
       if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
-      setResolved({ src: objectUrl, loading: false, failed: false });
+      setResolved({ key: sourceKey, src: objectUrl, loading: false, failed: false });
     }).catch((error: unknown) => {
       if (controller.signal.aborted || (error instanceof DOMException && error.name === 'AbortError')) return;
-      setResolved({ src: undefined, loading: false, failed: true });
+      setResolved({ key: sourceKey, src: undefined, loading: false, failed: true });
     });
 
     return () => {
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [developmentSessionId, sourceUrl]);
+  }, [apiBaseUrl, controlledSourceUrl, developmentSessionId, invalidSource, isLocalBlob, sourceKey]);
 
-  return resolved;
+  return { src: current.src, loading: current.loading, failed: current.failed };
 }

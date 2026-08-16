@@ -197,6 +197,10 @@ describe('EvidencePreview', () => {
     await waitFor(() => expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('blob:authenticated-input'));
     await waitFor(() => expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('blob:authenticated-result'));
     expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(expect.arrayContaining([
+      'http://api.test/api/v1/assets/asset-1/preview',
+      'http://api.test/api/v1/artifacts/result-1/content',
+    ]));
     for (const [, init] of fetchMock.mock.calls) {
       expect(init).toEqual(expect.objectContaining({ credentials: 'include', headers: { 'X-Session-ID': 'development-session' } }));
     }

@@ -168,6 +168,32 @@ describe('StarVision front-end task workflow', () => {
     expect(readinessReads).toBe(2);
   });
 
+  it('retries a failed module catalog when the resource bay is opened', async () => {
+    let moduleReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/health/ready')) return response({ status: 'ready', checks: { worker: 'ready' } });
+      if (url.endsWith('/api/v1/modules')) {
+        moduleReads += 1;
+        if (moduleReads === 1) return response({ error: { code: 'TEMPORARY', message: '模块目录暂不可用' } }, 503);
+        return response(enabledImageCaptioningCatalog);
+      }
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    expect(await screen.findByText('模块目录暂不可用')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
+
+    await waitFor(() => expect(moduleReads).toBe(2));
+    expect(await screen.findByText('image_captioning')).toBeTruthy();
+  });
+
   it('shows the API as unavailable when session bootstrap fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network offline')));
 
@@ -350,7 +376,7 @@ describe('StarVision front-end task workflow', () => {
     expect(screen.getByRole('tabpanel').textContent).toContain('foreign-image');
   });
 
-  it('retries a failed module catalog without disturbing history retry state', async () => {
+  it('recovers a failed module catalog when the resource bay opens', async () => {
     let moduleReads = 0;
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
@@ -371,7 +397,6 @@ describe('StarVision front-end task workflow', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(true));
     expect(screen.getByText(/模块目录不可用/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
-    fireEvent.click(await screen.findByRole('button', { name: '重试模块目录' }));
     expect(await screen.findByText('visual_qa')).toBeTruthy();
     await waitFor(() => expect(screen.getByRole('button', { name: '发送任务' }).hasAttribute('disabled')).toBe(false));
     expect(moduleReads).toBe(2);

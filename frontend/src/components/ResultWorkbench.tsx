@@ -7,6 +7,7 @@ interface ResultWorkbenchProps {
   instruction: string;
   resultOrigin?: 'mock' | 'unknown';
   developmentSessionId?: string;
+  apiBaseUrl?: string;
 }
 
 const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
@@ -20,7 +21,7 @@ const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
   semantic_segmentation: { eyebrow: '语义分割', title: '语义分割结果' },
 };
 
-export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unknown', developmentSessionId }: ResultWorkbenchProps) {
+export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unknown', developmentSessionId, apiBaseUrl }: ResultWorkbenchProps) {
   const meta = moduleMeta[presentation.module];
   const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
   const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
@@ -52,7 +53,7 @@ export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unk
       <small>类别统计</small>
       <ul>{presentation.classStatistics.map((item) => <li key={item.label}><span>{item.label}</span>{item.pixels !== undefined ? <span>{item.pixels} px</span> : null}{item.ratio !== undefined ? <span>{(item.ratio * 100).toFixed(1)}%</span> : null}</li>)}</ul>
     </section> : null}
-    {presentation.maskUrl ? <ProtectedResultImage src={presentation.maskUrl} alt={maskLabel} developmentSessionId={developmentSessionId} /> : null}
+    {presentation.maskUrl ? <ProtectedResultImage src={presentation.maskUrl} alt={maskLabel} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} /> : null}
     {hasVisualEvidence ? <div className="result-visual-status">
       <span>{presentation.maskUrl ? maskLabel : '空间标注'}</span>
       <p>{presentation.maskUrl ? '已生成受保护的结果图层，可与原始遥感影像对照。' : `已收到 ${presentation.annotations?.length ?? 0} 个空间标注。`}</p>
@@ -64,8 +65,8 @@ export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unk
   </section>;
 }
 
-function ProtectedResultImage({ src, alt, developmentSessionId }: { src: string; alt: string; developmentSessionId?: string }) {
-  const image = useProtectedImageSource(src, developmentSessionId);
+function ProtectedResultImage({ src, alt, developmentSessionId, apiBaseUrl }: { src: string; alt: string; developmentSessionId?: string; apiBaseUrl?: string }) {
+  const image = useProtectedImageSource(src, developmentSessionId, apiBaseUrl);
   if (image.loading) return <div className="result-mask-preview" role="status">正在加载结果影像…</div>;
   if (!image.src || image.failed) return <div className="result-mask-preview" role="status">结果影像加载失败</div>;
   return <figure className="result-mask-preview"><img src={image.src} alt={alt} /><figcaption>{alt}</figcaption></figure>;

@@ -27,7 +27,7 @@ describe('ResultWorkbench', () => {
   });
 
   it('renders detector metrics and mask status when returned', () => {
-    render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '检测完成。', text: '检测完成。', maskUrl: 'http://api/artifacts/art_1/content', metrics: [{ label: 'MIoU', value: '0.82' }] }} instruction="检测变化" />);
+    render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '检测完成。', text: '检测完成。', maskUrl: '/api/v1/artifacts/art_1/content', metrics: [{ label: 'MIoU', value: '0.82' }] }} instruction="检测变化" />);
 
     expect(screen.getByText('MIoU')).toBeTruthy();
     expect(screen.getByRole('img', { name: '变化掩膜' })).toBeTruthy();
@@ -42,7 +42,7 @@ describe('ResultWorkbench', () => {
     vi.stubGlobal('fetch', fetchMock);
     vi.stubGlobal('URL', TestURL);
 
-    render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '完成', maskUrl: 'http://api.test/api/v1/artifacts/a/content' }} instruction="检测" developmentSessionId="development-session" />);
+    render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '完成', maskUrl: 'http://api.test/api/v1/artifacts/a/content' }} instruction="检测" developmentSessionId="development-session" apiBaseUrl="http://api.test" />);
 
     await waitFor(() => expect(screen.getByRole('img', { name: '变化掩膜' }).getAttribute('src')).toBe('blob:result-image'));
     expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/v1/artifacts/a/content', expect.objectContaining({ headers: { 'X-Session-ID': 'development-session' } }));
@@ -63,13 +63,13 @@ describe('ResultWorkbench', () => {
 
   it('renders segmentation metadata and an authorized mask preview', () => {
     render(<ResultWorkbench presentation={{
-      module: 'semantic_segmentation', status: 'success', summary: '语义分割完成。', maskUrl: 'http://api/artifacts/seg/content',
+      module: 'semantic_segmentation', status: 'success', summary: '语义分割完成。', maskUrl: '/api/v1/artifacts/seg/content',
       classStatistics: [{ label: 'building', pixels: 123, ratio: 0.25 }],
     }} instruction="分割地物" />);
 
     expect(screen.getByText('类别统计')).toBeTruthy();
     expect(screen.getByText('building')).toBeTruthy();
-    expect(screen.getByRole('img', { name: '语义分割掩膜' }).getAttribute('src')).toBe('http://api/artifacts/seg/content');
+    expect(screen.getByRole('img', { name: '语义分割掩膜' }).getAttribute('src')).toBe('/api/v1/artifacts/seg/content');
   });
 
   it('visibly marks a visual QA refusal instead of a completed answer', () => {

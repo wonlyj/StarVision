@@ -17,7 +17,7 @@ describe('toResultPresentation', () => {
     }, 'http://127.0.0.1:8000/')).toEqual(expect.objectContaining({
       module: 'change_detection',
       text: '变化检测完成，已生成变化掩膜。',
-      maskUrl: '/api/v1/artifacts/art_change_1/content',
+      maskUrl: 'http://127.0.0.1:8000/api/v1/artifacts/art_change_1/content',
       metrics: [{ label: 'MIoU', value: 0.82 }],
     }));
   });
@@ -62,7 +62,7 @@ describe('toResultPresentation', () => {
       }],
     }, 'http://api.example');
 
-    expect(presentation.resultImageUrl).toBe('/api/v1/artifacts/art_grounding_1/content');
+    expect(presentation.resultImageUrl).toBe('http://api.example/api/v1/artifacts/art_grounding_1/content');
     expect(presentation.annotations).toBeUndefined();
   });
 
@@ -83,7 +83,7 @@ describe('toResultPresentation', () => {
       }],
     }, 'http://api.example');
 
-    expect(presentation.resultImageUrl).toBe('/api/v1/artifacts/art_counting_1/content');
+    expect(presentation.resultImageUrl).toBe('http://api.example/api/v1/artifacts/art_counting_1/content');
     expect(presentation.annotations).toBeUndefined();
   });
 
@@ -130,10 +130,30 @@ describe('toResultPresentation', () => {
       ],
     }, 'http://api.example');
 
-    expect(segmentation.resultImageUrl).toBe('/api/v1/artifacts/art_seg_overlay/content');
+    expect(segmentation.resultImageUrl).toBe('http://api.example/api/v1/artifacts/art_seg_overlay/content');
     expect(segmentation.maskUrl).toBeUndefined();
     expect(segmentation.classStatistics).toEqual([{ label: 'building', pixels: 123, ratio: 0.25 }]);
     expect(segmentation.annotations).toBeUndefined();
+  });
+
+  it('rejects artifact URLs outside the configured API origin or controlled content path', () => {
+    const result = {
+      module_name: 'change_detection' as const,
+      status: 'success',
+      summary: '变化检测完成。',
+      data: {},
+      artifacts: [{
+        artifact_id: 'art_change_1',
+        kind: 'change_mask',
+        download_url: 'https://attacker.example/api/v1/artifacts/art_change_1/content',
+      }],
+    };
+
+    expect(toResultPresentation(result, 'https://api.example').maskUrl).toBeUndefined();
+    expect(toResultPresentation({
+      ...result,
+      artifacts: [{ ...result.artifacts[0], download_url: '/api/v1/artifacts/art_change_1/content?token=leak' }],
+    }, 'https://api.example').maskUrl).toBeUndefined();
   });
 
   it('maps the semantic segmentation worker classes payload into class statistics and metrics', () => {
