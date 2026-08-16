@@ -868,12 +868,10 @@ def create_app(
             "modules": [
                 {
                     "name": name,
-                    "runtime_state": (
-                        "busy"
-                        if heartbeat is not None
-                        and heartbeat.loaded_module == name
-                        and heartbeat.status == "busy"
-                        else "unloaded"
+                    "runtime_state": _module_runtime_state(
+                        name,
+                        heartbeat,
+                        effective_settings.worker_freshness_seconds,
                     ),
                 }
                 for name in MODULE_CATALOG

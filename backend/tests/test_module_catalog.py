@@ -120,6 +120,64 @@ def test_module_catalog_reports_loaded_module_from_recent_healthy_real_worker(
 
 
 @pytest.mark.parametrize(
+    ("status", "runtime_mode", "last_seen_at", "expected"),
+    [
+        ("idle", "real", lambda: datetime.now(timezone.utc).isoformat(), "ready"),
+        ("busy", "real", lambda: datetime.now(timezone.utc).isoformat(), "busy"),
+        (
+            "busy",
+            "real",
+            lambda: (datetime.now(timezone.utc) - timedelta(seconds=16)).isoformat(),
+            "unloaded",
+        ),
+        ("busy", "fake", lambda: datetime.now(timezone.utc).isoformat(), "unloaded"),
+    ],
+    ids=("ready", "busy", "stale", "fake"),
+)
+def test_runtime_summary_reuses_module_catalog_runtime_state(
+    tmp_path,
+    status,
+    runtime_mode,
+    last_seen_at,
+    expected,
+):
+    """Both public status endpoints must interpret one heartbeat identically."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-runtime",
+            status=status,
+            last_seen_at=last_seen_at(),
+            current_task_id="task-live" if status == "busy" else None,
+            current_step_id="step-live" if status == "busy" else None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode=runtime_mode,
+            artifact_paths_verified=True,
+        ))
+
+        catalog = client.get("/api/v1/modules").json()["items"]
+        runtime = client.get("/api/v1/runtime").json()["modules"]
+
+    catalog_state = next(
+        item["runtime_state"] for item in catalog
+        if item["name"] == "image_captioning"
+    )
+    runtime_state = next(
+        item["runtime_state"] for item in runtime
+        if item["name"] == "image_captioning"
+    )
+    assert catalog_state == expected
+    assert runtime_state == expected
+
+
+@pytest.mark.parametrize(
     ("status", "runtime_mode", "last_seen_at"),
     [
         (
