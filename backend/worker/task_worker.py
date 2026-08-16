@@ -6,6 +6,7 @@ import logging
 import os
 from datetime import datetime, timezone
 from threading import Event, Thread
+from typing import Sequence
 
 from backend.application.resource_services import AssetService
 from backend.domain.execution import (
@@ -20,6 +21,7 @@ from backend.worker.execution_support import (
     StoreExecutionObserver,
     ExecutionTimedOut,
 )
+from orchestrator.src.execution import ExecutionStep, TaskPlan
 from orchestrator.src.execution_hooks import ExecutionCancelled
 
 
@@ -245,21 +247,21 @@ class _WorkerExecutionObserver:
         self.delegate = delegate
         self.task_id = task_id
 
-    def on_plan_created(self, plan) -> None:
+    def on_plan_created(self, plan: Sequence[TaskPlan]) -> None:
         self.delegate.on_plan_created(plan)
 
-    def on_step_started(self, task) -> None:
+    def on_step_started(self, task: TaskPlan) -> None:
         self.delegate.on_step_started(task)
         self.worker.current_step_id = task.task_id
         self.worker.active_module = task.tool_name
         self.worker.last_active_module = task.tool_name
         self.worker._heartbeat("busy", self.task_id)
 
-    def on_step_finished(self, step) -> None:
+    def on_step_finished(self, step: ExecutionStep) -> None:
         self.delegate.on_step_finished(step)
         self.worker.current_step_id = None
         self.worker.active_module = None
         self.worker._heartbeat("busy", self.task_id)
 
-    def on_step_reused(self, step) -> None:
+    def on_step_reused(self, step: ExecutionStep) -> None:
         self.delegate.on_step_reused(step)

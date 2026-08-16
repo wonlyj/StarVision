@@ -1,4 +1,6 @@
 /** The stable front-end contract for every module exposed by the v1 API. */
+import type { AssetReference } from './api';
+
 export type ModuleName =
   | 'change_detection'
   | 'change_captioning'
@@ -10,11 +12,6 @@ export type ModuleName =
   | 'semantic_segmentation';
 
 export type EvidenceMode = 'single' | 'temporal';
-
-export interface AssetReference {
-  asset_id: string;
-  role: 'image' | 'image_t1' | 'image_t2';
-}
 
 export interface ModuleFormField {
   name: string;
