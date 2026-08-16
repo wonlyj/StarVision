@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import inspect
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -22,7 +23,7 @@ from backend.infrastructure.sqlite_store import SQLiteStore
 from backend.worker.fake_executor import FakeTaskExecutor
 from backend.worker.real_executor import StarVisionAgentExecutor
 from backend.worker.result_adapter import ResultAdapter
-from backend.worker.task_worker import TaskWorker
+from backend.worker.task_worker import TaskWorker, _WorkerExecutionObserver
 from orchestrator.src.execution import ExecutionStep, TaskPlan
 
 
@@ -61,6 +62,17 @@ class RetainingExecutor:
         ))
         self.heartbeat_after_step = self.store.latest_worker_heartbeat()
         return ExecutionOutcome(response="done")
+
+
+def test_worker_execution_observer_public_methods_have_docstrings():
+    """Observer protocol methods document their externally visible behavior."""
+    for method_name in (
+        "on_plan_created",
+        "on_step_started",
+        "on_step_finished",
+        "on_step_reused",
+    ):
+        assert inspect.getdoc(getattr(_WorkerExecutionObserver, method_name))
 
 
 def test_real_executor_reports_modules_retained_by_lazy_loader():

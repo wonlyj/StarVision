@@ -248,9 +248,11 @@ class _WorkerExecutionObserver:
         self.task_id = task_id
 
     def on_plan_created(self, plan: Sequence[TaskPlan]) -> None:
+        """Persist the execution plan through the durable observer."""
         self.delegate.on_plan_created(plan)
 
     def on_step_started(self, task: TaskPlan) -> None:
+        """Publish the active module before delegating step execution state."""
         self.delegate.on_step_started(task)
         self.worker.current_step_id = task.task_id
         self.worker.active_module = task.tool_name
@@ -258,10 +260,12 @@ class _WorkerExecutionObserver:
         self.worker._heartbeat("busy", self.task_id)
 
     def on_step_finished(self, step: ExecutionStep) -> None:
+        """Clear active-step state after persisting a completed step."""
         self.delegate.on_step_finished(step)
         self.worker.current_step_id = None
         self.worker.active_module = None
         self.worker._heartbeat("busy", self.task_id)
 
     def on_step_reused(self, step: ExecutionStep) -> None:
+        """Persist a reused execution step without changing active-module state."""
         self.delegate.on_step_reused(step)

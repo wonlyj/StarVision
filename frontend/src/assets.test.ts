@@ -6,10 +6,9 @@ describe('local visual assets', () => {
     expect(localAssets.evidenceCardBackground).toBe('/local-assets/evidence-card-background.png');
   });
 
-  it('keeps the four restored design assets available from the registry', () => {
-    expect(localAssets.evidence).toBe('/local-assets/evidence.png');
-    expect(localAssets.rightFloor).toBe('/local-assets/right-floor.png');
-    expect(localAssets.currentStep).toBe('/local-assets/current-step.png');
-    expect(localAssets.checkmark).toBe('/local-assets/checkmark.png');
+  it('does not register deprecated zero-reference design assets', () => {
+    for (const name of ['evidence', 'rightFloor', 'currentStep', 'checkmark']) {
+      expect(name in localAssets).toBe(false);
+    }
   });
 });
