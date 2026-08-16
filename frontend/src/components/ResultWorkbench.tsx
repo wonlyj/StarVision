@@ -4,7 +4,7 @@ import type { ResultPresentation } from '../lib/result-presentation';
 interface ResultWorkbenchProps {
   presentation: ResultPresentation;
   instruction: string;
-  resultOrigin?: 'real' | 'mock' | 'unknown';
+  resultOrigin?: 'mock' | 'unknown';
 }
 
 const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
@@ -22,7 +22,7 @@ export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unk
   const meta = moduleMeta[presentation.module];
   const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
   const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
-  const originLabel = resultOrigin === 'real' ? '真实模型结果' : resultOrigin === 'mock' ? '模拟模型结果' : '模型结果';
+  const originLabel = resultOrigin === 'mock' ? '模拟模型结果' : '模型结果';
 
   return <section className="result-workbench" aria-live="polite" aria-label={`模块结果：${presentation.module}`}>
     <header className="result-workbench-header">

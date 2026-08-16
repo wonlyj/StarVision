@@ -13,6 +13,10 @@ describe('ResultWorkbench', () => {
     rerender(<ResultWorkbench presentation={presentation} instruction="描述影像" resultOrigin="unknown" />);
     expect(screen.getByText(/模型结果/)).toBeTruthy();
     expect(screen.queryByText(/REAL MODEL RESULT/)).toBeNull();
+
+    rerender(<ResultWorkbench presentation={presentation} instruction="描述影像" resultOrigin={'real' as never} />);
+    expect(screen.getByText(/模型结果/)).toBeTruthy();
+    expect(screen.queryByText(/真实模型结果/)).toBeNull();
   });
 
   it('renders a caption result without empty visual-evidence cards', () => {

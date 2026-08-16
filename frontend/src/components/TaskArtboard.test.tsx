@@ -154,6 +154,17 @@ describe('TaskArtboard', () => {
     expect(screen.queryByText('真实任务')).toBeNull();
   });
 
+  it('keeps mock false results neutral because it is not trusted execution provenance', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed',
+      result: { mock: false, response: '完成', results: [] },
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('后端任务结果')).toBeTruthy();
+    expect(screen.queryByText('真实任务')).toBeNull();
+    expect(screen.queryByText('模拟任务')).toBeNull();
+  });
+
   it('explains a cancelled task without presenting it as an empty result', () => {
     const onNewTask = vi.fn();
     render(<TaskMainContent snapshot={snapshot({ state: 'cancelled', stage: 'cancelled' })} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);

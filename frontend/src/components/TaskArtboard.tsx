@@ -87,11 +87,10 @@ function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
   return usableSegmentation ?? usableVisual ?? segmentationFallback ?? presentations[0] ?? null;
 }
 
-function resultOrigin(snapshot: TaskSnapshot | null): 'real' | 'mock' | 'unknown' {
+function resultOrigin(snapshot: TaskSnapshot | null): 'mock' | 'unknown' {
   const result = snapshot?.result;
   if (!result || typeof result !== 'object' || Array.isArray(result)) return 'unknown';
   if (result.mock === true) return 'mock';
-  if (result.mock === false) return 'real';
   return 'unknown';
 }
 
@@ -159,7 +158,7 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
   const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
   const origin = resultOrigin(snapshot);
-  const sourceLabel = origin === 'mock' ? '模拟任务' : origin === 'real' ? '真实任务' : '后端任务结果';
+  const sourceLabel = origin === 'mock' ? '模拟任务' : '后端任务结果';
 
   return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
 }
