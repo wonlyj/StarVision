@@ -134,6 +134,40 @@ describe('StarVision front-end task workflow', () => {
     expect(readinessReads).toBe(1);
   });
 
+  it('refreshes readiness when the resource bay refreshes runtime status', async () => {
+    let readinessReads = 0;
+    let moduleReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/health/ready')) {
+        readinessReads += 1;
+        return readinessReads === 1
+          ? response({ status: 'not_ready', checks: { worker: 'not_ready' } }, 503)
+          : response({ status: 'ready', checks: { worker: 'ready' } });
+      }
+      if (url.endsWith('/api/v1/modules')) {
+        moduleReads += 1;
+        return response(enabledImageCaptioningCatalog);
+      }
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    expect(await screen.findByText('Worker 未就绪')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
+
+    expect(await screen.findByText('服务已连接')).toBeTruthy();
+    expect(readinessReads).toBe(2);
+    expect(moduleReads).toBe(2);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(readinessReads).toBe(2);
+  });
+
   it('shows the API as unavailable when session bootstrap fails', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network offline')));
 

@@ -150,6 +150,16 @@ export default function App() {
     }
   }, []);
 
+  const refreshRuntimeStatus = useCallback(() => {
+    void loadModuleCatalog();
+    void loadServiceReadiness();
+  }, [loadModuleCatalog, loadServiceReadiness]);
+
+  const refreshResourceBayStatus = useCallback(() => {
+    if (!moduleError) void loadModuleCatalog();
+    void loadServiceReadiness();
+  }, [loadModuleCatalog, loadServiceReadiness, moduleError]);
+
   const loadConversationEvidence = useCallback(async (currentConversationId: string) => {
     try {
       const response = await listMessages(bootstrapConfig, currentConversationId, 20);
@@ -211,8 +221,7 @@ export default function App() {
         setConversationId(conversation.conversation_id);
         setBootstrapError(null);
         if (!disposed) {
-          void loadModuleCatalog();
-          void loadServiceReadiness();
+          refreshRuntimeStatus();
           const tasks = await refreshResourceHistory();
           if (disposed) return;
           const activeTask = tasks
@@ -231,7 +240,7 @@ export default function App() {
     };
     void bootstrap();
     return () => { disposed = true; };
-  }, [loadModuleCatalog, loadServiceReadiness, refreshResourceHistory]);
+  }, [refreshResourceHistory, refreshRuntimeStatus]);
 
   useEffect(() => () => {
     moduleRequestVersionRef.current += 1;
@@ -272,7 +281,7 @@ export default function App() {
       if (requestVersion !== taskRequestVersionRef.current) throw new Error('任务创建已停止。');
       taskIdRef.current = accepted.task_id;
       setTaskId(accepted.task_id);
-      void loadModuleCatalog();
+      refreshRuntimeStatus();
       void loadConversationEvidence(taskConfig.conversationId);
       void refreshResourceHistory();
       return {
@@ -282,7 +291,7 @@ export default function App() {
     } finally {
       if (requestVersion === taskRequestVersionRef.current) setCreatingTask(false);
     }
-  }, [bootstrapError, loadConversationEvidence, loadModuleCatalog, refreshResourceHistory, sessionId, taskConfig]);
+  }, [bootstrapError, loadConversationEvidence, refreshResourceHistory, refreshRuntimeStatus, sessionId, taskConfig]);
 
   const startNewTask = useCallback(() => {
     taskStreamAbortRef.current?.abort();
@@ -311,7 +320,7 @@ export default function App() {
       if (!isTerminal(current.state) || terminalHistoryRefreshRef.current.has(current.task_id)) return;
       terminalHistoryRefreshRef.current.add(current.task_id);
       void refreshResourceHistory();
-      void loadModuleCatalog();
+      refreshRuntimeStatus();
     };
     const load = async () => {
       setFeedback('正在读取任务快照…');
@@ -370,7 +379,7 @@ export default function App() {
       controller.abort();
       if (taskStreamAbortRef.current === controller) taskStreamAbortRef.current = null;
     };
-  }, [loadModuleCatalog, refreshResourceHistory, taskId]);
+  }, [refreshResourceHistory, refreshRuntimeStatus, taskId]);
 
   const cancel = useCallback(async () => {
     if (!taskId) return;
@@ -387,13 +396,13 @@ export default function App() {
       if (isTerminal(next.state) && !terminalHistoryRefreshRef.current.has(next.task_id)) {
         terminalHistoryRefreshRef.current.add(next.task_id);
         void refreshResourceHistory();
-        void loadModuleCatalog();
+        refreshRuntimeStatus();
       }
     } catch (error) {
       if (!isCurrentTask()) return;
       setFeedback(error instanceof ApiError ? error.message : '停止请求未能发送。');
     }
-  }, [loadModuleCatalog, refreshResourceHistory, taskId]);
+  }, [refreshResourceHistory, refreshRuntimeStatus, taskId]);
 
   const selectHistoryTask = useCallback((nextTaskId: string) => {
     if (taskIdRef.current === nextTaskId) return;
@@ -429,7 +438,7 @@ export default function App() {
     });
   }, [conversationEvidence, localEvidence, snapshotEvidence, taskId]);
 
-  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
+  const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={refreshRuntimeStatus} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
 
   const connectionLabel = connectionState === 'connected'
     ? '服务已连接'
@@ -439,5 +448,5 @@ export default function App() {
         ? '服务不可用'
         : '连接中';
 
-  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} connectionLabel={connectionLabel} resourceBay={resourceBay} resourceOpenRequest={historyOpenRequest} onResourceBayOpen={() => { if (!moduleError) void loadModuleCatalog(); }} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={selectHistoryTask} onViewAllHistory={() => setHistoryOpenRequest((revision) => revision + 1)} onLocalEvidenceChange={updateLocalEvidence} /></div>;
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} connectionLabel={connectionLabel} resourceBay={resourceBay} resourceOpenRequest={historyOpenRequest} onResourceBayOpen={refreshResourceBayStatus} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={selectHistoryTask} onViewAllHistory={() => setHistoryOpenRequest((revision) => revision + 1)} onLocalEvidenceChange={updateLocalEvidence} /></div>;
 }
