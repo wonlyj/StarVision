@@ -70,6 +70,78 @@ function existingSessionBackend(taskId: string) {
 }
 
 describe('StarVision front-end task workflow', () => {
+  it('restores the newest active task and its SSE stream after a browser refresh', async () => {
+    let taskReads = 0;
+    let streamReads = 0;
+    const active = {
+      ...snapshot('task-restored', 'running'),
+      content: '恢复刷新前的港区分析',
+      updated_at: '2026-08-16T04:00:00Z',
+    };
+    const completed = {
+      ...snapshot('task-completed', 'completed'),
+      updated_at: '2026-08-16T03:00:00Z',
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/health/ready')) return response({ status: 'ready', checks: { worker: 'ready' } });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [active, completed] });
+      if (url.endsWith('/api/v1/tasks/task-restored')) {
+        taskReads += 1;
+        return response(taskReads === 1 ? active : { ...active, state: 'completed', stage: 'completed' });
+      }
+      if (url.endsWith('/api/v1/tasks/task-restored/events')) {
+        streamReads += 1;
+        return sse('id: 1\nevent: task_completed\ndata: {"state":"completed"}\n\n');
+      }
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => expect(streamReads).toBe(1));
+    expect((await screen.findAllByText('恢复刷新前的港区分析')).length).toBeGreaterThan(0);
+    expect(window.location.pathname).toBe('/');
+    expect(taskReads).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each([
+    [200, 'ready', '服务已连接'],
+    [503, 'not_ready', 'Worker 未就绪'],
+  ] as const)('maps readiness HTTP %s to %s', async (status, readiness, expectedLabel) => {
+    let readinessReads = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
+      if (url.endsWith('/api/v1/health/ready')) {
+        readinessReads += 1;
+        return response({ status: readiness, checks: { worker: readiness } }, status);
+      }
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+      if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [] });
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    expect(await screen.findByText(expectedLabel)).toBeTruthy();
+    expect(readinessReads).toBe(1);
+  });
+
+  it('shows the API as unavailable when session bootstrap fails', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network offline')));
+
+    render(<App />);
+
+    expect(await screen.findByText('服务不可用')).toBeTruthy();
+  });
+
   afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState({}, '', '/'); });
 
   it('loads live modules and newest explicit tasks without depending on message task ids', async () => {

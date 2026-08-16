@@ -7,6 +7,7 @@ import {
   createSession,
   createTask,
   executeModule,
+  getServiceReadiness,
   getTask,
   listMessages,
   listTasks,
@@ -20,6 +21,41 @@ const config = { baseUrl: 'http://api.test', developmentSessionId: 'session-1', 
 const jsonResponse = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe('StarVision API client', () => {
+  it.each([
+    [200, 'ready'],
+    [503, 'not_ready'],
+  ] as const)('preserves readiness payloads for HTTP %s', async (status, readiness) => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      status: readiness,
+      checks: { worker: readiness },
+    }, status));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(getServiceReadiness(config)).resolves.toEqual({
+      status: readiness,
+      checks: { worker: readiness },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/v1/health/ready',
+      expect.objectContaining({
+        credentials: 'include',
+        headers: expect.objectContaining({ 'X-Session-ID': 'session-1' }),
+      }),
+    );
+  });
+
+  it('rejects non-readiness API errors through the shared error envelope', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      error: { code: 'INTERNAL_ERROR', message: '服务状态读取失败' },
+    }, 500)));
+
+    await expect(getServiceReadiness(config)).rejects.toMatchObject({
+      status: 500,
+      code: 'INTERNAL_ERROR',
+      message: '服务状态读取失败',
+    });
+  });
+
   it('reads the current cookie-authenticated session and its existing conversations', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ session_id: 'session-1', locale: 'zh-CN', created_at: 'now', expires_at: 'later' }))

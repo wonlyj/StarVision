@@ -129,6 +129,11 @@ export interface ModuleCatalogResponse {
   items: ModuleCapability[];
 }
 
+export interface ServiceReadiness {
+  status: 'ready' | 'not_ready';
+  checks: Record<string, string>;
+}
+
 export interface DirectModuleInput {
   clientRequestId: string;
   conversationId?: string;
@@ -182,6 +187,15 @@ async function parseResponse<T>(response: Response): Promise<T> {
     error?.request_id,
     error?.retryable,
   );
+}
+
+export async function getServiceReadiness(config: ApiConfig): Promise<ServiceReadiness> {
+  const response = await fetch(endpoint(config, '/api/v1/health/ready'), {
+    headers: headers(config),
+    credentials: 'include',
+  });
+  if (response.status === 503) return response.json() as Promise<ServiceReadiness>;
+  return parseResponse<ServiceReadiness>(response);
 }
 
 export async function createSession(config: ApiConfig): Promise<ApiSession> {

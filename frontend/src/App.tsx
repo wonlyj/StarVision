@@ -11,6 +11,7 @@ import {
   executeModule,
   getTask,
   getCurrentSession,
+  getServiceReadiness,
   listConversations,
   listMessages,
   listModules,
@@ -75,6 +76,7 @@ export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [connectionState, setConnectionState] = useState<'connecting' | 'connected' | 'degraded' | 'offline'>('connecting');
   const [modules, setModules] = useState<ModuleCapability[]>([]);
   const [moduleError, setModuleError] = useState<string | null>(null);
   const [modulesLoading, setModulesLoading] = useState(false);
@@ -89,6 +91,7 @@ export default function App() {
   const taskIdRef = useRef<string | null>(null);
   const moduleRequestVersionRef = useRef(0);
   const historyRequestVersionRef = useRef(0);
+  const serviceRequestVersionRef = useRef(0);
   const terminalHistoryRefreshRef = useRef(new Set<string>());
   const localEvidenceRef = useRef<Array<{ file: File; url: string } | null>>([null, null]);
   const [viewportTransform, setViewportTransform] = useState(() => getViewportTransform(window.innerWidth, window.innerHeight));
@@ -112,9 +115,24 @@ export default function App() {
       if (requestVersion === historyRequestVersionRef.current) {
         setRecentTasks(history);
         setRecentTasksStatus('ready');
+        return tasks;
       }
+      return [];
     } catch {
       if (requestVersion === historyRequestVersionRef.current) setRecentTasksStatus('error');
+      return [];
+    }
+  }, []);
+
+  const loadServiceReadiness = useCallback(async () => {
+    const requestVersion = ++serviceRequestVersionRef.current;
+    try {
+      const readiness = await getServiceReadiness(bootstrapConfig);
+      if (requestVersion === serviceRequestVersionRef.current) {
+        setConnectionState(readiness.status === 'ready' ? 'connected' : 'degraded');
+      }
+    } catch {
+      if (requestVersion === serviceRequestVersionRef.current) setConnectionState('offline');
     }
   }, []);
 
@@ -194,20 +212,31 @@ export default function App() {
         setBootstrapError(null);
         if (!disposed) {
           void loadModuleCatalog();
-          void refreshResourceHistory();
+          void loadServiceReadiness();
+          const tasks = await refreshResourceHistory();
+          if (disposed) return;
+          const activeTask = tasks
+            .filter((task) => !isTerminal(task.state))
+            .sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];
+          if (activeTask) {
+            taskIdRef.current = activeTask.task_id;
+            setTaskId(activeTask.task_id);
+          }
         }
       } catch (error) {
         if (disposed) return;
+        setConnectionState('offline');
         setBootstrapError(error instanceof ApiError ? error.message : '无法建立后端会话，请检查 API 服务。');
       }
     };
     void bootstrap();
     return () => { disposed = true; };
-  }, [loadModuleCatalog, refreshResourceHistory]);
+  }, [loadModuleCatalog, loadServiceReadiness, refreshResourceHistory]);
 
   useEffect(() => () => {
     moduleRequestVersionRef.current += 1;
     historyRequestVersionRef.current += 1;
+    serviceRequestVersionRef.current += 1;
     for (const entry of localEvidenceRef.current) if (entry) URL.revokeObjectURL(entry.url);
     localEvidenceRef.current = [null, null];
   }, []);
@@ -402,5 +431,13 @@ export default function App() {
 
   const resourceBay = <ResourceBay modules={modules} evidence={resourceEvidence} modulesLoading={modulesLoading} modulesError={moduleError} onRetryModules={() => void loadModuleCatalog()} history={recentTasks} historyStatus={recentTasksStatus} requestedTab={{ tab: 'history', revision: historyOpenRequest }} onRetryHistory={() => void refreshResourceHistory()} onSelectTask={selectHistoryTask} />;
 
-  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} resourceBay={resourceBay} resourceOpenRequest={historyOpenRequest} onResourceBayOpen={() => { if (!moduleError) void loadModuleCatalog(); }} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={selectHistoryTask} onViewAllHistory={() => setHistoryOpenRequest((revision) => revision + 1)} onLocalEvidenceChange={updateLocalEvidence} /></div>;
+  const connectionLabel = connectionState === 'connected'
+    ? '服务已连接'
+    : connectionState === 'degraded'
+      ? 'Worker 未就绪'
+      : connectionState === 'offline'
+        ? '服务不可用'
+        : '连接中';
+
+  return <div className="page-shell responsive-shell" data-home-layout={homeLayout} style={{ '--home-sidebar': `${homeColumns.sidebar}px`, '--home-main': `${homeColumns.main}px`, '--home-evidence': `${homeColumns.evidence}px`, '--home-gap': `${homeColumns.gap}px`, '--home-right-inset': `${homeColumns.rightInset}px`, '--artboard-scale': viewportTransform.x } as CSSProperties}><HomeArtboard onSubmitTask={submitHomeTask} moduleCatalog={modules} moduleCatalogStatus={modulesLoading ? 'loading' : moduleError ? 'error' : 'ready'} taskActive={creatingTask || Boolean(taskId)} taskSnapshot={snapshot} taskFeedback={feedback} onCancelTask={cancel} onNewTask={startNewTask} apiBaseUrl={bootstrapConfig.baseUrl} connectionLabel={connectionLabel} resourceBay={resourceBay} resourceOpenRequest={historyOpenRequest} onResourceBayOpen={() => { if (!moduleError) void loadModuleCatalog(); }} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={selectHistoryTask} onViewAllHistory={() => setHistoryOpenRequest((revision) => revision + 1)} onLocalEvidenceChange={updateLocalEvidence} /></div>;
 }

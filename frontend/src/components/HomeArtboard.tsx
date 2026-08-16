@@ -32,6 +32,7 @@ interface HomeArtboardProps {
   onCancelTask?: () => Promise<void>;
   onNewTask?: () => void;
   apiBaseUrl?: string;
+  connectionLabel?: string;
   resourceBay?: ReactNode;
   resourceOpenRequest?: number;
   onResourceBayOpen?: () => void;
@@ -80,7 +81,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', connectionLabel = '连接中', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -285,7 +286,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   };
 
   return <main className="dashboard home-dashboard" aria-label="StarVision 工作台">
-    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel="服务已连接" resourceBay={resourceBay} openRequest={resourceOpenRequest} onResourceOpen={onResourceBayOpen} />
+    <DashboardHeader subtitle="多模态遥感智能工作台" connectionLabel={connectionLabel} resourceBay={resourceBay} openRequest={resourceOpenRequest} onResourceOpen={onResourceBayOpen} />
     <div className="dashboard-grid">
       <DashboardSidebar onNewTask={reset} selectedModule={selectedModule} onModuleSelect={selectQuickModule} recentTasks={recentTasks} recentTasksStatus={recentTasksStatus} onRecentTaskSelect={onRecentTaskSelect} onViewAllHistory={onViewAllHistory} />
       <section className="home-main-column">

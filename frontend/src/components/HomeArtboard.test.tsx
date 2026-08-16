@@ -35,6 +35,13 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('renders the connection label supplied by the application state', () => {
+    render(<HomeArtboard onSubmitTask={vi.fn()} connectionLabel="Worker 未就绪" />);
+
+    expect(screen.getByText('Worker 未就绪')).toBeTruthy();
+    expect(screen.queryByText('服务已连接')).toBeNull();
+  });
+
   it('uses the configured API origin for uploaded asset previews while editing', async () => {
     const onSubmitTask = vi.fn().mockResolvedValue({
       taskId: 'task-cross-origin',
