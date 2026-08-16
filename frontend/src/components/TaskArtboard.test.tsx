@@ -131,16 +131,27 @@ describe('TaskArtboard', () => {
 
   it('shows a controlled backend failure message and offers a new analysis', () => {
     const onNewTask = vi.fn();
-    render(<TaskMainContent snapshot={{
-      ...snapshot({ state: 'failed', stage: 'failed' }),
-      error: { message: '模型加载失败，请检查权重。' },
-    } as TaskSnapshot} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);
+    render(<TaskMainContent snapshot={snapshot({
+      state: 'failed',
+      stage: 'failed',
+      result: { error_code: 'MODEL_LOAD_FAILED', message: '模型加载失败，请检查权重。' },
+    })} onCancel={vi.fn()} onNewTask={onNewTask} feedback={null} />);
 
     expect(screen.getByText('任务执行失败')).toBeTruthy();
     expect(screen.getByText('模型加载失败，请检查权重。')).toBeTruthy();
     expect(screen.queryByText('没有可展示的模块结果。')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重新分析' }));
     expect(onNewTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks Fake Worker evidence as simulated instead of real', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed',
+      result: { mock: true, response: '模拟完成', results: [] },
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('模拟任务')).toBeTruthy();
+    expect(screen.queryByText('真实任务')).toBeNull();
   });
 
   it('explains a cancelled task without presenting it as an empty result', () => {
@@ -177,7 +188,7 @@ describe('TaskArtboard', () => {
     expect(sources).toHaveLength(2);
     expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-before/preview');
     expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
-    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('/api/v1/artifacts/mask-after/content');
+    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 
@@ -201,7 +212,7 @@ describe('TaskArtboard', () => {
     const frames = container.querySelectorAll('.task-evidence-content .evidence-preview-images > .evidence-image-frame');
     expect(frames).toHaveLength(2);
     expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-segmented/preview');
-    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('/api/v1/artifacts/segment-output/content');
+    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/segment-output/content');
     expect(container.querySelector('.task-evidence-content .evidence-mask')).toBeNull();
     expect(container.textContent).not.toContain('asset-unused');
   });
@@ -230,7 +241,7 @@ describe('TaskArtboard', () => {
       ] },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('/api/v1/artifacts/change-mask/content');
+    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/change-mask/content');
     expect(screen.getByText('变化检测掩膜')).toBeTruthy();
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
@@ -245,7 +256,7 @@ describe('TaskArtboard', () => {
       ] },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(screen.getByRole('img', { name: '视觉定位结果' }).getAttribute('src')).toBe('/api/v1/artifacts/grounding-result/content');
+    expect(screen.getByRole('img', { name: '视觉定位结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/grounding-result/content');
     expect(screen.queryByLabelText('候选建筑')).toBeNull();
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });

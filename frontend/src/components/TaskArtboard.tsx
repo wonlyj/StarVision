@@ -87,6 +87,14 @@ function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
   return usableSegmentation ?? usableVisual ?? segmentationFallback ?? presentations[0] ?? null;
 }
 
+function resultOrigin(snapshot: TaskSnapshot | null): 'real' | 'mock' | 'unknown' {
+  const result = snapshot?.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return 'unknown';
+  if (result.mock === true) return 'mock';
+  if (result.mock === false) return 'real';
+  return 'unknown';
+}
+
 export function taskStatusCopy(snapshot: TaskSnapshot | null): string {
   if (!snapshot) return '正在创建任务、上传并提交';
   if (snapshot.state === 'queued' || snapshot.state === 'accepted') return '任务已提交，等待模型 Worker';
@@ -101,9 +109,9 @@ export function taskStatusCopy(snapshot: TaskSnapshot | null): string {
 }
 
 function snapshotErrorMessage(snapshot: TaskSnapshot): string | null {
-  const error = (snapshot as TaskSnapshot & { error?: unknown }).error;
-  if (!error || typeof error !== 'object' || Array.isArray(error)) return null;
-  const message = (error as Record<string, unknown>).message;
+  const result = snapshot.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+  const message = result.message;
   return typeof message === 'string' && message.trim() ? message : null;
 }
 
@@ -121,6 +129,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
   const [cancelling, setCancelling] = useState(false);
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
   const terminal = snapshot ? terminalCopy(snapshot) : null;
+  const origin = resultOrigin(snapshot);
   const cancel = async () => {
     if (!snapshot || cancelling || snapshot.cancel_requested || isTerminal(snapshot.state)) return;
     setCancelling(true);
@@ -131,7 +140,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
     {terminal
       ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button className="task-restart-button" type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length
-      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
+      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} resultOrigin={origin} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
       : snapshot && isTerminal(snapshot.state)
         ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
         : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>{taskStatusCopy(snapshot)}</h2></div><progress aria-label="任务正在处理" /><p>{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></section>}
@@ -149,6 +158,8 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
     : snapshotEvidence;
   const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
+  const origin = resultOrigin(snapshot);
+  const sourceLabel = origin === 'mock' ? '模拟任务' : origin === 'real' ? '真实任务' : '后端任务结果';
 
-  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">真实任务</dd></dl></div></section></div>;
+  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
 }

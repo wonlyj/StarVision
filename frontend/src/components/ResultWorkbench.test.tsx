@@ -3,6 +3,18 @@ import { describe, expect, it } from 'vitest';
 import { ResultWorkbench } from './ResultWorkbench';
 
 describe('ResultWorkbench', () => {
+  it('uses honest simulated and neutral result labels', () => {
+    const presentation = { module: 'image_captioning', status: 'success', summary: '完成影像描述。', text: '港区影像。' } as const;
+    const { rerender } = render(<ResultWorkbench presentation={presentation} instruction="描述影像" resultOrigin="mock" />);
+
+    expect(screen.getByText(/模拟模型结果/)).toBeTruthy();
+    expect(screen.queryByText(/REAL MODEL RESULT/)).toBeNull();
+
+    rerender(<ResultWorkbench presentation={presentation} instruction="描述影像" resultOrigin="unknown" />);
+    expect(screen.getByText(/模型结果/)).toBeTruthy();
+    expect(screen.queryByText(/REAL MODEL RESULT/)).toBeNull();
+  });
+
   it('renders a caption result without empty visual-evidence cards', () => {
     render(<ResultWorkbench presentation={{ module: 'image_captioning', status: 'success', summary: '完成影像描述。', text: '港区与水域相邻。' }} instruction="描述影像" />);
 

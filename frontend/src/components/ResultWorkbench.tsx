@@ -4,6 +4,7 @@ import type { ResultPresentation } from '../lib/result-presentation';
 interface ResultWorkbenchProps {
   presentation: ResultPresentation;
   instruction: string;
+  resultOrigin?: 'real' | 'mock' | 'unknown';
 }
 
 const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
@@ -17,14 +18,15 @@ const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
   semantic_segmentation: { eyebrow: '语义分割', title: '语义分割结果' },
 };
 
-export function ResultWorkbench({ presentation, instruction }: ResultWorkbenchProps) {
+export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unknown' }: ResultWorkbenchProps) {
   const meta = moduleMeta[presentation.module];
   const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
   const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
+  const originLabel = resultOrigin === 'real' ? '真实模型结果' : resultOrigin === 'mock' ? '模拟模型结果' : '模型结果';
 
   return <section className="result-workbench" aria-live="polite" aria-label={`模块结果：${presentation.module}`}>
     <header className="result-workbench-header">
-      <div><small>REAL MODEL RESULT · {meta.eyebrow}</small><h2>{meta.title}</h2></div>
+      <div><small>{originLabel} · {meta.eyebrow}</small><h2>{meta.title}</h2></div>
       <span>{!presentation.status || presentation.status === 'success' ? '● 推理完成' : `● ${presentation.status}`}</span>
     </header>
     <p className="result-instruction">任务：{instruction}</p>
