@@ -172,6 +172,37 @@ describe('EvidencePreview', () => {
     );
   });
 
+  it('loads protected asset and artifact images with the development session header', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: vi.fn().mockResolvedValue(new Blob(['image'])) });
+    const createObjectURL = vi.fn()
+      .mockReturnValueOnce('blob:authenticated-input')
+      .mockReturnValueOnce('blob:authenticated-result');
+    class TestURL extends URL {
+      static createObjectURL = createObjectURL;
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', TestURL);
+
+    render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/asset-1/preview', null]}
+      apiBaseUrl="http://api.test"
+      developmentSessionId="development-session"
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/result-1/content' }}
+    />);
+
+    await waitFor(() => expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe('blob:authenticated-input'));
+    await waitFor(() => expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe('blob:authenticated-result'));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init).toEqual(expect.objectContaining({ credentials: 'include', headers: { 'X-Session-ID': 'development-session' } }));
+    }
+    vi.unstubAllGlobals();
+  });
+
   it('uses an authorized uploaded asset preview before creating a local object URL', () => {
     const createObjectURL = vi.fn();
     class TestURL extends URL {

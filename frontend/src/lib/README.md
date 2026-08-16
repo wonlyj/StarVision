@@ -18,5 +18,7 @@
 | `layout.test.ts` | 验证宽屏、紧凑和堆叠布局阈值。 |
 | `viewport.ts` | 计算画板缩放与视口变换，避免浏览器缩放导致界面拉伸。 |
 | `viewport.test.ts` | 验证缩放比例和宽高比保持规则。 |
+| `use-protected-image-source.ts` | Header 调试会话下用带认证的 `fetch` 读取受保护图片并管理 Blob URL；Cookie 模式直接使用受控 URL。 |
+| `use-protected-image-source.test.tsx` | 验证开发 Header、Cookie 模式、Blob URL 生命周期和请求失败状态。 |
 
 这里的接口类型必须以 `backend/openapi-v1.json` 和后端 v1 Schema 为准；不要在页面组件中复制请求或参数校验逻辑。

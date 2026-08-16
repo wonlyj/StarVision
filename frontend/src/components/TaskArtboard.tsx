@@ -12,6 +12,7 @@ export interface TaskContentProps {
   onCancel: () => Promise<void>;
   feedback: string | null;
   apiBaseUrl?: string;
+  developmentSessionId?: string;
   onNewTask?: () => void;
 }
 
@@ -124,7 +125,7 @@ function terminalCopy(snapshot: TaskSnapshot): { title: string; detail: string; 
   return null;
 }
 
-export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '', onNewTask }: TaskContentProps) {
+export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '', developmentSessionId, onNewTask }: TaskContentProps) {
   const [cancelling, setCancelling] = useState(false);
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
   const terminal = snapshot ? terminalCopy(snapshot) : null;
@@ -139,7 +140,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
     {terminal
       ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button className="task-restart-button" type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length
-      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} resultOrigin={origin} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
+      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} resultOrigin={origin} developmentSessionId={developmentSessionId} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
       : snapshot && isTerminal(snapshot.state)
         ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
         : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>{taskStatusCopy(snapshot)}</h2></div><progress aria-label="任务正在处理" /><p>{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></section>}
@@ -148,7 +149,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
   </section>;
 }
 
-export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentProps) {
+export function TaskEvidenceContent({ snapshot, apiBaseUrl = '', developmentSessionId }: TaskContentProps) {
   const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
   const presentation = evidencePresentation(results, apiBaseUrl);
   const snapshotEvidence = taskEvidence(snapshot, apiBaseUrl);
@@ -160,5 +161,5 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '' }: TaskContentPr
   const origin = resultOrigin(snapshot);
   const sourceLabel = origin === 'mock' ? '模拟任务' : '后端任务结果';
 
-  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
+  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
 }

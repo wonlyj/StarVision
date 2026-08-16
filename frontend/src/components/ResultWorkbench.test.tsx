@@ -1,5 +1,5 @@
-import { render, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ResultWorkbench } from './ResultWorkbench';
 
 describe('ResultWorkbench', () => {
@@ -31,6 +31,22 @@ describe('ResultWorkbench', () => {
 
     expect(screen.getByText('MIoU')).toBeTruthy();
     expect(screen.getByRole('img', { name: '变化掩膜' })).toBeTruthy();
+  });
+
+  it('authenticates protected result images in development Header mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: vi.fn().mockResolvedValue(new Blob(['image'])) });
+    class TestURL extends URL {
+      static createObjectURL = vi.fn().mockReturnValue('blob:result-image');
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', TestURL);
+
+    render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '完成', maskUrl: 'http://api.test/api/v1/artifacts/a/content' }} instruction="检测" developmentSessionId="development-session" />);
+
+    await waitFor(() => expect(screen.getByRole('img', { name: '变化掩膜' }).getAttribute('src')).toBe('blob:result-image'));
+    expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/v1/artifacts/a/content', expect.objectContaining({ headers: { 'X-Session-ID': 'development-session' } }));
+    vi.unstubAllGlobals();
   });
 
   it('renders scene top-k entries returned by the backend', () => {

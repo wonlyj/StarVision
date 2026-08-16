@@ -10,7 +10,7 @@
 | `HomeArtboard.test.tsx` | 验证提交校验、模块门控、证据模式、快捷入口和本地预览保留。 |
 | `TaskArtboard.tsx` | 中间任务主区域与右侧执行信息：运行、完成、失败、取消、结果和重新分析。 |
 | `TaskArtboard.test.tsx` | 验证快照结果、状态文案、重试入口和服务端证据重建。 |
-| `EvidencePreview.tsx` | 输入影像、双时相/通用证据、独立变化检测掩膜、后端语义分割结果图及放大入口。 |
+| `EvidencePreview.tsx` | 输入影像、双时相/通用证据、独立变化检测掩膜、后端语义分割结果图及放大入口；Header 调试模式使用认证 Blob URL。 |
 | `EvidencePreview.test.tsx` | 验证受控 URL、叠加几何、显示模式、加载门控和预览更新。 |
 | `ImageLightbox.tsx` | 可访问的原图/结果图放大对话框，支持 Escape、焦点恢复和错误提示。 |
 | `ImageLightbox.test.tsx` | 验证灯箱打开、关闭、键盘焦点和错误状态。 |

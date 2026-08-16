@@ -32,6 +32,7 @@ interface HomeArtboardProps {
   onCancelTask?: () => Promise<void>;
   onNewTask?: () => void;
   apiBaseUrl?: string;
+  developmentSessionId?: string;
   connectionLabel?: string;
   resourceBay?: ReactNode;
   resourceOpenRequest?: number;
@@ -81,7 +82,7 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
   return <label className="module-parameter" htmlFor={id}><span>{field.label}</span><input id={id} name={field.name} type={field.type === 'string' ? 'text' : 'number'} value={String(value ?? '')} min={field.minimum} max={field.maximum} step={field.type === 'integer' ? 1 : 'any'} onChange={(event) => onChange(event.target.value)} /></label>;
 }
 
-export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', connectionLabel = '连接中', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
+export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', developmentSessionId, connectionLabel = '连接中', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
   const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
   const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
@@ -292,7 +293,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
       <section className="home-main-column">
         <section className="hero-card"><img src={localAssets.heroSatellite} alt="卫星观测地球" /><div><h1>{taskActive ? activeTaskModule : taskTitle}</h1><p>{taskActive ? activeTaskBrief : '描述任务、选择模块与影像后，系统会创建可追踪的遥感分析任务。'}</p>{taskActive && activeTaskAssets ? <small className="hero-task-assets">{activeTaskAssets}</small> : null}</div>{taskActive && taskSnapshot ? <code className="hero-task-id">{taskSnapshot.task_id}</code> : null}</section>
         <div className="home-workspace-slot" data-mode={taskActive ? 'task' : 'edit'} {...(taskActive ? { tabIndex: 0, 'data-testid': 'home-workspace-scroll', 'aria-label': '任务内容' } : {})}>
-        {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
+        {taskActive ? <TaskMainContent snapshot={taskSnapshot} onCancel={onCancelTask} onNewTask={reset} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} /> : <>
         <section className="mission-panel" aria-labelledby="mission-title">
           <img className="mission-map" src={localAssets.topography} alt="" />
           <div className="mission-content"><img className="target-icon" src={localAssets.target} alt="" /><h2 id="mission-title">今天想分析哪一片地表？</h2><p>上传单景或双时相影像，也可以先描述任务目标。</p>
@@ -321,8 +322,8 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
         <img className="right-background" src={localAssets.rightBackground} alt="" />
         <div className="evidence-column-content"><h2>影像与证据</h2><p>任务结果将在此处与原始影像对照显示</p>
           <div className="evidence-content-slot" tabIndex={0} data-testid="evidence-content-scroll" aria-label="影像与证据内容">
-          {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} /> : <>
-          <EvidencePreview apiBaseUrl={apiBaseUrl} displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
+          {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} /> : <>
+          <EvidencePreview apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
           <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
           </>}
           </div>

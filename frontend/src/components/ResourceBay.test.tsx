@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { moduleRuntimePresentation, ResourceBay } from './ResourceBay';
 
@@ -89,5 +89,22 @@ describe('ResourceBay', () => {
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
     expect(screen.getByText('pending.png')).toBeTruthy();
     expect(screen.getByText('待上传')).toBeTruthy();
+  });
+
+  it('authenticates persisted evidence images in development Header mode', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, blob: vi.fn().mockResolvedValue(new Blob(['image'])) });
+    class TestURL extends URL {
+      static createObjectURL = vi.fn().mockReturnValue('blob:resource-evidence');
+      static revokeObjectURL = vi.fn();
+    }
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('URL', TestURL);
+
+    render(<ResourceBay modules={[]} evidence={[{ assetId: 'asset-1', role: 'image', previewUrl: 'http://api.test/api/v1/assets/asset-1/preview', persisted: true }]} developmentSessionId="development-session" history={[]} historyStatus="ready" onRetryHistory={vi.fn()} onSelectTask={vi.fn()} />);
+    fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
+
+    await waitFor(() => expect(screen.getByRole('img').getAttribute('src')).toBe('blob:resource-evidence'));
+    expect(fetchMock).toHaveBeenCalledWith('http://api.test/api/v1/assets/asset-1/preview', expect.objectContaining({ headers: { 'X-Session-ID': 'development-session' } }));
+    vi.unstubAllGlobals();
   });
 });
