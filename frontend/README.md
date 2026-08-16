@@ -15,6 +15,8 @@ StarVision 是独立的 React + TypeScript 前端，提供新建遥感任务、�
 - auto 把自然语言和 `response_language=auto|zh|en` 作为 Conversation Message 提交；
   显式模块依据公开 Web 契约提交任务。
 - 任务页用快照与 SSE 驱动，支持 Last-Event-ID 续连、最终快照回读和取消。
+- 刷新页面时会恢复当前 Session 中最近的未终态任务，并继续读取快照与 SSE；顶部连接状态来自
+  API readiness，不使用固定“已连接”文案。
 - 结果页只消费后端 ModuleResult：module_name、status、summary、data、artifacts。
 - `visual_grounding`、`object_counting` 和 `semantic_segmentation` 直接展示
   `artifacts[].download_url` 指向的 `grounding_overlay`、`counting_overlay` 和
@@ -53,7 +55,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/launch-starvisio
 ~~~powershell
 cd frontend
 Copy-Item .env.example .env.local
-npm install
+npm ci
 npm run dev
 ~~~
 
@@ -83,15 +85,17 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。
 - 自动路由请求携带 `response_language=auto|zh|en`。
 - `scene_classification.top_k` 默认值为 `1`。
 - 定位、计数和语义分割结果图只读取后端 Artifact 的 `download_url`，不根据结构化坐标或类别数据
-  在浏览器中重新绘制。
+  在浏览器中重新绘制；相对 URL 会基于受信任的 `VITE_API_BASE_URL` 解析，因此支持前后端跨 Origin 部署。
+- 结果来源依据后端 `mock` 元数据标记为真实、模拟或中性“模型结果”，未知来源不会冒充真实模型。
 - 完整公开参数和结果 Artifact 类型以
   [`backend/openapi-v1.json`](../backend/openapi-v1.json) 与
   [`docs/api-request-mapping.md`](../docs/api-request-mapping.md) 为准。
 
 ## 验证
 
-2026-08-15 本地完整门禁结果：前端 16 个测试文件、230 项测试通过；生产构建通过；
-后端 67 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）。浏览器验收使用
+2026-08-16 本地完整门禁结果：干净临时目录 `npm ci --ignore-scripts` 成功；前端 16 个测试文件、
+242 项测试通过；生产构建通过；后端 71 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）；
+启动器可移植性测试通过。浏览器验收使用
 Fake Worker 验证同页局部渲染、八模块入口、真实任务历史和语义分割输入/后端结果图，不作为真实模型推理证据。
 
 ~~~powershell
