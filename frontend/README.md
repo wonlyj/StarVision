@@ -62,7 +62,8 @@ npm run dev
 默认 Vite 代理将 /api 指向 VITE_API_PROXY_TARGET（默认 http://127.0.0.1:8000）。
 浏览器正常通过 HttpOnly Cookie Session 访问后端；不要设置开发 Header。仅在受控本机调试时，
 才按 [联调指南](./联调指南.md#session-与开发-header) 临时设置
-VITE_DEVELOPMENT_SESSION_ID 和后端开关。
+VITE_DEVELOPMENT_SESSION_ID 和后端开关。此模式下前端会用带 `X-Session-ID` 的 `fetch`
+读取受保护影像并转为短期 Blob URL；不会把 Header 值写入图片 URL。
 
 ## 后端接口
 
@@ -86,15 +87,16 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。
 - `scene_classification.top_k` 默认值为 `1`。
 - 定位、计数和语义分割结果图只读取后端 Artifact 的 `download_url`，不根据结构化坐标或类别数据
   在浏览器中重新绘制；相对 URL 会基于受信任的 `VITE_API_BASE_URL` 解析，因此支持前后端跨 Origin 部署。
-- 结果来源依据后端 `mock` 元数据标记为真实、模拟或中性“模型结果”，未知来源不会冒充真实模型。
+- 仅 `mock === true` 标记为模拟结果；`false`、缺失或其他值均使用中性“模型结果／后端任务结果”，
+  直到后端提供受控的执行来源契约。
 - 完整公开参数和结果 Artifact 类型以
   [`backend/openapi-v1.json`](../backend/openapi-v1.json) 与
   [`docs/api-request-mapping.md`](../docs/api-request-mapping.md) 为准。
 
 ## 验证
 
-2026-08-16 本地完整门禁结果：干净临时目录 `npm ci --ignore-scripts` 成功；前端 16 个测试文件、
-242 项测试通过；生产构建通过；后端 71 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）；
+2026-08-16 本地完整门禁结果：`npm ci --ignore-scripts` 成功；前端 17 个测试文件、
+249 项测试通过；生产构建通过；后端 72 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）；
 启动器可移植性测试通过。浏览器验收使用
 Fake Worker 验证同页局部渲染、八模块入口、真实任务历史和语义分割输入/后端结果图，不作为真实模型推理证据。
 
