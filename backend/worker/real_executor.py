@@ -41,6 +41,18 @@ class StarVisionAgentExecutor(TaskExecutor):
         """Validate all module classes and required deployment paths sans CUDA."""
         self._prepare_registry()
 
+    @property
+    def loaded_module_names(self) -> tuple[str, ...]:
+        """Return modules actually retained by the initialized lazy loader."""
+        if self._agent is None:
+            return ()
+        loaded = getattr(self._agent.loader, "loaded_modules", ())
+        return tuple(sorted(
+            name
+            for name in loaded
+            if isinstance(name, str) and name in self.registry_names
+        ))
+
     def execute(
         self,
         request: ExecutionRequest,

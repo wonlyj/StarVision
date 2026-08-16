@@ -124,6 +124,14 @@ class TaskService:
         """Get the authoritative snapshot for a session-owned task."""
         return self.store.get_task(session_id, task_id)
 
+    def list_tasks(
+        self,
+        session_id: str,
+        limit: int = 20,
+    ) -> List[TaskSnapshot]:
+        """List newest session-owned tasks, including direct executions."""
+        return self.store.list_tasks(session_id, limit)
+
     def find_module_replay(
         self,
         session_id: str,

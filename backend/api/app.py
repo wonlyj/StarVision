@@ -18,6 +18,7 @@ from fastapi import (
     File,
     Form,
     Header,
+    Query,
     Request,
     Response,
     UploadFile,
@@ -45,6 +46,7 @@ from backend.api.schemas import (
     SessionResponse,
     RetryTaskRequest,
     TaskAcceptedResponse,
+    TaskListResponse,
     TaskSnapshotResponse,
 )
 from backend.application.resource_services import (
@@ -559,7 +561,11 @@ def create_app(
         heartbeat = request.app.state.store.latest_worker_heartbeat()
         return ModuleCatalogResponse(items=[
             ModuleCapabilityResponse(**capability.to_public_dict(
-                _module_runtime_state(capability.name, heartbeat)
+                _module_runtime_state(
+                    capability.name,
+                    heartbeat,
+                    effective_settings.worker_freshness_seconds,
+                )
             ))
             for capability in MODULE_CATALOG.values()
         ])
@@ -583,7 +589,11 @@ def create_app(
             )
         heartbeat = request.app.state.store.latest_worker_heartbeat()
         return ModuleCapabilityResponse(**capability.to_public_dict(
-            _module_runtime_state(module_name, heartbeat)
+            _module_runtime_state(
+                module_name,
+                heartbeat,
+                effective_settings.worker_freshness_seconds,
+            )
         ))
 
     @app.post(
@@ -653,7 +663,7 @@ def create_app(
         task = service.create_task(CreateTaskCommand(
             session_id=resolved.session_id,
             conversation_id=conversation.conversation_id,
-            content=f"module:{module_name}",
+            content=body.content.strip() if body.content else f"module:{module_name}",
             asset_roles=asset_roles,
             client_request_id=body.client_request_id,
             source="module_execution",
@@ -703,6 +713,26 @@ def create_app(
         ))
         queued = service.queue_task(resolved.session_id, task.task_id)
         return _accepted_response(queued, response)
+
+    @app.get(
+        "/api/v1/tasks",
+        response_model=TaskListResponse,
+    )
+    def list_tasks(
+        request: Request,
+        limit: int = Query(default=20, ge=1, le=100),
+        session_id: str | None = Header(default=None, alias="X-Session-ID"),
+        session_token: str | None = Cookie(default=None, alias=SESSION_COOKIE_NAME),
+    ) -> TaskListResponse:
+        """Return the newest tasks owned by the authenticated Session."""
+        resolved = _resolve_session(request, session_id, session_token)
+        return TaskListResponse(items=[
+            _snapshot_response(task)
+            for task in _task_service(request).list_tasks(
+                resolved.session_id,
+                limit,
+            )
+        ])
 
     @app.get(
         "/api/v1/tasks/{task_id}",
@@ -838,12 +868,10 @@ def create_app(
             "modules": [
                 {
                     "name": name,
-                    "runtime_state": (
-                        "busy"
-                        if heartbeat is not None
-                        and heartbeat.loaded_module == name
-                        and heartbeat.status == "busy"
-                        else "unloaded"
+                    "runtime_state": _module_runtime_state(
+                        name,
+                        heartbeat,
+                        effective_settings.worker_freshness_seconds,
                     ),
                 }
                 for name in MODULE_CATALOG
@@ -1020,8 +1048,25 @@ def _storage_health(storage_root: Path) -> tuple[bool, int]:
     return writable, free_bytes
 
 
-def _module_runtime_state(module_name: str, heartbeat) -> str:
+def _module_runtime_state(
+    module_name: str,
+    heartbeat,
+    worker_freshness_seconds: int,
+) -> str:
     if heartbeat is None or module_name not in heartbeat.registry:
+        return "unloaded"
+    try:
+        age = (
+            datetime.now(timezone.utc)
+            - datetime.fromisoformat(heartbeat.last_seen_at)
+        ).total_seconds()
+    except (TypeError, ValueError):
+        return "unloaded"
+    if (
+        age > worker_freshness_seconds
+        or heartbeat.status in {"error", "stopping"}
+        or heartbeat.runtime_mode != "real"
+    ):
         return "unloaded"
     if heartbeat.loaded_module == module_name:
         return "busy" if heartbeat.status == "busy" else "ready"

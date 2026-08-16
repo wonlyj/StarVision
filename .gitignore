@@ -70,6 +70,8 @@ AGENTS.md
 .pytest_cache/
 .pytest-tmp/
 backend/runtime-data/
+.miniforge/
+.conda/
 
 # ──── 下载脚本 ────
 download_model.py

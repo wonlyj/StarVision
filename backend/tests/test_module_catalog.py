@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from backend.application.task_service import TaskService
 from backend.config import BackendSettings
 from backend.domain.errors import InvalidModuleRequest
 from backend.domain.module_catalog import MODULE_CATALOG, validate_direct_request
+from backend.domain.models import WorkerHeartbeat
 
 
 PNG_1X1 = base64.b64decode(
@@ -87,6 +89,141 @@ def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
     assert all(item["runtime_state"] == "unloaded" for item in items)
 
 
+def test_module_catalog_reports_loaded_module_from_recent_healthy_real_worker(
+    tmp_path,
+):
+    """Only a trustworthy production heartbeat may claim a loaded module."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-real",
+            status="idle",
+            last_seen_at=datetime.now(timezone.utc).isoformat(),
+            current_task_id=None,
+            current_step_id=None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode="real",
+            artifact_paths_verified=True,
+        ))
+
+        modules = client.get("/api/v1/modules").json()["items"]
+
+    by_name = {item["name"]: item for item in modules}
+    assert by_name["image_captioning"]["runtime_state"] == "ready"
+
+
+@pytest.mark.parametrize(
+    ("status", "runtime_mode", "last_seen_at", "expected"),
+    [
+        ("idle", "real", lambda: datetime.now(timezone.utc).isoformat(), "ready"),
+        ("busy", "real", lambda: datetime.now(timezone.utc).isoformat(), "busy"),
+        (
+            "busy",
+            "real",
+            lambda: (datetime.now(timezone.utc) - timedelta(seconds=16)).isoformat(),
+            "unloaded",
+        ),
+        ("busy", "fake", lambda: datetime.now(timezone.utc).isoformat(), "unloaded"),
+    ],
+    ids=("ready", "busy", "stale", "fake"),
+)
+def test_runtime_summary_reuses_module_catalog_runtime_state(
+    tmp_path,
+    status,
+    runtime_mode,
+    last_seen_at,
+    expected,
+):
+    """Both public status endpoints must interpret one heartbeat identically."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-runtime",
+            status=status,
+            last_seen_at=last_seen_at(),
+            current_task_id="task-live" if status == "busy" else None,
+            current_step_id="step-live" if status == "busy" else None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode=runtime_mode,
+            artifact_paths_verified=True,
+        ))
+
+        catalog = client.get("/api/v1/modules").json()["items"]
+        runtime = client.get("/api/v1/runtime").json()["modules"]
+
+    catalog_state = next(
+        item["runtime_state"] for item in catalog
+        if item["name"] == "image_captioning"
+    )
+    runtime_state = next(
+        item["runtime_state"] for item in runtime
+        if item["name"] == "image_captioning"
+    )
+    assert catalog_state == expected
+    assert runtime_state == expected
+
+
+@pytest.mark.parametrize(
+    ("status", "runtime_mode", "last_seen_at"),
+    [
+        (
+            "idle",
+            "real",
+            lambda: (datetime.now(timezone.utc) - timedelta(seconds=16)).isoformat(),
+        ),
+        ("error", "real", lambda: datetime.now(timezone.utc).isoformat()),
+        ("stopping", "real", lambda: datetime.now(timezone.utc).isoformat()),
+        ("idle", "fake", lambda: datetime.now(timezone.utc).isoformat()),
+    ],
+    ids=("stale", "error", "stopping", "runtime-mode-mismatch"),
+)
+def test_module_catalog_does_not_claim_loaded_module_from_unready_worker(
+    tmp_path,
+    status,
+    runtime_mode,
+    last_seen_at,
+):
+    """Stale, unhealthy, or non-production workers are not loaded evidence."""
+    app = create_app(
+        tmp_path / "starvision.sqlite3",
+        BackendSettings(data_root=tmp_path, worker_freshness_seconds=15),
+    )
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        app.state.store.record_worker_heartbeat(WorkerHeartbeat(
+            worker_id="worker-unready",
+            status=status,
+            last_seen_at=last_seen_at(),
+            current_task_id=None,
+            current_step_id=None,
+            loaded_module="image_captioning",
+            registry=tuple(EXPECTED_MODULES),
+            version="1.0.0",
+            code_identity="test",
+            runtime_mode=runtime_mode,
+            artifact_paths_verified=True,
+        ))
+
+        modules = client.get("/api/v1/modules").json()["items"]
+
+    by_name = {item["name"]: item for item in modules}
+    assert by_name["image_captioning"]["runtime_state"] == "unloaded"
+
+
 def test_unknown_module_is_hidden_behind_stable_error(tmp_path):
     """A made-up module name cannot become a dynamic import path."""
     app = create_app(tmp_path / "starvision.sqlite3")
@@ -114,6 +251,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
             "/api/v1/modules/scene_classification/executions",
             json={
                 "client_request_id": "scene-1",
+                "content": "识别这张遥感影像中的场景",
                 "assets": [{"asset_id": asset_id, "role": "image"}],
                 "parameters": {"top_k": 3},
             },
@@ -127,6 +265,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
             "/api/v1/modules/scene_classification/executions",
             json={
                 "client_request_id": "scene-1",
+                "content": "识别这张遥感影像中的场景",
                 "assets": [{"asset_id": asset_id, "role": "image"}],
                 "parameters": {"top_k": 3},
             },
@@ -135,6 +274,7 @@ def test_direct_scene_classification_uses_the_shared_async_task_contract(
 
     assert snapshot["state"] == "queued"
     assert snapshot["source"] == "module_execution"
+    assert snapshot["content"] == "识别这张遥感影像中的场景"
     assert snapshot["requested_module"] == "scene_classification"
     assert snapshot["parameters"] == {"top_k": 3}
     assert replayed.status_code == 202
