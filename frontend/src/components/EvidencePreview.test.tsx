@@ -154,6 +154,24 @@ describe('EvidencePreview', () => {
     expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.trusted.test/api/v1/artifacts/mask-1/content');
   });
 
+  it('resolves relative asset and artifact images against a cross-origin API base URL', () => {
+    render(<EvidencePreview
+      displayMode="single"
+      slots={[file('scene.png'), null]}
+      assetPreviews={['/api/v1/assets/asset-1/preview', null]}
+      apiBaseUrl="http://127.0.0.1:8000"
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'semantic_segmentation', resultImageUrl: '/api/v1/artifacts/artifact-1/content' }}
+    />);
+
+    expect(screen.getByRole('img', { name: '输入影像' }).getAttribute('src')).toBe(
+      'http://127.0.0.1:8000/api/v1/assets/asset-1/preview',
+    );
+    expect(screen.getByRole('img', { name: '语义分割结果' }).getAttribute('src')).toBe(
+      'http://127.0.0.1:8000/api/v1/artifacts/artifact-1/content',
+    );
+  });
+
   it('uses an authorized uploaded asset preview before creating a local object URL', () => {
     const createObjectURL = vi.fn();
     class TestURL extends URL {

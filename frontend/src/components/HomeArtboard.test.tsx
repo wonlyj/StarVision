@@ -35,6 +35,26 @@ function submit(container: HTMLElement) {
 }
 
 describe('HomeArtboard module task construction', () => {
+  it('uses the configured API origin for uploaded asset previews while editing', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue({
+      taskId: 'task-cross-origin',
+      assetPreviews: ['/api/v1/assets/asset-cross-origin/preview', null] as [string | null, string | null],
+    });
+    const { container } = render(<HomeArtboard
+      apiBaseUrl="http://127.0.0.1:8000"
+      onSubmitTask={onSubmitTask}
+    />);
+    fireEvent.click(screen.getByRole('button', { name: '选择影像描述模块' }));
+    taskText(container, '描述这张影像');
+    upload(container, [image('scene.png')]);
+    submit(container);
+
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(
+      container.querySelector('.evidence-source-image')?.getAttribute('src'),
+    ).toBe('http://127.0.0.1:8000/api/v1/assets/asset-cross-origin/preview'));
+  });
+
   it('uses the active module, instruction and evidence as the task hero summary', async () => {
     const onSubmitTask = vi.fn().mockResolvedValue({ ...accepted, taskId: 'task-caption' });
     const { container, rerender } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);

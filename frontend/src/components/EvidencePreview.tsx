@@ -274,7 +274,9 @@ function controlledApiUrl(value: string | undefined, apiBaseUrl = '', endpointPa
     const url = new URL(value, apiOrigin);
     const isHttp = url.protocol === 'http:' || url.protocol === 'https:';
     const isAuthorizedOrigin = isRelative || url.origin === apiOrigin;
-    return isHttp && isAuthorizedOrigin && !url.username && !url.password && !url.search && !url.hash && endpointPattern.test(url.pathname) ? value : undefined;
+    if (!isHttp || !isAuthorizedOrigin || url.username || url.password || url.search || url.hash) return undefined;
+    if (!endpointPattern.test(url.pathname)) return undefined;
+    return isRelative && url.origin === pageOrigin ? value : url.href;
   } catch {
     return undefined;
   }
