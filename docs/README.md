@@ -1,6 +1,6 @@
 # StarVision 文档索引
 
-> 当前状态日期：2026-08-07。项目治理以根目录 `CLAUDE.md` 为准；本页用于区分当前结论、
+> 当前状态日期：2026-08-17。项目治理以根目录 `CLAUDE.md` 为准；本页用于区分当前结论、
 > 历史证据、训练执行包和研究资料，避免把旧计划当成生产状态。
 
 ## 当前状态与交付证据
@@ -10,6 +10,9 @@
 | [`../README.md`](../README.md) | 项目总览、快速开始和当前模块状态 |
 | [`../backend/README.md`](../backend/README.md) | 已完成后端的安装、API/Worker 启动、配置与测试 |
 | [`../backend/openapi-v1.json`](../backend/openapi-v1.json) | 前端开发使用的版本化 API 契约快照 |
+| [`../frontend/README.md`](../frontend/README.md) | 已集成前端的能力、启动、目录与验证入口 |
+| [`../frontend/联调指南.md`](../frontend/联调指南.md) | API、Worker、Session、八模块联调和真实 E2E 边界 |
+| [`system-integration-acceptance-checklist.md`](system-integration-acceptance-checklist.md) | 前后端集成、真实 Worker 与发布验收清单 |
 | [`second-round-evaluation/README.md`](second-round-evaluation/README.md) | 七个本轮模块的候选、审批、样例和默认路径验收 |
 | [`training-results/`](training-results/) | 八模块训练结果与第一轮/第二轮口径 |
 | [`../系统资源估算与可行性分析.md`](../系统资源估算与可行性分析.md) | 当前权重体积、实测资源和最终打包风险 |
@@ -21,14 +24,16 @@
 | [`interface-spec.md`](interface-spec.md) | `BaseModule` 接口契约 |
 | [`api-request-mapping.md`](api-request-mapping.md) | 八模块 Web 请求参数、输出语言与结果图像展示约定 |
 | [`runtime-visualization-and-color-filtering.md`](runtime-visualization-and-color-filtering.md) | 分割预览、框选结果图、计数颜色条件与前端消费约定 |
+| [`frontend-state-result-dto.md`](frontend-state-result-dto.md) | 当前前端状态、结果、Artifact 与待产品化字段边界 |
 | [`coding-standards.md`](coding-standards.md) | 编码、测试、路径和提交规范 |
 | [`compliance-checklist.md`](compliance-checklist.md) | 提交与交付前检查 |
 | [`git-management.md`](git-management.md) | 分支、权重发布、删除同步和审查规则 |
 | [`schemas/`](schemas/) | 八个任务模块的 JSON Schema |
 | [`modules/`](modules/) | 八个任务模块的实现设计与当前部署状态 |
 
-后端已通过 PR #44 合入 `main`，前端仍在开发。前端只能通过后端 REST/SSE 契约访问
-调度与模块能力；待前端完成后，再执行浏览器到真实 Worker 的八模块端到端验收。
+后端已通过 PR #44 合入 `main`，前端已通过 PR #48 合入 `main`。前端只通过后端 REST/SSE
+契约访问调度与模块能力；自动化测试和 Fake Worker 浏览器闭环已经完成。浏览器到 Real Worker
+的八模块端到端验收、最终资源测量和发布环境验证仍是独立门禁。
 
 ## 训练、评测与历史
 

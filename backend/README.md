@@ -27,6 +27,10 @@
 
 Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/health/ready` 返回 200，也不能作为真实模型验收证据。
 
+React + TypeScript 前端已通过 PR #48 与本合同完成初步集成。前端能力、认证和八模块联调边界见
+[`frontend/README.md`](../frontend/README.md) 与
+[`frontend/联调指南.md`](../frontend/联调指南.md)。初步集成不替代浏览器到真实八模块的验收。
+
 ## 安装
 
 以下命令均从仓库根目录（下称 `<STARVISION_ROOT>`）执行。每位队员可以自行选择
@@ -40,6 +44,18 @@ python -m pip check
 ```
 
 ## 启动
+
+Windows 完整系统可在仓库根目录双击 `启动StarVision真实模型.cmd`。启动器会启动 API、Real
+Worker 和前端，并按显式 `-PythonExe`、项目 `.venv`、本机 `STARVISION_PYTHON`、PATH 中的
+`python` 选择解释器。首次使用先运行：
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/launch-starvision-real.ps1 -ValidateOnly
+```
+
+共享文档不得写入个人解释器路径；需要固定本机环境时使用未提交的 `STARVISION_PYTHON`。
+
+也可以分别启动各进程：
 
 API：
 

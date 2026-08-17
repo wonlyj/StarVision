@@ -71,7 +71,7 @@ Git commit：
 cd <STARVISION_ROOT>
 ```
 
-不要假设路径是 Windows 的 `C:\Users\Administrator\Desktop\StarVision`，也不要在命令中写死任何队长电脑的绝对路径。
+不要假设仓库位于固定盘符或固定用户目录，也不要在命令中写死任何队员电脑的绝对路径。
 
 ### 2.2 推荐统一环境
 

@@ -5,7 +5,7 @@
 
 ---
 
-## 当前状态（2026-08-07）
+## 当前状态（2026-08-17）
 
 原有六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
 队长候选审批、RTX 5060 本机部署测评、默认路径替换和默认路径真实验收；`image_captioning`
@@ -34,7 +34,7 @@
 
 ### 前后端开发状态
 
-八模块后端已经完成开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
+八模块后端已经完成初步开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
 持久任务与事件、REST/SSE、Session/Conversation/Asset/Artifact 资源接口、八模块统一异步
 执行接口，以及独立的单 GPU Worker。语义分割、目标计数和视觉定位的可视化结果通过 Artifact
 下载地址提供；目标计数支持大图分块、显式区域和可选颜色条件，视觉定位结果会回显对应的指代表达。详细设计见
@@ -42,9 +42,14 @@
 `backend/openapi-v1.json`，后端
 安装、启动和联调说明见 `backend/README.md`。
 
-前端仍由队员开发。前端必须通过上述 REST/SSE 契约访问后端，不得直接调用模型模块或
-`StarVisionAgent`。后端代码完成不等于整套系统已完成最终验收；前端完成后还需执行浏览器到
-真实 Worker 的八模块端到端测试，并补齐最终延迟、存储和峰值显存测量。
+React + TypeScript 前端已通过 PR #48 合入 `main`，并按 REST/SSE 契约完成八模块入口、受控
+资产上传、自动路由、显式模块执行、任务快照与 SSE、取消、刷新恢复、资源舱和 Artifact 结果
+展示。PR #46、#47 分别补齐可视化/计数能力与输出语言/请求映射合同。前端不得直接调用模型
+模块或 `StarVisionAgent`。
+
+“前后端初步开发完成”不等于“系统生产验收完成”。当前自动化门禁与 Fake Worker 浏览器闭环
+已经通过；仍须使用最终 CUDA、基座、八模块默认权重和受控样例完成浏览器到 Real Worker 的
+逐模块端到端验收，并补齐系统级延迟、存储、冷启动和峰值显存测量。
 
 ## 快速开始
 
@@ -63,6 +68,11 @@ python -m pip install -r requirements.txt
 # 需要运行 Web API、Worker 或后端测试的成员再安装
 python -m pip install -r backend/requirements.txt
 
+# 安装前端锁定依赖
+cd frontend
+npm ci
+cd ..
+
 # 4. 验证系统
 python -c "from modules.base_module import BaseModule; print('OK')"
 
@@ -74,6 +84,11 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 
 Windows 队员可先激活各自的 `starvision` 环境，再使用 `python -m pip check`。不要把任一
 队员电脑的绝对解释器、数据集或权重路径写入共享配置和复现命令。
+
+Windows 完整系统可以双击仓库根目录的 `启动StarVision真实模型.cmd`。启动器按显式
+`-PythonExe`、项目 `.venv`、本机 `STARVISION_PYTHON`、PATH 中的 `python` 依次选择解释器；
+首次使用先运行 `scripts/launch-starvision-real.ps1 -ValidateOnly`。其他平台或需要独立排错时，
+按 `frontend/联调指南.md` 分别启动 API、Real/Fake Worker 与前端。
 
 ## 统一入口
 
@@ -153,6 +168,7 @@ StarVision/
 ├── 系统资源估算与可行性分析.md    # 资源估算报告
 ├── .gitignore / .gitattributes
 ├── requirements.txt
+├── 启动StarVision真实模型.cmd   # Windows 一键启动 API、Real Worker 与前端
 │
 ├── backend/                   # Web 后端：FastAPI 控制面 + SQLite + SSE + GPU Worker
 │   ├── api/                   # HTTP API 与 Schema
@@ -162,6 +178,12 @@ StarVision/
 │   ├── worker/                # Fake/Real Worker
 │   ├── tests/                 # 后端测试
 │   └── openapi-v1.json        # 前后端版本化接口契约
+│
+├── frontend/                  # React + TypeScript 三栏工作台
+│   ├── src/                   # 页面、组件、REST/SSE 客户端与展示映射
+│   ├── public/                # 前端静态素材
+│   ├── README.md              # 前端能力与开发入口
+│   └── 联调指南.md             # 前后端启动、认证与八模块联调
 │
 ├── docs/                      # 项目文档
 │   ├── README.md              # 文档总索引
@@ -218,10 +240,11 @@ StarVision/
 1. `CLAUDE.md` — 了解项目治理规则
 2. `README.md` 本节和“统一入口” — 了解运行、训练与评测命令
 3. `docs/README.md` — 区分当前结论、历史计划和评测证据
-4. `backend/README.md` 与 `backend/openapi-v1.json` — 前后端联调成员了解 API/Worker 契约
-5. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
-6. `configs/loader.py` — 理解配置覆盖规则
-7. `约束文档.md` — 查看约束索引
-8. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
-9. `docs/git-management.md` — 阅读 Git 仓库管理约束
-10. `members/<你的角色>/README.md` — 查看你的专属开发指南
+4. `backend/README.md` 与 `backend/openapi-v1.json` — 了解 API/Worker 契约
+5. `frontend/README.md` 与 `frontend/联调指南.md` — 了解浏览器工作台和完整联调流程
+6. `orchestrator/src/execution.py` — 理解任务身份、依赖和结果绑定
+7. `configs/loader.py` — 理解配置覆盖规则
+8. `约束文档.md` — 查看约束索引
+9. `docs/interface-spec.md` — 阅读 BaseModule 接口规范
+10. `docs/git-management.md` — 阅读 Git 仓库管理约束
+11. `members/<你的角色>/README.md` — 查看你的专属开发指南
