@@ -1,5 +1,8 @@
 # Web API 请求映射与结果展示约定
 
+> 状态日期：2026-08-17。PR #48 前端已经消费本合同；HTTP 字段的唯一版本化事实源仍是
+> `backend/openapi-v1.json`。
+
 本文面向前端与后端联调。HTTP 字段以 `backend/openapi-v1.json` 为准，模块内部 Schema 以
 `docs/schemas/` 为准。Web API 只公开用户确实需要控制的参数；用于模型执行的内部参数由后端
 推导或采用模块默认值。

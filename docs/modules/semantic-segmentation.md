@@ -14,8 +14,8 @@
 
 ## LOGCAN++ Potsdam 数据协议
 
-原目录 `D:\挑战杯数据集\potsdam` 只读保留。正式训练复制到
-`datasets/POTSDAM`，并在副本中用官方 participant 标签重切得到的 288 张掩码替换
+原始数据目录 `<POTSDAM_SOURCE_ROOT>` 只读保留。正式训练复制到
+`<STARVISION_ROOT>/datasets/POTSDAM`，并在副本中用官方 participant 标签重切得到的 288 张掩码替换
 `4_12`、`6_7`。训练机使用 `--pre-repaired` 只读审计该自包含 `train/test` 副本；从原始标签
 重新制备时，准备脚本仍可使用非破坏 overlay 模式：
 

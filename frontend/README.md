@@ -47,6 +47,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/launch-starvisio
 ~~~
 
 完整一键启动要求当前 Python 环境已经安装项目后端依赖，并且真实模型配置与权重可用。
+若双击时显示了错误的 Python 版本或缺少 `uvicorn`，在本机把 `STARVISION_PYTHON` 指向个人
+项目环境的解释器，然后重新打开终端或登录会话；不要把该绝对路径写入仓库文件。
 
 也可以分别启动前端：
 
@@ -79,7 +81,7 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。此模式下前端会用带 `X-Ses
 
 前端不直接调用模型，不展示服务器本机路径或 Base64，也不使用已废弃的 model-test 接口。
 
-## PR #46 / PR #47 后的 Web 契约
+## PR #46 / PR #47 / PR #48 后的 Web 契约
 
 - Web 请求不再发送 `return_mask_image`、`question_type`、`counting_mode`；这些字段即使仍存在于
   独立模块内部 Schema，也不属于 Web API。
@@ -95,8 +97,8 @@ VITE_DEVELOPMENT_SESSION_ID 和后端开关。此模式下前端会用带 `X-Ses
 
 ## 验证
 
-2026-08-16 本地完整门禁结果：`npm ci --ignore-scripts` 成功；前端 17 个测试文件、
-249 项测试通过；生产构建通过；后端 72 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）；
+2026-08-16 至 2026-08-17 合并门禁结果：`npm ci --ignore-scripts` 成功；前端 18 个测试文件、
+264 项测试通过；生产构建通过；后端 72 项测试通过、1 条 warning（Starlette `httpx` 弃用提示）；
 启动器可移植性测试通过。浏览器验收使用
 Fake Worker 验证同页局部渲染、八模块入口、真实任务历史和语义分割输入/后端结果图，不作为真实模型推理证据。
 

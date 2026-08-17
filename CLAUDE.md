@@ -3,7 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
-> **最后更新**：2026年8月7日
+> **最后更新**：2026年8月17日
 
 ---
 
@@ -45,11 +45,12 @@
 > `semantic_segmentation` 已完成 B1 训练交付、默认路径部署和真实验收。八模块当前选择、
 > SHA256 与验收口径以 `docs/second-round-evaluation/` 和 `docs/training-results/` 为准。
 
-> **当前系统开发口径（2026-08-07）**：八模块后端已通过 PR #44 合入 `main`。`backend/`
+> **当前系统开发口径（2026-08-17）**：八模块后端已通过 PR #44 合入 `main`。`backend/`
 > 已提供 FastAPI 控制面、SQLite 持久任务/事件、REST/SSE、Session/Conversation/Asset/
-> Artifact 资源接口，以及单 GPU Worker 执行边界。前端仍由队员开发，必须以
-> `backend/openapi-v1.json` 为版本化契约。后端代码完成不等于整套系统最终验收；前端完成后
-> 仍需执行浏览器到真实 Worker 的八模块端到端验收和最终资源测量。
+> Artifact 资源接口，以及单 GPU Worker 执行边界。React + TypeScript 前端已通过 PR #48
+> 合入 `main`，并以 `backend/openapi-v1.json` 为版本化契约完成八模块 Web 工作台初步集成。
+> PR #46、#47 的可视化、颜色计数、输出语言和请求映射合同已经由前端消费。前后端初步开发
+> 完成不等于整套系统最终验收；仍需执行浏览器到真实 Worker 的八模块端到端验收和最终资源测量。
 
 > 本机固定样本测评主要证明部署兼容性；除变化检测的 1,333 条本机 val 复测外，不得将其
 > 冒充队长本机官方完整 val。训练机完整 val、筛选指标、本机部署验收和最终比赛指标必须
@@ -88,6 +89,12 @@ StarVision/
 │   ├── worker/                   # Fake/Real Worker 与执行适配器
 │   ├── tests/                    # 后端行为、契约与安全测试
 │   └── openapi-v1.json           # 前后端版本化接口契约
+│
+├── frontend/                     # 🖥️ React + TypeScript Web 工作台
+│   ├── src/                      # 页面、组件、API/SSE 客户端和结果映射
+│   ├── public/                   # 前端静态素材
+│   ├── README.md                 # 前端能力与开发入口
+│   └── 联调指南.md                # 前后端启动、认证和八模块联调
 │
 ├── docs/                         # 📚 项目文档（按需加载，减少 Agent token 消耗）
 │   ├── README.md                 # 文档总索引与当前/历史证据导航
@@ -368,6 +375,8 @@ main 分支（稳定版本，始终可运行）
 | `模块开发模板.md` | 新模块开发模板（含 Agent prompt） | 队员B/C/D |
 | `backend/README.md` | 后端安装、API/Worker 启动、配置与测试 | 队长/前端联调成员 |
 | `backend/openapi-v1.json` | 前后端版本化 API 契约快照 | 前后端开发成员 |
+| `frontend/README.md` | 前端能力、启动、目录和验证入口 | 前端与系统集成人员 |
+| `frontend/联调指南.md` | API、Worker、认证、八模块联调与验收边界 | 队长/前端联调成员 |
 | `docs/interface-spec.md` | BaseModule 完整源码 + 验证脚本 | 全员（队员B/C/D必须继承） |
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
