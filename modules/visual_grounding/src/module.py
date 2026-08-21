@@ -9,6 +9,7 @@ import torch
 from jsonschema import Draft7Validator
 
 from modules.base_module import BaseModule
+from shared.referring_expressions import normalize_referring_expression
 from shared.visualization import render_bounding_boxes_png_base64
 from modules.visual_grounding.src.model import (
     DeterministicMockGrounder,
@@ -154,8 +155,9 @@ class VisualGroundingModule(BaseModule):
 
         original_size = inspect_image(image_path)
         model_config = self._active_model_config()
+        model_expression = normalize_referring_expression(expression)
         token_ids = encode_text_tokens(
-            expression,
+            model_expression,
             vocabulary_size=model_config["text_vocabulary_size"],
             max_tokens=model_config["max_text_tokens"],
             vocabulary=getattr(self, "text_vocabulary", None),
@@ -163,7 +165,7 @@ class VisualGroundingModule(BaseModule):
         return {
             "image_path": image_path,
             "original_size": original_size,
-            "referring_expression": expression,
+            "referring_expression": model_expression,
             "text_token_ids": token_ids,
         }
 

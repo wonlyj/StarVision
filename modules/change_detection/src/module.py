@@ -84,7 +84,9 @@ class ChangeDetectionModule(BaseModule):
                 "properties": {
                     "mask_base64": {
                         "type": "string",
-                        "description": "base64编码的PNG掩码图（0=背景,1=道路,2=建筑）",
+                        "description": (
+                            "base64编码的二值PNG预览（0=背景,255=变化）"
+                        ),
                     },
                     "mask_array_shape": {
                         "type": "array",

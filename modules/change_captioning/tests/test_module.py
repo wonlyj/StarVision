@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Any
 
 from modules.change_captioning.src import module as module_file
 from modules.change_captioning.src.module import ChangeCaptioningModule
@@ -22,6 +23,86 @@ class FakeSharedHandle:
     def translate_text(self, text, *, target_language, max_new_tokens=256):
         self.translation_requests.append((text, target_language))
         return "道路旁出现了一栋新建筑。"
+
+
+class PromptSensitiveHandle:
+    """Expose whether production inference used the trained English prompt."""
+
+    is_dummy = True
+
+    def __init__(self) -> None:
+        self.processor = object()
+        self.runtime = FakeTranslationRuntime()
+
+    def generate(self, **processed_inputs: object) -> list[str]:
+        """Return output selected by the prompt language."""
+        prompt = processed_inputs["prompt"]
+        if "描述" in prompt:
+            return ["有一条有房子的路，两侧都是木头。"]
+        return ["a road with houses built on both sides replaces the woods."]
+
+
+class FakeTranslationProcessor:
+    """Capture the shared-base translation prompt and decode its output."""
+
+    def __init__(self) -> None:
+        self.messages: list[dict[str, str]] = []
+
+    def apply_chat_template(
+        self,
+        messages: list[dict[str, str]],
+        tokenize: bool = False,
+        add_generation_prompt: bool = True,
+    ) -> str:
+        """Record messages and return a deterministic rendered prompt."""
+        self.messages = messages
+        return "<rendered-translation-chat>"
+
+    def __call__(
+        self,
+        *,
+        text: list[str],
+        return_tensors: str,
+        padding: bool,
+    ) -> dict[str, object]:
+        """Return minimal processor inputs for the translation helper."""
+        assert text == ["<rendered-translation-chat>"]
+        assert return_tensors == "pt"
+        assert padding is True
+        return {"input_ids": [[10, 11]]}
+
+    def decode(
+        self,
+        token_ids: Any,
+        skip_special_tokens: bool = True,
+    ) -> str:
+        """Decode a deterministic translated sentence."""
+        assert list(token_ids) == [12]
+        assert skip_special_tokens is True
+        return "林地被一条两侧新建房屋的道路取代。"
+
+
+class FakeTranslationBaseHandle:
+    """Minimal base handle used by localization regression tests."""
+
+    def __init__(self) -> None:
+        self.processor = FakeTranslationProcessor()
+
+    def generate(self, **model_inputs: object) -> list[list[int]]:
+        """Return prompt tokens followed by one generated token."""
+        assert model_inputs["input_ids"] == [[10, 11]]
+        return [[10, 11, 12]]
+
+
+class FakeTranslationRuntime:
+    """Expose a stable base handle through the runtime contract."""
+
+    def __init__(self) -> None:
+        self.base_handle = FakeTranslationBaseHandle()
+
+    def handle(self) -> FakeTranslationBaseHandle:
+        """Return the deterministic base handle."""
+        return self.base_handle
 
 
 class FakeTokenProcessor:
@@ -219,6 +300,46 @@ def test_production_mode_uses_shared_mllm_handle(monkeypatch):
     assert result["status"] == "success"
     assert result["caption"] == "道路旁出现了一栋新建筑。"
     assert result["language"] == "zh"
+
+
+def test_chinese_request_generates_canonical_english_then_localizes(
+    monkeypatch,
+):
+    """Chinese output must preserve the English-trained change semantics."""
+    handle = PromptSensitiveHandle()
+
+    def fake_get_shared_mllm_handle(config, *, adapter_name, adapter_path):
+        return handle
+
+    monkeypatch.setattr(
+        module_file,
+        "get_shared_mllm_handle",
+        fake_get_shared_mllm_handle,
+    )
+    image_t1, image_t2 = changed_pair()
+    module = ChangeCaptioningModule({
+        "mock_mode": False,
+        "device": "cpu",
+        "precision": "fp32",
+        "adapter_path": str(FIXTURES / "lora_adapter"),
+        "shared_mllm": {
+            "model_path": "fake-base",
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    })
+
+    result = module({
+        "image_t1": image_t1,
+        "image_t2": image_t2,
+        "language": "zh",
+    })
+
+    assert result["status"] == "success"
+    assert result["caption"] == "林地被一条两侧新建房屋的道路取代。"
+    system_prompt = handle.runtime.base_handle.processor.messages[0]["content"]
+    assert "woods, woodland, and forest" in system_prompt
+    assert "一条两侧新建房屋的道路" in system_prompt
 
 
 def test_dual_image_prompt_contains_two_image_tokens():

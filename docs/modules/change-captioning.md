@@ -78,6 +78,11 @@ class ChangeCaptioningModule(BaseModule):
 不能硬编码本机路径。`postprocess()` 只能返回 Schema 已声明的业务字段；状态和计时由
 `BaseModule.__call__` 注入。
 
+当前 LoRA adapter 以 LEVIR-MCI 英文参考描述为主要训练分布。生产推理统一先生成英文事实
+描述；当请求 `language=zh` 时，再复用同一共享基座做遥感语义约束翻译。翻译必须保持变化
+方向、对象、数量与空间关系，并将 `woods/woodland/forest` 解释为“林地/树林”而非材料意义
+的“木头”。这样中英文选择只改变表达语言，不应改变模型判断出的变化事实。
+
 真实 Qwen2-VL 预处理必须使用 processor 的 chat template 表达两张图像，例如消息
 content 中依次包含两个 `image` 项和一个 `text` 项。禁止只向 processor 传普通文本和
 `images=[image_t1, image_t2]`，因为这可能生成 `pixel_values` 却没有在 `input_ids`

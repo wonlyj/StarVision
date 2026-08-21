@@ -4,6 +4,10 @@
 before/after remote sensing image pair. The lightweight `TinyCDLite` student
 always outputs two classes: `background` and `change`.
 
+The JSON statistics retain binary class IDs `0/1`. When requested, the PNG
+preview maps those values to grayscale intensities `0/255`, so changed pixels
+remain visibly distinct in browsers without inventing road/building classes.
+
 ## Runtime Contract
 
 Input schema:
