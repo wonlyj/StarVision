@@ -111,8 +111,8 @@ python scripts/run.py \
 python scripts/train_module.py --module change_detection --precision fp16
 python scripts/evaluate.py --module change_detection --dataset LEVIR-MCI
 
-# 七个受控训练模块的重新训练不得使用上述泛用分发命令；
-# 以 docs/training-execution/<module>-round2/ 的冻结受控执行包为入口。
+# 复现已完成的受控轮次，使用 docs/training-execution/ 中的冻结归档，
+# 并先恢复其记录的历史源码身份；基于当前代码的新训练必须创建新轮次包。
 
 # 仅检查分发计划，不实际执行
 python scripts/train_module.py --module change_detection --dry-run

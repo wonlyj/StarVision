@@ -1,6 +1,6 @@
 # 合规检查清单 — 模块提交前自检
 
-> **版本**: v2.2
+> **版本**: v2.3
 > **适用范围**: 所有队员提交 PR 前必须逐项确认
 
 ---
@@ -45,7 +45,7 @@
 □ 33. 蒸馏模块必须交付 teacher 使用记录：teacher checkpoint 来源、导出命令、teacher logits/soft masks/pseudo labels 清单、蒸馏训练命令和 baseline 对比指标
 □ 34. teacher 权重、teacher logits、soft masks、pseudo labels、训练输出和中间 checkpoint 未提交普通 Git
 □ 35. 第一轮训练未达标模块已进入“重训/调参/代码修复”闭环，并在训练结果文档中记录下一步动作
-□ 36. 使用受控第二轮执行包的模块，训练机仅通过 docs/training-execution/<module>-round2/run_round2.sh 执行，未绕过 preflight 或人工门禁
+□ 36. 复现已完成轮次时，训练机先恢复冻结归档记录的历史源码身份，再通过对应 run_round2.sh 执行；当前代码新训练使用新的版本化执行包
 □ 37. 受控训练的阶段日志、配置/数据/产物 SHA、资源采样和失败证据已完整回传，未将 dry-run、init-only 或 smoke 写作正式指标
 □ 38. 最终候选有人工审批记录，包含选择规则、候选身份、SHA256 和 fallback/未选候选处置
 □ 39. 配置路径、模块默认文件名和实际部署文件一致，并全部使用仓库相对路径

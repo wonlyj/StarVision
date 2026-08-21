@@ -103,11 +103,12 @@ with the selected adapter have an explicit disposition record. Selection,
 test disposition, samples, and acceptance evidence are indexed in
 [`docs/second-round-evaluation/change_captioning/README.md`](../../docs/second-round-evaluation/change_captioning/README.md).
 
-The command below supports local development and compatibility checks. Formal
-round-two work must use
-`docs/training-execution/change_captioning-round2/README.md` as the sole entry
-point for reproducing the completed controlled run; its approval gates remain
-part of the audit trail and must not be bypassed in a future rerun.
+The command below supports local development and compatibility checks. The
+completed round-two run is archived under
+`docs/training-execution/change_captioning-round2/README.md`; reproducing it
+requires its historical source identity and approval gates. Training from the
+current code must create a new versioned package instead of refreshing the
+round-two manifest or hashes.
 
 Run QLoRA training on AutoDL after preparing the JSONL file:
 

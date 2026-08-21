@@ -40,9 +40,10 @@ MME 颜色条件的独立评测入口是
 3. 分层指标、逐类置信度阈值校准，以及监督/蒸馏的同协议对照。
 4. 固定 `split_seed=42`、`augmentation_seed=42`；正式训练必须执行受控清单，而非自行扩展搜索空间。
 
-4090 正式训练的唯一入口是
-`docs/training-execution/object-counting-round2/README.md`。先完成阶段 A 的受控筛选，
+已完成第二轮的 4090 冻结归档是
+`docs/training-execution/object-counting-round2/README.md`。复现时先恢复其历史源码身份并完成阶段 A，
 人工依次提供执行包规定的六个只读 selection JSON 后，才允许后续复现、完整 val 和部署选择。
+基于当前代码的新训练必须新建轮次包，不得刷新第二轮 manifest、wrapper 或 SHA256。
 
 训练中出现间歇性 shape/stride 故障时，正式训练必须保持暂停。只读 checkpoint 副本、
 外置诊断目录和单变量探针的使用方法见

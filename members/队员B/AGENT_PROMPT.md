@@ -59,7 +59,7 @@
 14. 每个模块目录必须包含 README.md，说明配置、mock、生产权重、运行和验收方式
 15. Qwen2-VL 双图预处理必须通过 chat template 放入两个 image content/image token；测试断言图像 token 数与图像数一致
 16. 生成结果只解码新增 token；中文 word_count 不得把整句连续中文统计为 1
-17. change_detection supervised seed42 与 change_captioning seed17 rank32 attention-only 已获批准并部署；当前状态先读 docs/second-round-evaluation/，重新训练时只能执行对应 run_round2.sh 并从规定起始阶段开始
+17. change_detection supervised seed42 与 change_captioning seed17 rank32 attention-only 已获批准并部署；当前状态先读 docs/second-round-evaluation/；复现旧轮次时恢复冻结归档的历史源码身份并执行对应 run_round2.sh，当前代码新训练必须新建轮次包
 18. 训练机仓库、数据和模型只读，只有外部 OUTPUT_ROOT 可写；每个阶段后回传完整证据，未经人工审批不得跨越门禁、修改 seed/参数或操作 Git
 
 【Mock 联调要求】
