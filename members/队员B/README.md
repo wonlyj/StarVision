@@ -32,7 +32,10 @@ git rebase origin/main
 - 变化描述 Schema: `docs/schemas/change-captioning.md`
 - 变化描述设计: `docs/modules/change-captioning.md`
 - 变化描述第二轮策略: `docs/second-round-improvement/change_captioning.md`
-- 变化描述第二轮唯一执行入口: `docs/training-execution/change_captioning-round2/README.md`
+- 变化描述第二轮冻结归档: `docs/training-execution/change_captioning-round2/README.md`
+
+复现第二轮时先恢复归档记录的历史源码身份；基于当前代码的新训练必须建立新轮次包，不能刷新
+第二轮 manifest 或 SHA256。
 
 ## 工作目录
 
@@ -77,17 +80,17 @@ python scripts/run.py --list-tools
 python scripts/accept_module.py --module change_captioning
 ```
 
-## 第二轮结果与重新训练
+## 第二轮结果、复现与新训练
 
 `change_detection` 已选择 supervised seed42，`change_captioning` 已选择 seed17 rank32
 attention-only；两者均完成默认路径替换和真实验收。当前证据见
 `docs/second-round-evaluation/change_detection/` 和 `change_captioning/`。
 
-如需重新训练，策略文档回答“为什么这样训练”，冻结执行包回答“如何执行”；不得用泛用训练
-命令替代执行包，也不得覆盖本轮审批和未选候选证据。
+如需复现第二轮，策略文档回答“为什么这样训练”，冻结归档回答“当时如何执行”；必须先恢复
+历史源码身份，也不得覆盖本轮审批和未选候选证据。基于当前代码的新训练应建立新轮次包。
 
 4090 训练机 agent 必须只读挂载仓库、数据和基座模型，只向外部 `OUTPUT_ROOT` 写入；仅通过
-`run_round2.sh` 执行，先运行 preflight。每个阶段结束后回传完整证据，未经人工审批不得进入下一门禁后的阶段，也不得修改 Git、代码、数据、参数或 seed。
+归档的 `run_round2.sh` 执行，先运行 preflight。每个阶段结束后回传完整证据，未经人工审批不得进入下一门禁后的阶段，也不得修改 Git、代码、数据、参数或 seed。
 
 ### 开发期兼容性检查
 

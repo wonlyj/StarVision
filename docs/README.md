@@ -40,7 +40,7 @@
 | 入口 | 状态 |
 | --- | --- |
 | [`training-guide.md`](training-guide.md) | 通用训练与验收指南 |
-| [`training-execution/README.md`](training-execution/README.md) | 六套受控执行包总索引（其中一套同时覆盖两个新模块） |
+| [`training-execution/README.md`](training-execution/README.md) | 六套已完成训练轮次的冻结归档；新训练必须建立新版本包 |
 | [`second-round-improvement/`](second-round-improvement/) | 第二轮设计依据；现作为历史方案保留 |
 | [`first-round-evaluation/README.md`](first-round-evaluation/README.md) | 第一轮固定样本基线与验收证据 |
 | [`archive/training-plans/`](archive/training-plans/) | 已执行或已被新结论替代的历史训练计划 |

@@ -6,11 +6,12 @@
 
 ---
 
-## 受控训练入口
+## 冻结训练归档与新轮次入口
 
 本指南的 QLoRA 内容适用于 MLLM/LoRA 模块及开发期参考。五个模块的第二轮训练已经完成；
-如需重新训练，不得使用本文的泛化脚本或参数建议，必须从
-[`training-execution/README.md`](training-execution/README.md) 进入对应冻结执行包：
+对应目录现为历史冻结归档。复现已完成轮次时，必须从
+[`training-execution/README.md`](training-execution/README.md) 进入对应冻结包，并在恢复其记录的
+历史源码身份后执行：
 
 - `docs/training-execution/change_detection-round2/README.md`
 - `docs/training-execution/change_captioning-round2/README.md`
@@ -18,8 +19,10 @@
 - `docs/training-execution/visual-grounding-round2/README.md`
 - `docs/training-execution/object-counting-round2/README.md`
 
-这些执行包固定数据划分、训练矩阵、只读源码/仅输出可写边界和人工最终选型门禁。当前结果见
-`docs/second-round-evaluation/`；小样本 smoke 或本指南示例不能替代冻结流程。
+这些执行包固定数据划分、训练矩阵、只读源码/仅输出可写边界和人工最终选型门禁。它们不要求
+当前 `main` 继续等于旧源码 Blob。基于当前代码发起新训练时，应创建新的版本化执行包并重新
+冻结身份，而不是修改旧包。当前结果见 `docs/second-round-evaluation/`；小样本 smoke 或本文
+示例不能替代受控流程。
 
 ---
 

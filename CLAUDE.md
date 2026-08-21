@@ -3,7 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
-> **最后更新**：2026年8月17日
+> **最后更新**：2026年8月21日
 
 ---
 
@@ -19,6 +19,7 @@
 原则4: 开发期模型权重文件不入 Git 仓库；最终发布权重由队长统一决定 Git LFS 或 HuggingFace Hub 方案。
 原则5: 每个模块必须有单元测试，测试文件位于 modules/<module>/tests/。
 原则6: 共享文档、脚本和配置不得绑定任一队员的盘符、用户目录或解释器绝对路径；使用仓库相对路径、环境变量或 <PLACEHOLDER>。
+原则7: 已完成轮次的冻结训练包属于历史身份，不得为追随当前 main 而刷新哈希；当前代码的新训练必须创建新轮次包。
 ```
 
 ### 1.2 轻量化指标（分级目标）
@@ -102,7 +103,7 @@ StarVision/
 │   ├── coding-standards.md       # 编码规范 + Git 约定
 │   ├── compliance-checklist.md   # 提交前自检清单
 │   ├── training-guide.md         # 8-bit QLoRA 训练完整指南
-│   ├── training-execution/       # 五个第二轮模块的冻结受控 4090 执行包
+│   ├── training-execution/       # 六套已完成训练轮次的冻结归档（覆盖七个模块）
 │   ├── git-management.md         # Git 仓库管理约束（分支/提交/AI Agent 规则）
 │   ├── training-results/         # 八模块训练结果和轮次口径
 │   ├── first-round-evaluation/   # 第一轮固定样本与验收证据
@@ -420,11 +421,12 @@ python -c "from modules.base_module import BaseModule; print('OK')"
 #           docs/modules/image-captioning.md, docs/modules/visual-qa.md
 #    队员D: docs/schemas/visual-grounding.md, docs/schemas/object-counting.md
 #           docs/modules/visual-grounding.md, docs/modules/object-counting.md
-#           第二轮重新训练还必须阅读 docs/training-execution/README.md 和对应冻结执行包
+#           复现旧轮次还必须阅读 docs/training-execution/README.md 和对应冻结归档
 
 # 5. 阅读训练指南
 #    MLLM/LoRA 训练前必读: docs/training-guide.md（8-bit QLoRA 训练完整指南）
-#    五模块第二轮重新训练: docs/training-execution/README.md 和对应冻结执行包
+#    旧轮次复现: docs/training-execution/README.md 和对应冻结归档
+#    当前代码新训练: 创建新的版本化执行包，不修改旧包身份
 
 # 6. 运行测试
 python -m pytest backend/tests orchestrator/tests tests -q --import-mode=importlib

@@ -17,9 +17,10 @@ NWPU-RESISC45 场景分类模块。它继承 `BaseModule`，支持冻结 Qwen �
   --data-root '<NWPU_ROOT>' --manifest-dir '<MANIFEST_DIR>' --output-dir '<OUTPUT_DIR>'
 ```
 
-训练随机种子与固定 `split_seed` 分离。正式 4090 训练使用
+训练随机种子与固定 `split_seed` 分离。已完成轮次的 4090 冻结归档位于
 `docs/training-execution/scene-segmentation-round1/`，路线 A 先离线缓存冻结 Qwen 特征；路线 B
 支持冻结 MiT-B0 或只解冻最后一级，并为中断恢复保存优化器、GradScaler 和 RNG 状态。
+复现时恢复归档记录的历史身份；基于当前代码的新训练应创建新轮次包。
 
 正式选中的 B1 seed17 `eo_encoder.pth` 与 `scene_classifier.pth` 已完成指标、SHA256 和真实验收，
 均落位到本模块 `weights/`；权重不提交普通 Git。它与语义分割采用相同 MiT-B0 架构，但不是

@@ -73,12 +73,13 @@ python scripts/accept_module.py `
   --module visual_grounding
 ```
 
-## VRSBench 第二轮训练
+## VRSBench 第二轮训练归档
 
-第二轮唯一正式训练入口是
-`docs/training-execution/visual-grounding-round2/README.md`。该执行包锁定源码身份、
+已完成第二轮的冻结归档是
+`docs/training-execution/visual-grounding-round2/README.md`。该执行包锁定训练当时的源码身份、
 `split_seed=42`、`augmentation_seed=42`、输出目录和人工最终选型门禁。完成阶段 A 后必须先
 回传筛选证据；未提供人工批准的 `final_selection.json` 前，不得启动剩余 seed 或完整 val。
+复现时应先恢复历史源码身份；基于当前代码的新训练必须创建新轮次包，不能刷新此归档哈希。
 
 训练流程分为三层：
 

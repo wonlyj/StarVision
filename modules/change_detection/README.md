@@ -212,12 +212,14 @@ python -m modules.change_detection.scripts.predict \
   --masks-dir outputs/change_detection/prediction_masks
 ```
 
-## Controlled Round 2
+## Controlled Round-Two Archive
 
-The formal single-4090 sequence for Linux, WSL2 or Windows Git Bash, together
-with its human approval gates, strict resume rules and artifact policy, is defined in
-`docs/training-execution/change_detection-round2/README.md`. Do not bypass its
-single `run_round2.sh` entrypoint for a formal run.
+The completed single-4090 sequence, human approval gates, strict resume rules,
+and artifact policy are archived in
+`docs/training-execution/change_detection-round2/README.md`. Reproduction
+requires the archived source identity and its `run_round2.sh`. Training from
+current code requires a new versioned package instead of refreshed round-two
+hashes.
 
 ## Acceptance
 

@@ -12,14 +12,14 @@
 两个模块的第二轮候选已经队长批准、替换到默认路径并通过真实验收。当前证据分别见
 `docs/second-round-evaluation/visual_grounding/` 和 `object_counting/`。
 
-如需重新训练，4090 训练机只能使用以下冻结入口：
+如需复现已完成的第二轮，4090 训练机使用以下冻结归档，并先恢复包内记录的历史源码身份：
 
 - `docs/training-execution/visual-grounding-round2/README.md`
 - `docs/training-execution/object-counting-round2/README.md`
 
-执行包锁定源码身份、数据划分、训练矩阵和输出路径。必须先完成阶段 A 并回传证据；只有队长/人工
-写入批准的 `final_selection.json` 后，才允许执行剩余 seed、完整 val 与资源测量。训练机只写
-模块 `outputs/`，不得修改源码、配置、数据、模型或 Git 历史；遇到异常立即停止并回传完整证据。
+执行包锁定第二轮当时的源码身份、数据划分、训练矩阵和输出路径。它们不限制当前 `main` 的
+正常演进。基于当前代码开始新训练时必须建立新轮次包；不得覆盖第二轮 manifest、wrapper 或
+SHA256。复现时仍须遵守阶段 A、人工 `final_selection.json`、只写 `outputs/` 和异常停止规则。
 
 ## 开发前必读
 
@@ -31,7 +31,7 @@
 6. `docs/coding-standards.md` — 编码 + 测试 + Git 规范
 7. `docs/training-guide.md` — 通用训练环境说明
 8. `docs/git-management.md` — 分支和 PR 规则
-9. 对应的 `docs/training-execution/<module>-round2/README.md` — 当前正式 4090 训练唯一入口
+9. `docs/training-execution/README.md` — 冻结归档、新轮次与历史复现边界
 
 开始开发前，在自己的功能分支执行：
 
@@ -40,8 +40,8 @@ git fetch origin
 git rebase origin/main
 ```
 
-> 注意：本文中的通用开发命令只用于代码维护与小样本验证。重新训练的参数、精度和阶段门禁以
-> 两个冻结受控执行包为准，不得自行变更。
+> 注意：本文中的通用开发命令只用于代码维护与小样本验证。旧轮次复现的参数、精度和阶段门禁
+> 以两个冻结归档为准；当前代码的新训练必须建立新轮次包。
 
 ## 模块文档
 
