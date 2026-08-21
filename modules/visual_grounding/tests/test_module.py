@@ -61,12 +61,19 @@ def test_mock_pipeline_is_deterministic(
     assert annotated.size == (96, 64)
 
 
+@pytest.mark.parametrize(
+    "chinese",
+    (
+        "图像右侧的篮球场",
+        "定位出图像右侧的篮球场",
+    ),
+)
 def test_chinese_coarse_expression_matches_vrsbench_english_expression(
     module: VisualGroundingModule,
     sample_image: Path,
+    chinese: str,
 ) -> None:
     """Chinese spatial wording must enter the English-trained model equally."""
-    chinese = "图像右侧的篮球场"
     english = (
         "The basketball court located on the right-hand side of the image."
     )

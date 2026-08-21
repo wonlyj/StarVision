@@ -49,3 +49,9 @@ def test_natural_chinese_location_question_is_fully_consumed() -> None:
     assert normalize_referring_expression("图像右侧的篮球场位置在哪？") == (
         "The basketball court located on the right-hand side of the image."
     )
+
+
+def test_chinese_ui_action_phrase_is_fully_consumed() -> None:
+    assert normalize_referring_expression("定位出图像右侧的篮球场") == (
+        "The basketball court located on the right-hand side of the image."
+    )
