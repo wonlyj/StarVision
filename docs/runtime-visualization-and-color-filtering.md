@@ -3,6 +3,9 @@
 本文记录 2026-08 的三个用户可见运行时增强。模块 JSON Schema 是字段事实源，Web 前端以
 `backend/openapi-v1.json` 和 `/api/v1/modules` 返回的能力目录为准。
 
+截至 2026-08-17，PR #48 前端已按本约定直接显示受控 Artifact，并对跨 Origin URL、开发
+Session Header 和 Blob URL 生命周期进行校验；浏览器未恢复定位框、计数框或分割掩膜重绘。
+
 ## 语义分割
 
 `mask_png_base64` 继续保存 0–5 的无损类别索引，供评测和机器处理使用。类别值很小，不能直接

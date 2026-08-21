@@ -66,10 +66,10 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
 ## 验证
 
 ```powershell
-& 'D:\anaconda3\envs\starvision\python.exe' -m pytest `
+python -m pytest `
   modules/visual_grounding/tests -v --import-mode=importlib
 
-& 'D:\anaconda3\envs\starvision\python.exe' scripts/accept_module.py `
+python scripts/accept_module.py `
   --module visual_grounding
 ```
 
@@ -91,20 +91,20 @@ VRSBench 的部分 OBB 坐标超过 `[0, 1]`。工具函数
 
 ```powershell
 # 只生成 manifest、只读增强视图并缓存真实视觉特征
-& 'D:\anaconda3\envs\starvision\python.exe' -m `
+python -m `
   modules.visual_grounding.scripts.train --prepare-only
 
 # 开发期或小样本链路训练
-& 'D:\anaconda3\envs\starvision\python.exe' scripts/train_module.py `
+python scripts/train_module.py `
   --module visual_grounding
 
 # 小样本真实链路检查（缺少完整 Qwen2-VL/processor 时应明确失败）
-& 'D:\anaconda3\envs\starvision\python.exe' -m `
+python -m `
   modules.visual_grounding.scripts.train `
   --max-train-samples 32 --max-val-samples 16 --epochs 1
 
 # 开发期评测训练产物
-& 'D:\anaconda3\envs\starvision\python.exe' scripts/evaluate.py `
+python scripts/evaluate.py `
   --module visual_grounding `
   --dataset VRSBench `
   --checkpoint modules/visual_grounding/outputs/vrsbench_round2/grounding_head.pth

@@ -2,7 +2,10 @@
 
 ## 进程与目录
 
-首版部署只有两个 Python 常驻进程：无 CUDA 的 API 与唯一持有 CUDA 的 Worker。两者共享同一 SQLite 数据库和受控存储根目录。反向代理负责 TLS、请求体上限和 SSE 透传，必须关闭 SSE 响应缓冲。
+完整部署包含静态 React 前端、无 CUDA 的 API 与唯一持有 CUDA 的 Worker。只有后两者是 Python
+常驻进程，并共享同一 SQLite 数据库和受控存储根目录。生产环境应把 `frontend/` 构建产物交由
+静态服务器或反向代理提供，不运行 Vite 开发服务器。反向代理负责 TLS、请求体上限和 SSE 透传，
+必须关闭 SSE 响应缓冲。
 
 运行目录至少包含：
 
@@ -25,7 +28,8 @@ runtime-data/
 3. 启动 API，验证 `live=200` 且 Worker 未启动时 `ready=503`。
 4. 启动 `--mode real` Worker。Worker 会先检查八模块注册和主要部署文件，不通过时直接退出。
 5. 等待新心跳，确认 `ready=200`、`runtime.worker.runtime_mode=real`、`verification.artifact_paths_verified=true`。
-6. 使用受控样例完成真实 smoke；不要仅凭就绪检查宣称模型生产可用。
+6. 构建并部署前端静态文件；设置精确允许的 API Origin/Host，HTTPS 下启用 Secure Cookie。
+7. 使用受控样例完成浏览器到八模块真实 Worker 的 smoke；不要仅凭就绪检查宣称模型生产可用。
 
 Fake Worker 只能用于 CI 和前端联调。它始终保持生产就绪为 503。
 
@@ -61,7 +65,9 @@ SQLite 迁移由 API/Worker 初始化时前向执行。迁移前复制数据库�
 ## 发布验收
 
 - API 全量测试、Orchestrator 全量测试与仓库全量测试通过。
+- 前端锁定依赖安装、Vitest 与生产构建通过；浏览器不绕过 REST/SSE 调用模型。
 - OpenAPI 快照无漂移。
 - 无 Worker 与 Fake Worker 时 `ready=503`；真实 Worker 注册和部署检查通过后才可为 200。
 - 八模块逐项真实 smoke、默认路径验收、延迟和峰值显存结果可追溯到 `STARVISION_CODE_IDENTITY`。
+- 生产 Origin、Host、TLS、Secure Cookie、SSE 透传与 Artifact 认证读取经过浏览器验证。
 - 日志、HTTP JSON、SSE 与任务结果中不包含服务器路径、环境变量、Base64 大对象或堆栈。
