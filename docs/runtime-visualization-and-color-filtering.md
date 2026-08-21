@@ -6,6 +6,16 @@
 截至 2026-08-17，PR #48 前端已按本约定直接显示受控 Artifact，并对跨 Origin URL、开发
 Session Header 和 Blob URL 生命周期进行校验；浏览器未恢复定位框、计数框或分割掩膜重绘。
 
+## 变化检测
+
+部署模型输出二分类类别索引：`0=background`、`1=change`。类别统计继续保留该索引语义，供
+后端判断是否存在变化；展示用 `mask_base64` 则映射为 `0/255` 灰度 PNG，避免类别值 1 在
+浏览器中看起来全黑。模型不能区分道路与建筑，因此展示层不得伪造 LEVIR-MCI 的道路/建筑
+彩色类别。
+
+Worker 将 PNG 外置为 `change_mask` Artifact。任务结果的“主要发现”根据 `change` 类像素数
+返回“是”或“否”，不再使用固定的完成提示代替检测结论。
+
 ## 语义分割
 
 `mask_png_base64` 继续保存 0–5 的无损类别索引，供评测和机器处理使用。类别值很小，不能直接
@@ -78,6 +88,12 @@ Worker 分别将三者外置为 `segmentation_mask`、`segmentation_preview` 和
 
 视觉定位继续遵循 VRSBench Referring 的单目标契约：一条 `referring_expression` 对应一个
 `bbox`。输出中的 `referring_expression` 是输入文本的原样回显，不是重新生成的图像描述。
+
+当前 Grounding Head 的文本词表来自 VRSBench 英文指代表达。对只包含一个已知目标类别和
+粗粒度方位的中文输入，模块会在内部规范化为 VRSBench 风格英文后再编码，例如“图像右侧的
+篮球场”映射为 `The basketball court located on the right-hand side of the image.`。输出仍回显
+原始中文。包含多个目标类别或复杂参照关系的中文表达不会被规则擅自改写，后续需以多语训练
+数据扩充模型能力。
 
 模块输出 `annotated_image_base64`，Worker 将其外置为 `grounding_overlay` Artifact。`horizontal`
 模式绘制水平矩形；`oriented` 模式会使用输出的 `angle` 绘制旋转矩形。坐标字段是机器可读事实源，

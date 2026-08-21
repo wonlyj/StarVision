@@ -26,6 +26,14 @@ from shared.text_localization import localize_generated_text
 
 logger = logging.getLogger(__name__)
 MODULE_ROOT = Path(__file__).resolve().parents[1]
+_CHINESE_CHANGE_TRANSLATION_GUIDANCE = (
+    "For Simplified Chinese change captions, translate woods, woodland, and "
+    "forest as 林地 or 树林, never as 木头. Preserve change direction exactly: "
+    "in 'X replaces Y', X is the new state and Y is the previous state. "
+    "Render 'houses built' as 新建房屋 and 'on both sides' explicitly. Use "
+    "concise, natural Chinese word order; render 'a road with houses built "
+    "on both sides' as '一条两侧新建房屋的道路'."
+)
 
 
 class ChangeCaptioningModule(BaseModule):
@@ -109,7 +117,10 @@ class ChangeCaptioningModule(BaseModule):
             bool(self.config.get("detailed", True)),
         )
         images = load_rgb_images(inputs)
-        prompt = build_prompt(language, detailed)
+        generation_language = (
+            language if self.config.get("mock_mode", False) else "en"
+        )
+        prompt = build_prompt(generation_language, detailed)
         processor = getattr(self.model, "processor", None)
         if callable(processor):
             chat_text = render_chat_text(
@@ -133,6 +144,7 @@ class ChangeCaptioningModule(BaseModule):
             "input_token_count": input_token_count(dict(model_inputs)),
             "prompt": prompt,
             "language": language,
+            "generation_language": generation_language,
             "detailed": detailed,
         }
 
@@ -145,7 +157,7 @@ class ChangeCaptioningModule(BaseModule):
         )
         if getattr(self.model, "is_dummy", False):
             model_inputs.update({
-                "language": processed_inputs["language"],
+                "language": processed_inputs["generation_language"],
                 "detailed": processed_inputs["detailed"],
             })
             outputs = self.model.generate(**model_inputs)
@@ -180,6 +192,11 @@ class ChangeCaptioningModule(BaseModule):
             caption,
             str(language),
             self.model,
+            translation_guidance=(
+                _CHINESE_CHANGE_TRANSLATION_GUIDANCE
+                if str(language) == "zh"
+                else None
+            ),
         )
         return {
             "caption": caption,
