@@ -78,6 +78,8 @@ interface EvidencePreviewProps {
   /** Optional development-only Header session used to fetch protected images as Blob URLs. */
   developmentSessionId?: string;
   presentation?: ResultPresentation | null;
+  /** Completed tasks are evidence-only and cannot be edited from the preview. */
+  readOnly?: boolean;
   onSelectSlot: (index: 0 | 1) => void;
   onRemoveSlot?: (index: 0 | 1) => void;
 }
@@ -109,6 +111,7 @@ function ImageFrame({
   apiBaseUrl,
   onSelect,
   onRemove,
+  readOnly = false,
 }: {
   file: File;
   label: string;
@@ -124,6 +127,7 @@ function ImageFrame({
   apiBaseUrl?: string;
   onSelect: () => void;
   onRemove?: () => void;
+  readOnly?: boolean;
 }) {
   const [localUrl, setLocalUrl] = useState('');
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -165,7 +169,7 @@ function ImageFrame({
         {annotations.map((annotation, index) => <AnnotationLayer key={`${annotation.label}-${index}`} annotation={annotation} />)}
       </div>
     </div>
-    <figcaption><b>{label}</b><span>{file.name}</span><div className="evidence-frame-actions"><button type="button" onClick={onSelect}>更换</button>{onRemove ? <button type="button" onClick={onRemove} aria-label={`移除${label}`}>移除</button> : null}</div></figcaption>
+    <figcaption><b>{label}</b><span>{file.name}</span>{!readOnly ? <div className="evidence-frame-actions"><button type="button" onClick={onSelect}>更换</button>{onRemove ? <button type="button" onClick={onRemove} aria-label={`移除${label}`}>移除</button> : null}</div> : null}</figcaption>
   </figure>;
 }
 
@@ -178,7 +182,7 @@ function EmptyFrame({ label, onSelect }: { label: string; onSelect: () => void }
   </figure>;
 }
 
-export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, developmentSessionId, presentation, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
+export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl, developmentSessionId, presentation, readOnly = false, onSelectSlot, onRemoveSlot }: EvidencePreviewProps) {
   const [lightbox, setLightbox] = useState<{ src: string; title: string } | null>(null);
   const contextSignature = previewContextSignature(displayMode, slots, assetPreviews, presentation);
   const temporal = displayMode === 'explicit-temporal';
@@ -188,7 +192,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
     : presentation?.resultImageUrl && (presentation.module === 'visual_grounding' || presentation.module === 'object_counting')
       ? presentation.module
       : null;
-  const maskUrl = changeDetection ? artifactContentUrl(presentation?.maskUrl, apiBaseUrl) : undefined;
+  const maskUrl = changeDetection && !readOnly ? artifactContentUrl(presentation?.maskUrl, apiBaseUrl) : undefined;
   const resultImageUrl = resultModule ? artifactContentUrl(presentation?.resultImageUrl, apiBaseUrl) : undefined;
   const populatedSlots = ([0, 1] as const).filter((index) => slots[index] !== null);
   const sourceSlots: Array<[File | null, string, 0 | 1]> = temporal
@@ -227,6 +231,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         apiBaseUrl={apiBaseUrl}
         onSelect={() => onSelectSlot(index)}
         onRemove={onRemoveSlot ? () => onRemoveSlot(index) : undefined}
+        readOnly={readOnly}
       /> : <EmptyFrame key={index} label={label} onSelect={() => onSelectSlot(index)} />)}
       {resultModule ? <ResultOutputFrame module={resultModule} url={resultImageUrl} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} status={presentation?.status} summary={presentation?.summary} onOpenPreview={(src, title) => setLightbox({ src, title })} onPreviewUnavailable={closeIfUnavailable} /> : null}
     </div>

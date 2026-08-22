@@ -169,7 +169,7 @@ export default function App() {
         const key = `${asset.asset_id}:${asset.role}`;
         if (seen.has(key)) continue;
         seen.add(key);
-        evidence.push({ assetId: asset.asset_id, role: asset.role, previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`, persisted: true, ...(message.task_id ? { taskId: message.task_id } : {}) });
+        evidence.push({ assetId: asset.asset_id, role: asset.role, filename: asset.original_filename?.trim() || '未命名影像', previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`, persisted: true, ...(message.task_id ? { taskId: message.task_id } : {}) });
       }
       setConversationEvidence(evidence);
     } catch { /* Supplemental evidence must not break the workspace. */ }
@@ -420,6 +420,7 @@ export default function App() {
   const snapshotEvidence = useMemo<ResourceEvidenceItem[]>(() => (snapshot?.assets ?? []).map((asset) => ({
     assetId: asset.asset_id,
     role: asset.role,
+    filename: asset.original_filename?.trim() || '未命名影像',
     previewUrl: `${bootstrapConfig.baseUrl.replace(/\/$/, '')}/api/v1/assets/${encodeURIComponent(asset.asset_id)}/preview`,
     taskId: snapshot?.task_id,
     persisted: true,

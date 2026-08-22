@@ -20,6 +20,20 @@ describe('EvidencePreview', () => {
     expect(screen.getByText('after.png')).toBeTruthy();
   });
 
+  it('hides source-image actions and the change-mask overlay in read-only mode', () => {
+    const { container } = render(<EvidencePreview
+      displayMode="explicit-temporal"
+      slots={[file('before.tif'), file('after.tif')]}
+      onSelectSlot={vi.fn()}
+      presentation={{ module: 'change_detection', maskUrl: '/api/v1/artifacts/mask/content' }}
+      readOnly
+    />);
+
+    expect(screen.queryByRole('button', { name: '更换' })).toBeNull();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+    expect(container.querySelector('.evidence-layer-label')).toBeNull();
+  });
+
   it('renders an empty temporal frame when only the before image is available', () => {
     const { container } = render(<EvidencePreview displayMode="explicit-temporal" slots={[file('before.png'), null]} onSelectSlot={vi.fn()} />);
 
