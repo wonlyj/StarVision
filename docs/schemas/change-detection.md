@@ -73,7 +73,7 @@
       "properties": {
         "mask_base64": {
           "type": "string",
-          "description": "base64编码的PNG掩码图（0=背景,1=道路,2=建筑）"
+          "description": "base64编码的二值PNG预览（0=背景,255=变化）"
         },
         "mask_array_shape": {
           "type": "array",
@@ -145,8 +145,8 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `change_mask_data.mask_base64` | string | 变化掩码的 base64 编码 PNG |
-| `change_mask_data.classes` | array | 每类变化物体的像素统计 |
+| `change_mask_data.mask_base64` | string | 可见二值变化预览的 base64 编码 PNG（0=背景，255=变化） |
+| `change_mask_data.classes` | array | 二分类语义（background/change）的像素统计；类别 ID 仍为 0/1 |
 | `changed_objects` | array | 逐变化物体的 bbox 和面积 |
 | `estimated_miou` | number | 模型自估 MIoU |
 

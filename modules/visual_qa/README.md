@@ -91,10 +91,11 @@ default-path real acceptance checks. Selection, samples, and acceptance
 evidence are indexed in
 [`docs/second-round-evaluation/visual_qa/README.md`](../../docs/second-round-evaluation/visual_qa/README.md).
 
-The command below is for local development and compatibility checks only.
-Formal round-two execution must use
-`docs/training-execution/visual_qa-round2/README.md` as the sole entry point.
-Its screening and human-selection gates remain mandatory for any future rerun.
+The command below is for local development and compatibility checks only. The
+completed round-two run is archived under
+`docs/training-execution/visual_qa-round2/README.md`; reproducing it requires
+the archived source identity plus its screening and human-selection gates.
+Training from current code must create a new versioned package.
 
 Run QLoRA training only after dry-run and init-only validation:
 
@@ -149,8 +150,8 @@ accuracy, canonical per-type metrics and per-type sample counts. Refusal
 accuracy is `null` when references do not contain explicit refusal labels.
 `--require-complete` rejects missing or unexpected prediction IDs.
 
-The complete Linux 4090 protocol and human approval gate are defined in
-`docs/training-execution/visual_qa-round2/`.
+The archived Linux 4090 protocol and human approval gate for the completed
+round are defined in `docs/training-execution/visual_qa-round2/`.
 
 ## Acceptance
 

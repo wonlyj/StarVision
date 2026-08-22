@@ -25,8 +25,9 @@ P0 `POTSDAM` 副本已经物理包含 `4_12`、`6_7` 的修复标签；`--pre-re
 `train/test` 结构并在独立输出目录生成按源 tile 隔离的清单。若从原 participant 标签重新
 生成修复 overlay，仍可使用 `--participant-labels-root` 的非破坏模式。
 
-正式 4090 训练使用 `docs/training-execution/scene-segmentation-round1/`，支持 A0/B0/B1、
-Qwen 离线特征缓存、身份绑定断点恢复以及 Route A/B 整 tile 评测。
+已完成轮次的 4090 冻结归档位于 `docs/training-execution/scene-segmentation-round1/`，支持
+A0/B0/B1、Qwen 离线特征缓存、身份绑定断点恢复以及 Route A/B 整 tile 评测。复现时恢复
+归档记录的历史身份；基于当前代码的新训练应创建新轮次包。
 
 正式选中的 B1 seed42 `eo_encoder.pth` 与 `segmenter_head.pth` 已落位到本模块 `weights/`，
 head 会校验配对 encoder 的 SHA256。该 encoder 与场景分类仅共享架构，不共享训练后参数实例。

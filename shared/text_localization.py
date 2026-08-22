@@ -26,6 +26,8 @@ def localize_generated_text(
     text: str,
     language: str,
     model_handle: Any,
+    *,
+    translation_guidance: str | None = None,
 ) -> str:
     """Translate a mismatched generation with the handle's shared base model."""
     normalized = " ".join(str(text).split())
@@ -42,6 +44,7 @@ def localize_generated_text(
             model_handle,
             normalized,
             target_language=language,
+            translation_guidance=translation_guidance,
         )
     )
     translated = " ".join(str(translated).split())
@@ -58,6 +61,7 @@ def _translate_with_shared_base(
     *,
     target_language: str,
     max_new_tokens: int = 256,
+    translation_guidance: str | None = None,
 ) -> str:
     """Translate through an existing runtime without changing its locked API."""
     runtime = getattr(model_handle, "runtime", None)
@@ -69,14 +73,17 @@ def _translate_with_shared_base(
     target_name = (
         "Simplified Chinese" if target_language == "zh" else "English"
     )
+    system_prompt = (
+        "You are a faithful translator for remote-sensing results. "
+        "Preserve every object, count, relation, and uncertainty. "
+        "Do not add or remove facts. Output only the translation."
+    )
+    if translation_guidance:
+        system_prompt = f"{system_prompt} {translation_guidance.strip()}"
     messages = [
         {
             "role": "system",
-            "content": (
-                "You are a faithful translator for remote-sensing results. "
-                "Preserve every object, count, relation, and uncertainty. "
-                "Do not add or remove facts. Output only the translation."
-            ),
+            "content": system_prompt,
         },
         {
             "role": "user",

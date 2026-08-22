@@ -85,7 +85,7 @@ describe('HomeArtboard module task construction', () => {
     const hero = container.querySelector('.hero-card')!;
     expect(hero.querySelector('h1')?.textContent).toBe('image_captioning');
     expect(hero.querySelector('p')?.textContent).toBe('描述篮球场与周边车辆');
-    expect(hero.querySelector('.hero-task-assets')?.textContent).toBe('image: asset-court');
+    expect(hero.querySelector('.hero-task-assets')?.textContent).toBe('image: 未命名影像');
     expect(hero.querySelector('.hero-task-id')?.textContent).toBe('task-caption');
 
     rerender(<HomeArtboard onSubmitTask={onSubmitTask} taskActive taskSnapshot={taskSnapshot({
@@ -98,6 +98,17 @@ describe('HomeArtboard module task construction', () => {
 
     expect(hero.querySelector('h1')?.textContent).toBe('auto_route');
     expect(hero.querySelector('p')?.textContent).toBe('比较两张历史影像的变化');
+
+    rerender(<HomeArtboard onSubmitTask={onSubmitTask} taskActive taskSnapshot={taskSnapshot({
+      task_id: 'task-named-history',
+      requested_module: 'change_detection',
+      assets: [
+        { asset_id: 'asset-before', role: 'image_t1', original_filename: 'before.tif' },
+        { asset_id: 'asset-after', role: 'image_t2', original_filename: 'after.tif' },
+      ],
+    })} />);
+
+    expect(hero.querySelector('.hero-task-assets')?.textContent).toBe('image_t1: before.tif · image_t2: after.tif');
   });
 
   it('keeps the same evidence frame and only replaces the lower evidence card', () => {

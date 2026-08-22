@@ -1,4 +1,8 @@
+import base64
+from io import BytesIO
 from pathlib import Path
+
+from PIL import Image
 
 from modules.change_detection.src.module import ChangeDetectionModule
 
@@ -39,6 +43,21 @@ def test_mock_detection_outputs_schema_fields_deterministically():
     assert first["change_mask_data"] == second["change_mask_data"]
     assert first["changed_objects"] == second["changed_objects"]
     assert 0.0 <= first["estimated_miou"] <= 1.0
+
+
+def test_change_mask_png_uses_visible_binary_intensity():
+    """Changed pixels must be visible instead of encoded as near-black 1."""
+    image_t1, image_t2 = changed_pair()
+
+    result = build_module()({
+        "image_t1": image_t1,
+        "image_t2": image_t2,
+    })
+
+    encoded = result["change_mask_data"]["mask_base64"]
+    with Image.open(BytesIO(base64.b64decode(encoded))) as image:
+        assert image.mode == "L"
+        assert image.getextrema() == (0, 255)
 
 
 def test_return_mask_image_false_omits_base64_mask():

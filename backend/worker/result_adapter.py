@@ -153,7 +153,34 @@ def _summary(module_name: str, data: Dict[str, Any]) -> str:
     if module_name == "visual_grounding":
         return "已定位文本指代目标。"
     if module_name == "change_detection":
-        return "已完成双时相变化检测。"
+        return "是" if _has_detected_change(data) else "否"
     if module_name == "semantic_segmentation":
         return "已完成六类地物语义分割。"
     return "模块执行完成。"
+
+
+def _has_detected_change(data: Dict[str, Any]) -> bool:
+    """Return whether canonical class statistics contain changed pixels."""
+    mask_data = data.get("change_mask_data")
+    if not isinstance(mask_data, dict):
+        return False
+    classes = mask_data.get("classes")
+    if not isinstance(classes, list):
+        return False
+    for item in classes:
+        if not isinstance(item, dict):
+            continue
+        is_change_class = (
+            item.get("id") == 1
+            or str(item.get("name", "")).lower() == "change"
+        )
+        if not is_change_class:
+            continue
+        pixel_count = item.get("pixel_count", 0)
+        if (
+            isinstance(pixel_count, (int, float))
+            and not isinstance(pixel_count, bool)
+            and pixel_count > 0
+        ):
+            return True
+    return False

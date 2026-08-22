@@ -2,6 +2,8 @@
 
 import base64
 
+import pytest
+
 from backend.application.resource_services import ArtifactService
 from backend.application.task_service import CreateTaskCommand, TaskService
 from backend.domain.models import TaskSnapshot, TaskState
@@ -85,3 +87,52 @@ def test_change_detection_canonical_mask_base64_becomes_an_artifact(tmp_path):
     assert "base64" not in str(result.data).lower()
     assert artifacts.resolve_path("ses_1", result.artifacts[0]["artifact_id"]).read_bytes() == base64.b64decode(png_base64)
     store.close()
+
+
+@pytest.mark.parametrize(
+    ("changed_pixel_count", "expected_summary"),
+    ((12, "是"), (0, "否")),
+)
+def test_change_detection_summary_reports_whether_change_exists(
+    changed_pixel_count,
+    expected_summary,
+):
+    """The main finding answers the user's yes-or-no change question."""
+    task = TaskSnapshot(
+        task_id="tsk_summary",
+        session_id="ses_summary",
+        conversation_id="cnv_summary",
+        content="是否发生变化",
+        asset_roles=(),
+        client_request_id="request-summary",
+        state=TaskState.RUNNING,
+        stage="step_running",
+        cancel_requested=False,
+        created_at="2026-08-07T00:00:00+00:00",
+        updated_at="2026-08-07T00:00:00+00:00",
+    )
+
+    result = ResultAdapter(object()).adapt(
+        task,
+        "step-summary",
+        "change_detection",
+        {
+            "status": "success",
+            "module": "change_detection",
+            "change_mask_data": {
+                "mask_array_shape": [4, 4],
+                "classes": [
+                    {"id": 0, "name": "background", "pixel_count": 4},
+                    {
+                        "id": 1,
+                        "name": "change",
+                        "pixel_count": changed_pixel_count,
+                    },
+                ],
+            },
+            "changed_objects": [],
+            "estimated_miou": 0.8,
+        },
+    )
+
+    assert result.summary == expected_summary

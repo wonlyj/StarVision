@@ -7,12 +7,17 @@ import json
 from pathlib import Path
 import re
 
+from tests.training_package_archive_support import (
+    assert_historical_git_blobs_are_available,
+)
+
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGE = ROOT / "docs" / "training-execution" / "visual-grounding-round2"
 
 
-def test_wrapper_blob_locks_match_manifest() -> None:
+def test_wrapper_blob_locks_match_manifest_and_git_archive() -> None:
+    """Keep the frozen package traceable without freezing the live worktree."""
     manifest = json.loads(
         (PACKAGE / "immutable-manifest.json").read_text(encoding="utf-8")
     )
@@ -28,10 +33,7 @@ def test_wrapper_blob_locks_match_manifest() -> None:
     assert "locked_trees" not in manifest["source"]
     assert wrapper_blobs == manifest["source"]["locked_blobs"]
     assert "modules/visual_grounding/README.md" not in wrapper_blobs
-    for relative_path, expected in wrapper_blobs.items():
-        payload = (ROOT / relative_path).read_bytes().replace(b"\r\n", b"\n")
-        git_blob = b"blob " + str(len(payload)).encode("ascii") + b"\0" + payload
-        assert hashlib.sha1(git_blob).hexdigest() == expected, relative_path
+    assert_historical_git_blobs_are_available(ROOT, wrapper_blobs)
 
 
 def test_wrapper_enforces_readonly_approval_and_controlled_resume() -> None:

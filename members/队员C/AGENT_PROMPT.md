@@ -57,7 +57,7 @@
 11. scripts/train.py 与 scripts/evaluate.py 必须提供 main(argv=None) -> int 并支持 --dry-run
 12. 两个模块必须通过 shared.mllm_runtime.get_shared_mllm_handle() 获取共享基座和各自 adapter，不得自行 from_pretrained 加载 Qwen2-VL
 13. 两个模块必须支持显式 mock_mode；生产模式缺 adapter 时必须失败，不得静默使用裸 MLLM
-14. visual_qa clean_weak_rebalance_v1 seed42 已获批准并部署；当前状态先读 docs/second-round-evaluation/visual_qa/，重新训练时只能执行执行包 run_round2.sh 并从规定起始阶段开始
+14. visual_qa clean_weak_rebalance_v1 seed42 已获批准并部署；当前状态先读 docs/second-round-evaluation/visual_qa/；复现旧轮次时恢复冻结归档的历史源码身份并执行 run_round2.sh，当前代码新训练必须新建轮次包
 15. 训练机仓库、数据和模型只读，只有外部 OUTPUT_ROOT 可写；两个 screen 后必须等待人工 final_selection.json，未经批准不得运行复现、完整 eval 或修改 Git/seed/参数
 
 【Mock 联调要求】

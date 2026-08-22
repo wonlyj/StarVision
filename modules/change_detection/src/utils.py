@@ -81,8 +81,9 @@ def load_rgb_image(path_value: Any, field_name: str, size: tuple[int, int]) -> n
 
 
 def mask_to_png_base64(mask: np.ndarray) -> str:
-    """Encode a uint8 class mask as a base64 PNG string."""
-    image = Image.fromarray(mask.astype(np.uint8), mode="L")
+    """Encode a binary class mask as a visibly scaled grayscale PNG."""
+    visible_mask = (mask.astype(np.uint8) > 0).astype(np.uint8) * 255
+    image = Image.fromarray(visible_mask, mode="L")
     buffer = BytesIO()
     image.save(buffer, format="PNG")
     return base64.b64encode(buffer.getvalue()).decode("ascii")

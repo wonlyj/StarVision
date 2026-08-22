@@ -106,7 +106,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   const activeTaskBrief = submittedContextMatches
     ? submittedTaskContext!.content
     : taskSnapshot?.content || content.trim() || '正在创建可追踪的遥感分析任务。';
-  const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join(' · ') ?? '';
+  const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.original_filename?.trim() || '未命名影像'}`).join(' · ') ?? '';
   const selectedCapability = selectedModule === 'auto' ? undefined : moduleCatalog.find((module) => module.name === selectedModule);
   const availabilityMessage = selectedModule === 'auto'
     ? moduleCatalogStatus === 'ready' && !moduleCatalog.some((module) => module.enabled)

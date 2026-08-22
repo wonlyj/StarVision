@@ -32,6 +32,11 @@
 [`docs/schemas/visual-grounding.md`](../schemas/visual-grounding.md)。模块不得复制或扩展
 Schema，也不得覆写 `BaseModule.__call__`。
 
+部署 Grounding Head 的词表来自 VRSBench 英文指代表达。简单中文“目标类别 + 图像粗方位”
+会在模块内部规范化为 VRSBench 风格英文再编码，结构化输出仍原样回显用户输入。规则只覆盖
+单一已知类别、颜色/大小修饰词和左、右、上、下、中心及四角方位；包含多个目标类别或复杂
+参照关系的表达保持原样，不能把规则转换宣称为完整中文视觉定位能力。
+
 ```python
 class VisualGroundingModule(BaseModule):
     module_name = "visual_grounding"
