@@ -165,7 +165,7 @@ class SQLiteStore:
                 );
 
                 CREATE TABLE IF NOT EXISTS task_steps (
-                    step_id TEXT PRIMARY KEY,
+                    step_id TEXT NOT NULL,
                     task_id TEXT NOT NULL,
                     ordinal INTEGER NOT NULL,
                     module_name TEXT NOT NULL,
@@ -177,6 +177,7 @@ class SQLiteStore:
                     error_message TEXT,
                     started_at TEXT,
                     finished_at TEXT,
+                    PRIMARY KEY(task_id, step_id),
                     FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
                 );
                 CREATE INDEX IF NOT EXISTS idx_task_steps_task_ordinal
@@ -239,6 +240,8 @@ class SQLiteStore:
             )
             self._ensure_task_columns()
             self._ensure_heartbeat_columns()
+            migrated_steps = self._ensure_task_step_identity()
+            self._ensure_task_step_backfill(force=migrated_steps)
 
     def close(self) -> None:
         """Close the process-local database connection."""
@@ -1265,8 +1268,12 @@ class SQLiteStore:
                     depends_on_json, result_json, error_code, error_message,
                     started_at, finished_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(step_id) DO UPDATE SET
+                ON CONFLICT(task_id, step_id) DO UPDATE SET
+                    ordinal = excluded.ordinal,
+                    module_name = excluded.module_name,
+                    label = excluded.label,
                     state = excluded.state,
+                    depends_on_json = excluded.depends_on_json,
                     result_json = excluded.result_json,
                     error_code = excluded.error_code,
                     error_message = excluded.error_message,
@@ -1629,6 +1636,193 @@ class SQLiteStore:
                 "ALTER TABLE worker_heartbeats ADD COLUMN "
                 "artifact_paths_verified INTEGER NOT NULL DEFAULT 0"
             )
+
+    def _ensure_task_step_identity(self) -> bool:
+        """Migrate legacy globally unique step IDs to task-local identity."""
+        primary_key = [
+            str(row["name"])
+            for row in sorted(
+                self._connection.execute("PRAGMA table_info(task_steps)"),
+                key=lambda row: int(row["pk"] or 0),
+            )
+            if int(row["pk"] or 0) > 0
+        ]
+        if primary_key == ["task_id", "step_id"]:
+            return False
+
+        self._connection.executescript("""
+            BEGIN IMMEDIATE;
+            CREATE TABLE task_steps_v2 (
+                step_id TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                ordinal INTEGER NOT NULL,
+                module_name TEXT NOT NULL,
+                label TEXT NOT NULL,
+                state TEXT NOT NULL,
+                depends_on_json TEXT NOT NULL DEFAULT '[]',
+                result_json TEXT,
+                error_code TEXT,
+                error_message TEXT,
+                started_at TEXT,
+                finished_at TEXT,
+                PRIMARY KEY(task_id, step_id),
+                FOREIGN KEY(task_id) REFERENCES tasks(task_id) ON DELETE CASCADE
+            );
+            INSERT INTO task_steps_v2 (
+                step_id, task_id, ordinal, module_name, label, state,
+                depends_on_json, result_json, error_code, error_message,
+                started_at, finished_at
+            )
+            SELECT
+                step_id, task_id, ordinal, module_name, label, state,
+                depends_on_json, result_json, error_code, error_message,
+                started_at, finished_at
+            FROM task_steps;
+            DROP TABLE task_steps;
+            ALTER TABLE task_steps_v2 RENAME TO task_steps;
+            CREATE INDEX idx_task_steps_task_ordinal
+                ON task_steps(task_id, ordinal);
+            INSERT OR IGNORE INTO schema_migrations(version, name, applied_at)
+            VALUES (2, 'task_local_step_identity', CURRENT_TIMESTAMP);
+            COMMIT;
+        """)
+        return True
+
+    def _backfill_task_steps_from_events(self) -> None:
+        """Recover legacy steps that were hidden by global ID collisions."""
+        records: Dict[Tuple[str, str], Dict[str, Any]] = {}
+        rows = self._connection.execute(
+            """
+            SELECT task_id, type, timestamp, data_json
+            FROM task_events
+            WHERE type IN (
+                'plan_created', 'step_started', 'step_completed',
+                'step_failed', 'step_skipped', 'step_reused'
+            )
+            ORDER BY task_id, event_id
+            """
+        ).fetchall()
+        terminal_states = {
+            "step_completed": "completed",
+            "step_failed": "failed",
+            "step_skipped": "skipped",
+            "step_reused": "reused",
+        }
+
+        for row in rows:
+            task_id = str(row["task_id"])
+            event_type = str(row["type"])
+            timestamp = str(row["timestamp"])
+            try:
+                data = json.loads(row["data_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+
+            if event_type == "plan_created":
+                steps = data.get("steps")
+                if not isinstance(steps, list):
+                    continue
+                for ordinal, item in enumerate(steps):
+                    if not isinstance(item, dict):
+                        continue
+                    step_id = item.get("step_id")
+                    module_name = item.get("module_name")
+                    if not isinstance(step_id, str) or not isinstance(
+                        module_name,
+                        str,
+                    ):
+                        continue
+                    records[(task_id, step_id)] = {
+                        "ordinal": ordinal,
+                        "module_name": module_name,
+                        "label": module_name,
+                        "state": "pending",
+                        "depends_on": item.get("depends_on") or [],
+                        "error_code": None,
+                        "started_at": None,
+                        "finished_at": None,
+                    }
+                continue
+
+            step_id = data.get("step_id")
+            module_name = data.get("module_name")
+            if not isinstance(step_id, str) or not isinstance(
+                module_name,
+                str,
+            ):
+                continue
+            record = records.setdefault((task_id, step_id), {
+                "ordinal": 0,
+                "module_name": module_name,
+                "label": module_name,
+                "state": "pending",
+                "depends_on": [],
+                "error_code": None,
+                "started_at": None,
+                "finished_at": None,
+            })
+            if event_type == "step_started":
+                record["state"] = "running"
+                record["started_at"] = timestamp
+            elif event_type in terminal_states:
+                record["state"] = terminal_states[event_type]
+                record["finished_at"] = timestamp
+                record["error_code"] = data.get("error_code")
+
+        for (task_id, step_id), record in records.items():
+            self._connection.execute(
+                """
+                INSERT INTO task_steps (
+                    step_id, task_id, ordinal, module_name, label, state,
+                    depends_on_json, result_json, error_code, error_message,
+                    started_at, finished_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, ?)
+                ON CONFLICT(task_id, step_id) DO UPDATE SET
+                    ordinal = excluded.ordinal,
+                    module_name = excluded.module_name,
+                    state = excluded.state,
+                    depends_on_json = excluded.depends_on_json,
+                    error_code = COALESCE(
+                        excluded.error_code,
+                        task_steps.error_code
+                    ),
+                    started_at = COALESCE(
+                        excluded.started_at,
+                        task_steps.started_at
+                    ),
+                    finished_at = COALESCE(
+                        excluded.finished_at,
+                        task_steps.finished_at
+                    )
+                """,
+                (
+                    step_id,
+                    task_id,
+                    int(record["ordinal"]),
+                    str(record["module_name"]),
+                    str(record["label"]),
+                    str(record["state"]),
+                    json.dumps(record["depends_on"], ensure_ascii=False),
+                    record["error_code"],
+                    record["started_at"],
+                    record["finished_at"],
+                ),
+            )
+
+    def _ensure_task_step_backfill(self, *, force: bool = False) -> None:
+        """Run the event backfill once, retrying after interrupted migrations."""
+        applied = self._connection.execute(
+            "SELECT 1 FROM schema_migrations WHERE version = 3"
+        ).fetchone()
+        if applied is not None and not force:
+            return
+        self._backfill_task_steps_from_events()
+        self._connection.execute(
+            """
+            INSERT OR REPLACE INTO schema_migrations(version, name, applied_at)
+            VALUES (3, 'task_step_event_backfill', CURRENT_TIMESTAMP)
+            """
+        )
 
     def _insert_event(self, session_id: str, event: TaskEvent) -> None:
         self._connection.execute(

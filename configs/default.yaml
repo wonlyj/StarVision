@@ -17,7 +17,10 @@ orchestrator:
   mllm_local_files_only: true
   mllm_max_loaded_adapters: 1
   max_context_length: 8192
-  temperature: 0.1
+  mllm_max_new_tokens: 384
+  temperature: 0
+  use_mllm_response_generation: false
+  release_modules_after_task: true
   system_prompt_path: "orchestrator/prompts/system_prompt.txt"
 
 # ──── 任务模块 ────

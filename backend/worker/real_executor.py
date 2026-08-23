@@ -129,6 +129,21 @@ class StarVisionAgentExecutor(TaskExecutor):
             metadata={"partial": bool(failed)},
         )
 
+    def release_task_resources(self) -> None:
+        """Release task modules while retaining the process-wide MLLM base."""
+        if self._agent is None:
+            return
+        should_release = bool(
+            (self._prepared_config or {}).get("orchestrator", {}).get(
+                "release_modules_after_task",
+                True,
+            )
+        )
+        if not should_release:
+            return
+        for module_name in tuple(self._agent.loader.loaded_modules):
+            self._agent.loader.unload(module_name)
+
     def _ensure_agent(self) -> "StarVisionAgent":
         if self._agent is not None:
             return self._agent

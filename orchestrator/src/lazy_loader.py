@@ -82,6 +82,10 @@ class LazyModuleLoader:
         if module is None:
             return
 
+        model = module.model
+        close = getattr(model, "close", None)
+        if callable(close):
+            close()
         module.model = None
         self.loaded_modules.discard(module_name)
         self._last_used.pop(module_name, None)

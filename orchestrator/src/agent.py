@@ -7,9 +7,9 @@
 3. 工具选择 — 按依赖顺序调度
 4. 结果整合 — 合并多模块输出为自然语言回复
 
-支持双路径:
-- MLLM 路径: 加载 Qwen2-VL-2B 进行智能意图解析和回复生成
-- 规则路径: MLLM 不可用时，基于关键词匹配的规则兜底
+路由策略:
+- 确定性路径: 将常见中英文复合请求拆成原子任务
+- 混合兜底: 仅把未匹配的原子请求交给 Qwen2-VL-2B
 
 队员A 负责维护。
 """
@@ -62,6 +62,21 @@ from shared.text_localization import localize_generated_text
 
 logger = logging.getLogger(__name__)
 
+_TOOL_DISPLAY_NAMES = {
+    "change_detection": {"zh": "变化检测", "en": "Change detection"},
+    "change_captioning": {"zh": "变化描述", "en": "Change captioning"},
+    "image_captioning": {"zh": "图像描述", "en": "Image captioning"},
+    "visual_qa": {
+        "zh": "视觉问答",
+        "en": "Visual question answering",
+    },
+    "visual_grounding": {"zh": "视觉定位", "en": "Visual grounding"},
+    "object_counting": {"zh": "目标计数", "en": "Object counting"},
+    "scene_classification": {"zh": "场景分类", "en": "Scene classification"},
+    "semantic_segmentation": {"zh": "语义分割", "en": "Semantic segmentation"},
+}
+_TEMPORAL_TOOLS = {"change_detection", "change_captioning"}
+
 
 # ═══════════════════════════════════════════════
 # Agent 主类
@@ -94,22 +109,24 @@ class StarVisionAgent:
         self.config = config or {}
         self.system_prompt_template = self._load_system_prompt_template()
         self.last_execution_context: Optional[ExecutionContext] = None
+        self.last_routing_diagnostics: Dict[str, Any] = {}
+        self._current_route_source = "none"
+        self._current_fallback_reason: Optional[str] = None
+        self._last_response_generation = "rules"
 
         # ── MLLM 状态 ──
         self.mllm = None
         self.mllm_processor = None  # Qwen2-VL 的图像 processor
         self.mllm_runtime: Optional[SharedMLLMRuntime] = None
         self._mllm_available = False
-
-        # ── 加载 MLLM（可选）──
-        self._load_mllm()
+        self._mllm_load_attempted = False
 
         logger.info("[Agent] StarVision Agent initialized")
         logger.info(
             f"[Agent] Available tools: {list(self.registry.list_tools().keys())}"
         )
         logger.info(
-            f"[Agent] MLLM: {'loaded' if self._mllm_available else 'unavailable (rule-based fallback)'}"
+            "[Agent] MLLM: deferred until deterministic routing needs fallback"
         )
 
     # ═══════════════════════════════════════════════
@@ -172,6 +189,16 @@ class StarVisionAgent:
             runtime.loaded_precision,
         )
 
+    def _ensure_mllm_loaded(self) -> bool:
+        """Load the routing MLLM once, only after deterministic rules miss."""
+        if self._mllm_available:
+            return True
+        if self._mllm_load_attempted:
+            return False
+        self._mllm_load_attempted = True
+        self._load_mllm()
+        return self._mllm_available
+
     # ═══════════════════════════════════════════════
     # 主处理流程
     # ═══════════════════════════════════════════════
@@ -208,11 +235,15 @@ class StarVisionAgent:
         response_language: str = "auto",
     ) -> ProcessResult:
         """Process a query and return the plan, execution report, and response."""
+        planning_started = time.perf_counter()
+        self.last_routing_diagnostics = {}
+        self._current_route_source = "none"
+        self._current_fallback_reason = None
         resolved_language = self._resolve_response_language(
             user_query,
             response_language,
         )
-        intent = self._parse_intent(user_query)
+        intent = self._parse_intent(user_query, images or {})
         self._apply_response_language(intent, resolved_language)
 
         try:
@@ -222,7 +253,15 @@ class StarVisionAgent:
                 "[Agent] Invalid MLLM plan: %s. Falling back to rules.",
                 error,
             )
-            fallback_intent = self._rule_based_parse(user_query)
+            fallback_intent = self._apply_asset_constraints(
+                self._rule_based_parse(
+                    user_query,
+                    images or {},
+                ),
+                images or {},
+            )
+            self._current_route_source = "rules_after_invalid_mllm_plan"
+            self._current_fallback_reason = "invalid_mllm_plan"
             self._apply_response_language(
                 fallback_intent,
                 resolved_language,
@@ -235,6 +274,10 @@ class StarVisionAgent:
                 context = ExecutionContext(plan=[])
                 self.last_execution_context = context
                 response = f"任务规划失败：{fallback_error}"
+                self._record_planning_diagnostics(
+                    planning_started,
+                    task_count=0,
+                )
                 return ProcessResult(
                     query=user_query,
                     intent=fallback_intent,
@@ -243,13 +286,20 @@ class StarVisionAgent:
                     response=response,
                 )
 
-        if not plan and intent.get("query_type") == "chat":
+        planning_warnings = intent.get("planning_warnings") or []
+        if not plan and planning_warnings:
+            self._record_planning_diagnostics(
+                planning_started,
+                task_count=0,
+            )
             context = ExecutionContext(plan=[])
             self.last_execution_context = context
-            response = self._generate_chat_response(
-                user_query,
+            response_started = time.perf_counter()
+            response = self._format_planning_warnings(
+                planning_warnings,
                 resolved_language,
             )
+            self._record_response_diagnostics(response_started, "rules")
             return ProcessResult(
                 query=user_query,
                 intent=intent,
@@ -258,16 +308,52 @@ class StarVisionAgent:
                 response=response,
             )
 
+        if not plan and intent.get("query_type") == "chat":
+            self._record_planning_diagnostics(
+                planning_started,
+                task_count=0,
+            )
+            context = ExecutionContext(plan=[])
+            self.last_execution_context = context
+            response_started = time.perf_counter()
+            response = self._generate_chat_response(
+                user_query,
+                resolved_language,
+            )
+            self._record_response_diagnostics(response_started, "rules")
+            return ProcessResult(
+                query=user_query,
+                intent=intent,
+                plan=[],
+                context=context,
+                response=response,
+            )
+
+        self._record_planning_diagnostics(
+            planning_started,
+            task_count=len(plan),
+        )
         context = self.execute_plan(
             plan,
             observer=observer,
             cancellation=cancellation,
             resume_results=resume_results,
         )
+        response_started = time.perf_counter()
         response = self._generate_response(
             user_query,
             context.steps,
             resolved_language,
+        )
+        if planning_warnings:
+            response = self._append_planning_warnings(
+                response,
+                planning_warnings,
+                resolved_language,
+            )
+        self._record_response_diagnostics(
+            response_started,
+            self._last_response_generation,
         )
         return ProcessResult(
             query=user_query,
@@ -281,13 +367,18 @@ class StarVisionAgent:
     # 意图解析
     # ═══════════════════════════════════════════════
 
-    def _parse_intent(self, query: str) -> Dict[str, Any]:
+    def _parse_intent(
+        self,
+        query: str,
+        images: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         解析用户意图。
 
-        双路径:
-          - MLLM 可用 → 构建 Prompt → 调用 MLLM → 提取 JSON
-          - MLLM 不可用 → 规则关键词匹配
+        Rules-first hybrid routing:
+          - Split explicit multi-request wording into atomic requests
+          - Route high-confidence requests deterministically
+          - Send only unmatched requests to the optional MLLM
 
         Args:
             query: 用户自然语言查询
@@ -311,6 +402,7 @@ class StarVisionAgent:
         logger.info(f"[Agent] Parsing intent: '{query[:80]}...'")
 
         if self._is_non_visual_chat_query(query):
+            self._current_route_source = "chat"
             return {
                 "tasks": [],
                 "query_type": "chat",
@@ -318,22 +410,80 @@ class StarVisionAgent:
                 "query": query,
             }
 
-        if self._mllm_available:
+        deterministic_intent = self._apply_asset_constraints(
+            self._rule_based_parse(query, images),
+            images,
+        )
+        unmatched_requests = [
+            request
+            for request in deterministic_intent.get("unmatched_requests", [])
+            if isinstance(request, str) and request.strip()
+        ]
+        if deterministic_intent.get("tasks") and unmatched_requests:
+            if self._ensure_mllm_loaded():
+                try:
+                    unresolved_query = "；".join(unmatched_requests)
+                    mllm_intent = self._mllm_parse_intent(
+                        unresolved_query,
+                        images,
+                    )
+                    if mllm_intent.get("tasks"):
+                        merged_intent = dict(deterministic_intent)
+                        merged_intent["tasks"] = [
+                            *deterministic_intent.get("tasks", []),
+                            *mllm_intent.get("tasks", []),
+                        ]
+                        merged_intent["query_type"] = "composite"
+                        merged_intent["unmatched_requests"] = []
+                        self._current_route_source = "rules+mllm"
+                        return self._apply_asset_constraints(
+                            merged_intent,
+                            images,
+                        )
+                    self._current_fallback_reason = "mllm_empty_partial_plan"
+                except Exception as error:
+                    self._current_fallback_reason = "mllm_partial_error"
+                    logger.warning(
+                        "[Agent] MLLM partial routing failed: %s",
+                        error,
+                    )
+            deterministic_intent = self._with_unmatched_warning(
+                deterministic_intent,
+                unmatched_requests,
+            )
+        if (
+            deterministic_intent.get("tasks")
+            or deterministic_intent.get("planning_warnings")
+        ):
+            self._current_route_source = "rules"
+            return deterministic_intent
+
+        if self._ensure_mllm_loaded():
             try:
-                intent = self._mllm_parse_intent(query)
-                if intent.get("tasks"):
+                intent = self._apply_asset_constraints(
+                    self._mllm_parse_intent(query, images),
+                    images,
+                )
+                if intent.get("tasks") or intent.get("planning_warnings"):
+                    self._current_route_source = "mllm"
                     return intent
+                self._current_fallback_reason = "mllm_empty_plan"
                 logger.warning(
                     "[Agent] MLLM produced no valid visual task, "
                     "falling back to rules"
                 )
             except Exception as e:
+                self._current_fallback_reason = "mllm_error"
                 logger.warning(f"[Agent] MLLM intent parsing failed: {e}, falling back to rules")
 
-        # 规则兜底
-        return self._rule_based_parse(query)
+        # No deterministic or MLLM route matched.
+        return deterministic_intent
 
-    def _mllm_parse_intent(self, query: str) -> Dict[str, Any]:
+    def _mllm_parse_intent(
+        self,
+        query: str,
+        images: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """使用 MLLM 解析意图。"""
         # 构建工具列表
         tool_list = self._build_tool_list_text()
@@ -341,6 +491,10 @@ class StarVisionAgent:
         # 构建 Prompt
         prompt = INTENT_PARSING_PROMPT.format(
             tool_list=tool_list,
+            asset_context=json.dumps({
+                "image_count": len(images or {}),
+                "roles": sorted(str(role) for role in (images or {})),
+            }, ensure_ascii=False),
             user_query=query,
         )
 
@@ -374,6 +528,30 @@ class StarVisionAgent:
                 task.setdefault("depends_on", [])
                 task.setdefault("label", tool)
                 task.setdefault("inputs", {})
+                task_id = task.get("task_id")
+                dependencies = task.get("depends_on")
+                bindings = task.get("input_bindings") or {}
+                self_bound = any(
+                    isinstance(binding, dict)
+                    and binding.get("task_id") == task_id
+                    for binding in bindings.values()
+                )
+                if (
+                    isinstance(task_id, str)
+                    and isinstance(dependencies, list)
+                    and task_id in dependencies
+                    and not self_bound
+                ):
+                    task["depends_on"] = [
+                        dependency
+                        for dependency in dependencies
+                        if dependency != task_id
+                    ]
+                    logger.warning(
+                        "[Agent] Removed meaningless self dependency from "
+                        "task '%s'",
+                        task_id,
+                    )
                 valid_tasks.append(task)
             else:
                 logger.warning(f"[Agent] Unknown tool '{tool}' from MLLM output, skipping")
@@ -383,17 +561,52 @@ class StarVisionAgent:
         logger.info(f"[Agent] MLLM intent: {len(valid_tasks)} task(s)")
         return intent
 
-    def _rule_based_parse(self, query: str) -> Dict[str, Any]:
+    def _rule_based_parse(
+        self,
+        query: str,
+        images: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """
         基于规则的意图解析（MLLM 不可用时的兜底方案）。
 
         支持:
-          1. 复合模式匹配（多工具联动）
-          2. 精确关键词匹配（RULE_PATTERNS）
-          3. 复合词匹配（MULTI_WORD_MATCH: 多个词同时出现）
+          1. 通用多需求分解（含同模块重复调用）
+          2. 复合模式匹配（多工具联动）
+          3. 精确关键词匹配（RULE_PATTERNS）
+          4. 复合词匹配（MULTI_WORD_MATCH: 多个词同时出现）
         """
         query_lower = query.lower()
         language = self._detect_language(query)
+
+        requests = self._split_user_requests(query)
+        if len(requests) > 1:
+            tasks = []
+            unmatched = []
+            for request in requests:
+                request_intent = self._rule_based_parse(request, images)
+                request_tasks = request_intent.get("tasks", [])
+                if request_tasks:
+                    for task in request_tasks:
+                        labeled_task = dict(task)
+                        labeled_task["label"] = self._request_task_label(
+                            str(task.get("tool", "")),
+                            request,
+                            language,
+                        )
+                        tasks.append(labeled_task)
+                else:
+                    unmatched.append(request)
+            if tasks:
+                logger.info(
+                    "[Agent] Rule-based multi-request intent: %s",
+                    [task["tool"] for task in tasks],
+                )
+                return {
+                    "tasks": tasks,
+                    "query_type": "composite",
+                    "original_language": language,
+                    "unmatched_requests": unmatched,
+                }
 
         if self._is_complex_spatial_count_query(query):
             logger.warning(
@@ -425,6 +638,55 @@ class StarVisionAgent:
                     "query_type": "composite",
                     "original_language": language,
                 }
+
+        conjoined_requests = self._split_conjoined_requests(query)
+        if len(conjoined_requests) > 1:
+            tasks = []
+            unmatched = []
+            for request in conjoined_requests:
+                request_intent = self._rule_based_parse(request, images)
+                request_tasks = request_intent.get("tasks", [])
+                if request_tasks:
+                    for task in request_tasks:
+                        labeled_task = dict(task)
+                        labeled_task["label"] = self._request_task_label(
+                            str(task.get("tool", "")),
+                            request,
+                            language,
+                        )
+                        tasks.append(labeled_task)
+                else:
+                    unmatched.append(request)
+            if tasks:
+                return {
+                    "tasks": tasks,
+                    "query_type": "composite",
+                    "original_language": language,
+                    "unmatched_requests": unmatched,
+                }
+
+        if (
+            self._has_temporal_pair(images)
+            and re.search(
+                r"(?:是否|有无|有没有).*变化|变化.*(?:吗|没有)",
+                query_lower,
+            )
+        ):
+            tool = "change_detection"
+            logger.info(
+                "[Agent] Rule-based temporal intent: [%s]",
+                tool,
+            )
+            return {
+                "tasks": [{
+                    "tool": tool,
+                    "inputs": self._default_inputs_for_tool(tool, query),
+                    "depends_on": [],
+                    "label": tool,
+                }],
+                "query_type": "simple",
+                "original_language": language,
+            }
 
         # 2. 精确关键词匹配
         for keywords, tool, _ in RULE_PATTERNS:
@@ -470,6 +732,118 @@ class StarVisionAgent:
             "original_language": language,
             "query": query,
         }
+
+    @staticmethod
+    def _has_temporal_pair(
+        images: Optional[Mapping[str, Any]],
+    ) -> bool:
+        """Return whether request metadata supplies at least two images."""
+        return bool(images) and len(images) >= 2
+
+    def _apply_asset_constraints(
+        self,
+        intent: Dict[str, Any],
+        images: Optional[Mapping[str, Any]],
+    ) -> Dict[str, Any]:
+        """Exclude tasks whose declared image arity cannot be satisfied."""
+        constrained = dict(intent)
+        tasks = [
+            dict(task)
+            for task in intent.get("tasks", [])
+            if isinstance(task, dict)
+        ]
+        if self._has_temporal_pair(images):
+            constrained["tasks"] = tasks
+            return constrained
+
+        blocked_tools = [
+            str(task.get("tool"))
+            for task in tasks
+            if task.get("tool") in _TEMPORAL_TOOLS
+        ]
+        if not blocked_tools:
+            constrained["tasks"] = tasks
+            return constrained
+
+        constrained["tasks"] = [
+            task
+            for task in tasks
+            if task.get("tool") not in _TEMPORAL_TOOLS
+        ]
+        warnings = list(constrained.get("planning_warnings") or [])
+        warnings.append({
+            "code": "TEMPORAL_PAIR_REQUIRED",
+            "modules": list(dict.fromkeys(blocked_tools)),
+            "received_images": len(images or {}),
+        })
+        constrained["planning_warnings"] = warnings
+        if not constrained["tasks"]:
+            constrained["query_type"] = "constraint"
+        return constrained
+
+    @staticmethod
+    def _with_unmatched_warning(
+        intent: Dict[str, Any],
+        unmatched_requests: List[str],
+    ) -> Dict[str, Any]:
+        """Retain recognized tasks while making partial routing explicit."""
+        warned = dict(intent)
+        warnings = list(warned.get("planning_warnings") or [])
+        warnings.append({
+            "code": "UNMATCHED_REQUESTS",
+            "requests": list(unmatched_requests),
+        })
+        warned["planning_warnings"] = warnings
+        return warned
+
+    @staticmethod
+    def _split_user_requests(query: str) -> List[str]:
+        """Split explicit multi-request wording into independently routable text."""
+        boundary = re.compile(
+            r"[？?；;！!\r\n]+"
+            r"|(?:[，,]\s*)?(?:并且|此外|另外|同时|然后|以及|再(?:者)?)"
+            r"\s*[，,:：]?"
+            r"|(?:\s+|[，,]\s*)(?:and also|additionally|furthermore)"
+            r"\s*[:,]?",
+            flags=re.IGNORECASE,
+        )
+        return [
+            part.strip(" ，,。.:：")
+            for part in boundary.split(query)
+            if part.strip(" ，,。.:：")
+        ]
+
+    @staticmethod
+    def _split_conjoined_requests(query: str) -> List[str]:
+        """Split a plain Chinese conjunction only before a task action."""
+        boundary = re.compile(
+            r"(?:[，,]\s*)?并(?="
+            r"(?:进行|执行|完成|定位|统计|计数|分割|分类|回答|标出|框出|"
+            r"描述(?:这张|图像|图片|影像)))"
+            r"|\band\s+(?="
+            r"(?:run|perform|execute|locate|count|segment|classify|describe|"
+            r"answer|detect|find|show|mark)\b)",
+            flags=re.IGNORECASE,
+        )
+        return [
+            part.strip(" ，,。.:：")
+            for part in boundary.split(query)
+            if part.strip(" ，,。.:：")
+        ]
+
+    @staticmethod
+    def _request_task_label(
+        tool_name: str,
+        request: str,
+        language: str,
+    ) -> str:
+        """Build an attributable label for one atomic user request."""
+        names = _TOOL_DISPLAY_NAMES.get(tool_name, {})
+        display_name = names.get(language, tool_name)
+        compact_request = re.sub(r"\s+", " ", request).strip()
+        if len(compact_request) > 80:
+            compact_request = compact_request[:77] + "..."
+        return f"{display_name}：{compact_request}"
 
     @staticmethod
     def _is_non_visual_chat_query(query: str) -> bool:
@@ -811,8 +1185,7 @@ class StarVisionAgent:
             else:
                 resolved[key] = value
 
-        # 对于有 image_t1/image_t2 但 images 只提供了单张图的情况
-        # 尝试用同一张图填充
+        # Fill only image fields that can be satisfied by the supplied assets.
         required = schema.get("required", [])
         for field in required:
             if field not in resolved and field in ("image_t1", "image_t2", "image"):
@@ -858,9 +1231,9 @@ class StarVisionAgent:
                 return value
 
         image_values = [value for value in images.values() if isinstance(value, str)]
-        if key == "image_t2" and len(image_values) >= 2:
-            return image_values[1]
-        if image_values:
+        if key == "image_t2":
+            return image_values[1] if len(image_values) >= 2 else ""
+        if key in {"image", "image_t1"} and image_values:
             return image_values[0]
 
         return ""
@@ -1168,6 +1541,7 @@ class StarVisionAgent:
             自然语言回复字符串
         """
         if not steps:
+            self._last_response_generation = "rules"
             return (
                 "未能识别您的查询意图。请尝试更明确地描述您想要执行的操作。\n\n"
                 "支持的查询类型：\n"
@@ -1178,16 +1552,25 @@ class StarVisionAgent:
                 "  - 统计图像中特定对象的数量"
             )
 
-        if self._mllm_available:
+        use_mllm_summary = bool(
+            self.config.get("orchestrator", {}).get(
+                "use_mllm_response_generation",
+                False,
+            )
+        )
+        if use_mllm_summary and self._ensure_mllm_loaded():
             try:
-                return self._mllm_generate_response(
+                response = self._mllm_generate_response(
                     query,
                     steps,
                     response_language,
                 )
+                self._last_response_generation = "mllm"
+                return response
             except Exception as e:
                 logger.warning(f"[Agent] MLLM response generation failed: {e}, falling back to rules")
 
+        self._last_response_generation = "rules"
         return self._rule_based_response(
             query,
             steps,
@@ -1219,6 +1602,111 @@ class StarVisionAgent:
             "变化检测、变化描述、图像描述、视觉问答、视觉定位、目标计数、"
             "场景分类和语义分割。"
             "如果要执行具体分析，请同时提供所需的图像路径或双时相图像。"
+        )
+
+    @staticmethod
+    def _format_planning_warnings(
+        warnings: List[Dict[str, Any]],
+        language: str,
+    ) -> str:
+        """Render actionable input-constraint messages for the user."""
+        lines = []
+        for warning in warnings:
+            code = warning.get("code")
+            if code == "UNMATCHED_REQUESTS":
+                requests = [
+                    str(request)
+                    for request in warning.get("requests") or []
+                ]
+                request_text = "；".join(requests)
+                lines.append(
+                    (
+                        f"以下请求未能可靠识别，未执行：{request_text}。"
+                        if language == "zh"
+                        else "The following request could not be routed "
+                        f"reliably and was not run: {request_text}."
+                    )
+                )
+                continue
+            if code != "TEMPORAL_PAIR_REQUIRED":
+                continue
+            modules = warning.get("modules") or []
+            received = int(warning.get("received_images") or 0)
+            module_text = ", ".join(
+                _TOOL_DISPLAY_NAMES.get(str(module), {}).get(
+                    language,
+                    str(module),
+                )
+                for module in modules
+            )
+            if language == "en":
+                lines.append(
+                    "Change detection and change captioning require two "
+                    "before-and-after images; "
+                    f"received {received}. Skipped: {module_text}."
+                )
+            else:
+                lines.append(
+                    "变化检测和变化描述需要上传两张前后时相影像；"
+                    f"当前收到 {received} 张，已跳过：{module_text}。"
+                )
+        if lines:
+            return "\n".join(lines)
+        return (
+            "部分任务缺少必需输入，未执行。"
+            if language == "zh"
+            else "Some tasks were not run because required inputs were missing."
+        )
+
+    def _append_planning_warnings(
+        self,
+        response: str,
+        warnings: List[Dict[str, Any]],
+        language: str,
+    ) -> str:
+        """Append skipped-task reasons after all valid task results."""
+        warning_text = self._format_planning_warnings(warnings, language)
+        heading = "\n\n[提示] " if language == "zh" else "\n\n[NOTICE] "
+        return response + heading + warning_text
+
+    def _record_planning_diagnostics(
+        self,
+        started: float,
+        *,
+        task_count: int,
+    ) -> None:
+        """Record query-free routing telemetry for protected diagnostics."""
+        elapsed = round((time.perf_counter() - started) * 1_000, 2)
+        self.last_routing_diagnostics = {
+            "source": self._current_route_source,
+            "fallback_reason": self._current_fallback_reason,
+            "task_count": task_count,
+            "planning_ms": elapsed,
+        }
+        logger.info(
+            "[Agent] Routing source=%s tasks=%s planning_ms=%.2f "
+            "fallback=%s",
+            self._current_route_source,
+            task_count,
+            elapsed,
+            self._current_fallback_reason or "none",
+        )
+
+    def _record_response_diagnostics(
+        self,
+        started: float,
+        source: str,
+    ) -> None:
+        """Record response timing without retaining user or model content."""
+        elapsed = round((time.perf_counter() - started) * 1_000, 2)
+        self.last_routing_diagnostics.update({
+            "response_generation": source,
+            "response_generation_ms": elapsed,
+        })
+        logger.info(
+            "[Agent] Response generation source=%s duration_ms=%.2f",
+            source,
+            elapsed,
         )
 
     def _mllm_generate_response(
@@ -1303,11 +1791,7 @@ class StarVisionAgent:
                 lines.append(f"  {i}. [{label}]{duration}")
 
                 if step.result:
-                    for key, val in step.result.items():
-                        # 跳过元信息字段
-                        if key in ("status", "module", "module_version",
-                                   "inference_time_ms", "error", "error_type"):
-                            continue
+                    for key, val in self._summary_result(step.result).items():
                         # 格式化值
                         formatted = self._format_result_value(key, val)
                         lines.append(f"     {key}: {formatted}")
@@ -1362,14 +1846,7 @@ class StarVisionAgent:
             parts.append(f"## 任务{i}: {label}")
 
             if step.status == "success" and step.result:
-                # 提取关键结果
-                result = step.result.copy()
-                result.pop("status", None)
-                result.pop("module", None)
-                result.pop("module_version", None)
-                result.pop("inference_time_ms", None)
-                result.pop("error", None)
-                result.pop("error_type", None)
+                result = self._summary_result(step.result)
                 parts.append(f"状态: 成功 ({step.duration_ms}ms)")
                 parts.append(f"结果: {json.dumps(result, ensure_ascii=False, indent=2)}")
             elif step.status in ("failed", "skipped"):
@@ -1382,6 +1859,68 @@ class StarVisionAgent:
             parts.append("")
 
         return "\n".join(parts)
+
+    @classmethod
+    def _summary_result(cls, result: Mapping[str, Any]) -> Dict[str, Any]:
+        """Return a bounded text-only projection safe for response generation."""
+        metadata = {
+            "status",
+            "module",
+            "module_version",
+            "inference_time_ms",
+            "error",
+            "error_type",
+        }
+        excluded_key_fragments = (
+            "base64",
+            "storage_key",
+            "file_path",
+            "image_path",
+        )
+        return {
+            key: cls._bounded_summary_value(value)
+            for key, value in result.items()
+            if key not in metadata
+            and not any(
+                fragment in key.lower()
+                for fragment in excluded_key_fragments
+            )
+            and not isinstance(value, (bytes, bytearray, memoryview))
+        }
+
+    @classmethod
+    def _bounded_summary_value(
+        cls,
+        value: Any,
+        *,
+        depth: int = 0,
+    ) -> Any:
+        """Bound nested model output before it reaches a text generator."""
+        if depth >= 3:
+            return "<nested value omitted>"
+        if isinstance(value, str):
+            return value if len(value) <= 1_000 else value[:1_000] + "..."
+        if isinstance(value, Mapping):
+            items = list(value.items())[:20]
+            return {
+                str(key): cls._bounded_summary_value(
+                    item,
+                    depth=depth + 1,
+                )
+                for key, item in items
+                if "base64" not in str(key).lower()
+            }
+        if isinstance(value, (list, tuple)):
+            bounded = [
+                cls._bounded_summary_value(item, depth=depth + 1)
+                for item in value[:20]
+            ]
+            if len(value) > 20:
+                bounded.append(f"<{len(value) - 20} more items omitted>")
+            return bounded
+        if isinstance(value, (bytes, bytearray, memoryview)):
+            return "<binary value omitted>"
+        return value
 
     # ═══════════════════════════════════════════════
     # MLLM 调用辅助方法
@@ -1405,6 +1944,17 @@ class StarVisionAgent:
         with self.mllm_runtime.session() as session:
             processor = session.processor
             model = session.model
+            orch_cfg = self.config.get("orchestrator", {})
+            temperature = float(orch_cfg.get("temperature", 0))
+            configured_max_new_tokens = int(
+                orch_cfg.get("mllm_max_new_tokens", 384)
+            )
+            max_new_tokens = min(max(configured_max_new_tokens, 1), 512)
+            max_context_length = max(
+                int(orch_cfg.get("max_context_length", 8192)),
+                max_new_tokens + 1,
+            )
+            input_token_budget = max(max_context_length - max_new_tokens, 1)
             text = processor.apply_chat_template(
                 messages,
                 tokenize=False,
@@ -1414,16 +1964,15 @@ class StarVisionAgent:
                 text=[text],
                 return_tensors="pt",
                 padding=True,
+                truncation=True,
+                max_length=input_token_budget,
             )
 
             device = next(model.parameters()).device
             inputs = {key: value.to(device) for key, value in inputs.items()}
 
-            orch_cfg = self.config.get("orchestrator", {})
-            temperature = orch_cfg.get("temperature", 0.1)
-            max_tokens = orch_cfg.get("max_context_length", 8192)
             generation_kwargs = {
-                "max_new_tokens": min(max_tokens, 2048),
+                "max_new_tokens": max_new_tokens,
                 "do_sample": temperature > 0,
                 "pad_token_id": processor.tokenizer.pad_token_id
                 or processor.tokenizer.eos_token_id,
@@ -1561,8 +2110,8 @@ class StarVisionAgent:
         return content or SYSTEM_PROMPT
 
     def get_system_prompt(self) -> str:
-        """生成完整的系统 Prompt（含工具描述）。"""
-        tool_descriptions = self.registry.get_tool_prompts()
+        """Generate a compact system prompt without embedding full schemas."""
+        tool_descriptions = self._build_tool_list_text()
         return (
             self.system_prompt_template
             .replace("{tool_descriptions}", tool_descriptions)
