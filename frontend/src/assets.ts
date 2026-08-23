@@ -20,6 +20,7 @@ export const localAssets = {
   rightBackground: `${source}/right-background.png`,
   uploadIcon: `${source}/upload-icon.png`,
   evidenceCardBackground: `${source}/evidence-card-background.png`,
+  currentStep: `${source}/current-step.png`,
   info: `${source}/info.png`,
   statusDot: `${source}/status-dot.png`,
   workspace: `${source}/workspace.png`,

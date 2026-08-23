@@ -31,6 +31,12 @@ describe('TaskArtboard', () => {
     expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('waiting');
   });
 
+  it('uses the current-step local artwork behind the live task status', () => {
+    const { container } = render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelector('.execution-current-step > img')?.getAttribute('src')).toBe('/local-assets/current-step.png');
+  });
+
   it('shows a server-controlled source preview while a persisted task is running', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       assets: [{ asset_id: 'asset-live', role: 'image' }],
@@ -377,6 +383,7 @@ describe('TaskArtboard', () => {
   it('styles the live execution timeline and result reading widths', () => {
     expect(appStyles).toMatch(/\.execution-card\s*\{[^}]*height:\s*auto[^}]*min-height:\s*360px[^}]*\}/);
     expect(appStyles).toMatch(/\.execution-timeline\s*\{[^}]*display:\s*grid[^}]*\}/);
+    expect(appStyles).toMatch(/\.execution-current-step\s*>\s*img\s*\{[^}]*position:\s*absolute[^}]*object-fit:\s*cover[^}]*\}/);
     expect(appStyles).toMatch(/\.result-summary-card\s*\{[^}]*max-width:\s*none[^}]*\}/);
     expect(appStyles).toMatch(/\.result-workbench-footer\s*\{[^}]*border-top:[^}]*\}/);
   });
