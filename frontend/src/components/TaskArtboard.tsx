@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { localAssets } from '../assets';
-import type { TaskSnapshot } from '../lib/api';
+import type { AssetReference, TaskSnapshot } from '../lib/api';
 import { moduleFormFor, type ModuleName } from '../lib/module-contract';
 import { toResultPresentation, type ModuleResult } from '../lib/result-presentation';
 import { isTerminal, taskRunState } from '../lib/task-state';
@@ -17,6 +17,34 @@ export interface TaskContentProps {
 }
 
 const moduleNames = new Set<ModuleName>(['change_detection', 'change_captioning', 'image_captioning', 'visual_qa', 'visual_grounding', 'object_counting', 'scene_classification', 'semantic_segmentation']);
+
+const executionStages = [
+  { label: '接收任务', stage: 'received' },
+  { label: '校验影像与参数', stage: 'validating' },
+  { label: '等待模型 Worker', stage: 'queued' },
+  { label: '执行遥感分析', stage: 'running' },
+  { label: '整理结果与证据', stage: 'composing' },
+] as const;
+
+type ExecutionStageStatus = 'complete' | 'current' | 'waiting';
+
+function executionStageIndex(snapshot: TaskSnapshot | null): number | null {
+  const value = snapshot?.stage ?? snapshot?.state;
+  if (value === 'composing') return 4;
+  if (value === 'running' || value === 'task_started' || value === 'step_started' || value === 'step_running') return 3;
+  if (value === 'queued' || value === 'task_queued') return 2;
+  if (value === 'validating') return 1;
+  if (value === 'accepted' || value === 'task_received') return 0;
+  return null;
+}
+
+function executionTimeline(snapshot: TaskSnapshot | null): Array<(typeof executionStages)[number] & { status: ExecutionStageStatus }> {
+  const currentIndex = executionStageIndex(snapshot);
+  return executionStages.map((step, index) => ({
+    ...step,
+    status: currentIndex === null || index > currentIndex ? 'waiting' : index === currentIndex ? 'current' : 'complete',
+  }));
+}
 
 function asModuleResult(value: unknown): ModuleResult | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -56,18 +84,20 @@ function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
   const explicitModule = requestedModule && moduleNames.has(requestedModule as ModuleName) ? requestedModule as ModuleName : null;
   const temporal = !automatic
     && (Boolean(before || after) || Boolean(explicitModule && moduleFormFor(explicitModule).evidenceMode === 'temporal'));
-  const assetFile = (assetId: string | undefined): File | null => assetId ? new File([], assetId, { type: 'image/*' }) : null;
+  const assetFile = (asset: AssetReference | undefined): File | null => asset
+    ? new File([], asset.original_filename?.trim() || '未命名影像', { type: 'image/*' })
+    : null;
   const previewUrl = (assetId: string | undefined): string | null => assetId
     ? apiBaseUrl.replace(/\/$/, '') + '/api/v1/assets/' + encodeURIComponent(assetId) + '/preview'
     : null;
 
   if (temporal) {
-    return { displayMode: 'explicit-temporal', slots: [assetFile(before?.asset_id), assetFile(after?.asset_id)], assetPreviews: [previewUrl(before?.asset_id), previewUrl(after?.asset_id)] };
+    return { displayMode: 'explicit-temporal', slots: [assetFile(before), assetFile(after)], assetPreviews: [previewUrl(before?.asset_id), previewUrl(after?.asset_id)] };
   }
   const selectedAssets = automatic ? genericAssets : genericAssets.slice(0, 1);
   return {
     displayMode: automatic ? 'generic' : 'single',
-    slots: [assetFile(selectedAssets[0]?.asset_id), assetFile(selectedAssets[1]?.asset_id)],
+    slots: [assetFile(selectedAssets[0]), assetFile(selectedAssets[1])],
     assetPreviews: [previewUrl(selectedAssets[0]?.asset_id), previewUrl(selectedAssets[1]?.asset_id)],
   };
 }
@@ -120,7 +150,6 @@ function terminalCopy(snapshot: TaskSnapshot): { title: string; detail: string; 
   if (snapshot.state === 'failed') return { title: '任务执行失败', detail: error ?? '模型未能完成本次分析，请检查输入后重新提交。', action: '重新分析' };
   if (snapshot.state === 'rejected') return { title: '任务未被接受', detail: error ?? '任务未通过服务端校验，请调整影像或参数后重新提交。', action: '重新分析' };
   if (snapshot.state === 'interrupted') return { title: '任务执行已中断', detail: error ?? '任务执行意外中断，请重新提交分析。', action: '重新分析' };
-  if (snapshot.state === 'cancel_requested') return { title: '正在取消任务', detail: '停止请求已提交，Worker 正在安全结束当前分析。', action: '新建遥感任务' };
   if (snapshot.state === 'cancelled') return { title: '任务已取消', detail: '本次分析已停止，未生成最终结果。', action: '新建遥感任务' };
   return null;
 }
@@ -143,7 +172,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
       ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} resultOrigin={origin} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
       : snapshot && isTerminal(snapshot.state)
         ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
-        : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>{taskStatusCopy(snapshot)}</h2></div><progress aria-label="任务正在处理" /><p>{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></section>}
+        : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>正在执行任务</h2></div><p className="execution-status-summary">{taskStatusCopy(snapshot)}</p><ol className="execution-timeline" aria-label="任务执行进度">{executionTimeline(snapshot).map((step) => <li key={step.stage} data-status={step.status}><span className="execution-timeline-marker" aria-hidden="true">{step.status === 'complete' ? '✓' : null}</span><div><b>{step.label}</b><em>{step.stage}</em></div></li>)}</ol><div className="execution-current-step"><img src={localAssets.currentStep} alt="" /><small>当前状态</small><p><span className="runtime-dot cyan" />{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></div></section>}
     {!isTerminal(snapshot?.state ?? '') && snapshot?.state !== 'cancel_requested' ? <><div className="task-warning">停止后会先进入“正在停止”，等待 Worker 在安全边界结束当前推理。</div><button className="stop-task-button" type="button" onClick={cancel} disabled={!snapshot || cancelling || snapshot.cancel_requested}>{cancelling ? '停止中…' : '停止任务'}</button></> : null}
     {feedback && <p className="task-feedback" role="status">{feedback}</p>}
   </section>;
@@ -161,5 +190,5 @@ export function TaskEvidenceContent({ snapshot, apiBaseUrl = '', developmentSess
   const origin = resultOrigin(snapshot);
   const sourceLabel = origin === 'mock' ? '模拟任务' : '后端任务结果';
 
-  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} presentation={presentation} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
+  return <div className="task-evidence-content"><EvidencePreview displayMode={evidence.displayMode} slots={evidence.slots} assetPreviews={evidence.assetPreviews} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} presentation={presentation} readOnly={Boolean(snapshot && isTerminal(snapshot.state))} onSelectSlot={() => undefined} /><section className="evidence-card execution-info"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h2>执行信息</h2><dl><dt>任务状态</dt><dd>{phase === 'running' ? '运行中' : phase === 'succeeded' ? '已完成' : phase === 'failed' ? '失败' : phase === 'cancelled' ? '已停止' : '等待中'}</dd><dt>模型模块</dt><dd>{moduleName}</dd><dt>执行设备</dt><dd>由后端任务调度决定</dd><dt>数据来源</dt><dd className="truth">{sourceLabel}</dd></dl></div></section></div>;
 }
