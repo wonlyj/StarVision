@@ -88,6 +88,19 @@ def test_task_http_lifecycle_and_sse_resume(tmp_path):
         )
         assert snapshot.status_code == 200
         assert snapshot.json()["stage"] == "queued"
+        expected_assets = [{
+            "asset_id": asset_id,
+            "role": "image",
+            "original_filename": "area.png",
+        }]
+        assert snapshot.json()["assets"] == expected_assets
+
+        history = client.get(
+            "/api/v1/tasks",
+            headers={"X-Session-ID": "session-1"},
+        )
+        assert history.status_code == 200
+        assert history.json()["items"][0]["assets"] == expected_assets
 
         cancelled = client.post(
             f"/api/v1/tasks/{created['task_id']}/cancel",

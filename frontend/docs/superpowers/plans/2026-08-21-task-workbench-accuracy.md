@@ -179,9 +179,9 @@ Run: git status --short; git diff --check
 
 Expected: implementation paths are all under frontend/. Do not stage the pre-existing untracked local-assets/checkmark.png or local-assets/current-step.png unless the implementation deliberately uses and tests them.
 
-- [ ] **Step 4: Hand off the only remaining backend contract**
+- [x] **Step 4: Hand off the only remaining backend contract**
 
-Tell the backend owner: task snapshot and history assets must include original_filename. The frontend safely falls back to 未命名影像 while this field is absent, but cannot preserve names after refresh without it. No frontend change-detection conclusion field is requested because main b72bd1c already returns that answer through the summary.
+The backend follow-up now returns `original_filename` for task snapshots, task history, and conversation messages while keeping the frontend fallback. No frontend change-detection conclusion field is requested because main b72bd1c already returns that answer through the summary.
 
 ## Plan self-review
 

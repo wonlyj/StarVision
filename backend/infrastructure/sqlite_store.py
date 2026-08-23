@@ -531,6 +531,29 @@ class SQLiteStore:
             raise AssetNotFound(asset_id)
         return self._asset(row)
 
+    def get_asset_original_filenames(
+        self,
+        session_id: str,
+        asset_ids: Tuple[str, ...],
+    ) -> Dict[str, str]:
+        """Return server-owned filenames for referenced assets in one Session."""
+        unique_ids = tuple(dict.fromkeys(asset_ids))
+        if not unique_ids:
+            return {}
+        placeholders = ",".join("?" for _ in unique_ids)
+        with self._lock:
+            rows = self._connection.execute(
+                f"""
+                SELECT asset_id, original_filename FROM assets
+                WHERE session_id = ? AND asset_id IN ({placeholders})
+                """,
+                (session_id, *unique_ids),
+            ).fetchall()
+        return {
+            str(row["asset_id"]): str(row["original_filename"])
+            for row in rows
+        }
+
     def assert_assets_owned(
         self,
         session_id: str,
