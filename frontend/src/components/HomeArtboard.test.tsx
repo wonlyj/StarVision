@@ -68,6 +68,30 @@ describe('HomeArtboard module task construction', () => {
     ).toBe('http://127.0.0.1:8000/api/v1/assets/asset-cross-origin/preview'));
   });
 
+  it('submits a ready task when Enter is pressed in the task description', async () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('scene.png')]);
+    taskText(container, '描述这张影像');
+
+    fireEvent.keyDown(container.querySelector<HTMLTextAreaElement>('textarea')!, { key: 'Enter', code: 'Enter' });
+
+    await waitFor(() => expect(onSubmitTask).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps Shift+Enter available for a line break in the task description', () => {
+    const onSubmitTask = vi.fn().mockResolvedValue(accepted);
+    const { container } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
+    selectModule(container, 'image_captioning');
+    upload(container, [image('scene.png')]);
+    taskText(container, '第一行');
+
+    fireEvent.keyDown(container.querySelector<HTMLTextAreaElement>('textarea')!, { key: 'Enter', code: 'Enter', shiftKey: true });
+
+    expect(onSubmitTask).not.toHaveBeenCalled();
+  });
+
   it('uses the active module, instruction and evidence as the task hero summary', async () => {
     const onSubmitTask = vi.fn().mockResolvedValue({ ...accepted, taskId: 'task-caption' });
     const { container, rerender } = render(<HomeArtboard onSubmitTask={onSubmitTask} />);
