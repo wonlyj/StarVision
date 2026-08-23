@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import AsyncIterator, Awaitable, Callable, Dict
+from typing import AsyncIterator, Awaitable, Callable, Dict, Mapping
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -43,6 +43,7 @@ from backend.api.schemas import (
     ModuleCatalogResponse,
     MessageListResponse,
     MessageResponse,
+    PersistedAssetReference,
     SessionResponse,
     RetryTaskRequest,
     TaskAcceptedResponse,
@@ -439,8 +440,19 @@ def create_app(
             max(1, min(limit, 100)),
             cursor,
         )
+        original_filenames = request.app.state.store.get_asset_original_filenames(
+            resolved.session_id,
+            tuple(
+                asset_id
+                for item in items
+                for asset_id, _role in item.asset_roles
+            ),
+        )
         return MessageListResponse(
-            items=[_message_response(item) for item in items],
+            items=[
+                _message_response(item, original_filenames)
+                for item in items
+            ],
             next_cursor=next_cursor,
             has_more=next_cursor is not None,
         )
@@ -726,12 +738,24 @@ def create_app(
     ) -> TaskListResponse:
         """Return the newest tasks owned by the authenticated Session."""
         resolved = _resolve_session(request, session_id, session_token)
+        tasks = _task_service(request).list_tasks(
+            resolved.session_id,
+            limit,
+        )
+        original_filenames = request.app.state.store.get_asset_original_filenames(
+            resolved.session_id,
+            tuple(
+                asset_id
+                for task in tasks
+                for asset_id, _role in task.asset_roles
+            ),
+        )
         return TaskListResponse(items=[
-            _snapshot_response(task)
-            for task in _task_service(request).list_tasks(
-                resolved.session_id,
-                limit,
+            _snapshot_response(
+                task,
+                original_filenames=original_filenames,
             )
+            for task in tasks
         ])
 
     @app.get(
@@ -751,7 +775,15 @@ def create_app(
             resolved.session_id,
             task_id,
         )
-        return _snapshot_response(task, steps)
+        original_filenames = request.app.state.store.get_asset_original_filenames(
+            resolved.session_id,
+            tuple(asset_id for asset_id, _role in task.asset_roles),
+        )
+        return _snapshot_response(
+            task,
+            steps,
+            original_filenames=original_filenames,
+        )
 
     @app.post(
         "/api/v1/tasks/{task_id}/cancel",
@@ -769,7 +801,14 @@ def create_app(
             resolved.session_id,
             task_id,
         )
-        return _snapshot_response(task)
+        original_filenames = request.app.state.store.get_asset_original_filenames(
+            resolved.session_id,
+            tuple(asset_id for asset_id, _role in task.asset_roles),
+        )
+        return _snapshot_response(
+            task,
+            original_filenames=original_filenames,
+        )
 
     @app.post(
         "/api/v1/tasks/{task_id}/retry",
@@ -1093,13 +1132,20 @@ def _conversation_response(
     )
 
 
-def _message_response(snapshot: MessageSnapshot) -> MessageResponse:
+def _message_response(
+    snapshot: MessageSnapshot,
+    original_filenames: Mapping[str, str],
+) -> MessageResponse:
     return MessageResponse(
         message_id=snapshot.message_id,
         role=snapshot.role,
         content=snapshot.content,
         assets=[
-            AssetReference(asset_id=asset_id, role=role)
+            PersistedAssetReference(
+                asset_id=asset_id,
+                role=role,
+                original_filename=original_filenames[asset_id],
+            )
             for asset_id, role in snapshot.asset_roles
         ],
         task_id=snapshot.task_id,
@@ -1142,13 +1188,19 @@ def _artifact_response(snapshot: ArtifactSnapshot) -> ArtifactResponse:
 def _snapshot_response(
     snapshot: TaskSnapshot,
     steps=(),
+    *,
+    original_filenames: Mapping[str, str],
 ) -> TaskSnapshotResponse:
     return TaskSnapshotResponse(
         task_id=snapshot.task_id,
         conversation_id=snapshot.conversation_id,
         content=snapshot.content,
         assets=[
-            AssetReference(asset_id=asset_id, role=role)
+            PersistedAssetReference(
+                asset_id=asset_id,
+                role=role,
+                original_filename=original_filenames[asset_id],
+            )
             for asset_id, role in snapshot.asset_roles
         ],
         state=snapshot.state.value,

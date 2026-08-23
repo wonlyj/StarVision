@@ -14,6 +14,14 @@ class AssetReference(BaseModel):
     role: Literal["image", "image_t1", "image_t2"]
 
 
+class PersistedAssetReference(BaseModel):
+    """Expose one stored asset reference with server-owned display metadata."""
+
+    asset_id: str = Field(min_length=1, max_length=128)
+    role: Literal["image", "image_t1", "image_t2"]
+    original_filename: str
+
+
 class CreateMessageRequest(BaseModel):
     """Create a natural-language task in one conversation."""
 
@@ -40,7 +48,7 @@ class TaskSnapshotResponse(BaseModel):
     task_id: str
     conversation_id: str
     content: str
-    assets: List[AssetReference]
+    assets: List[PersistedAssetReference]
     state: str
     stage: str
     cancel_requested: bool
@@ -128,7 +136,7 @@ class MessageResponse(BaseModel):
     message_id: str
     role: Literal["user", "assistant"]
     content: str
-    assets: List[AssetReference]
+    assets: List[PersistedAssetReference]
     task_id: Optional[str] = None
     created_at: str
 

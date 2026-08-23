@@ -74,6 +74,11 @@ def test_cookie_session_owns_conversations_and_uploaded_assets(tmp_path):
         assert [(item["role"], item["content"]) for item in messages] == [
             ("user", "描述这张影像"),
         ]
+        assert messages[0]["assets"] == [{
+            "asset_id": asset["asset_id"],
+            "role": "image",
+            "original_filename": "area.png",
+        }]
 
         conversations = client.get("/api/v1/conversations")
         assert conversations.status_code == 200

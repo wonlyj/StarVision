@@ -7,6 +7,8 @@
 - 八模块固定能力目录与显式异步执行接口。
 - HttpOnly Cookie Session，以及面向本地开发的 `X-Session-ID` 兼容入口。
 - Conversation、Message、受控图像上传、JPEG 预览、Artifact 下载与 Session 所有权校验。
+- 任务快照、任务历史与会话消息中的资产引用返回服务端持久化的 `original_filename`；请求 DTO
+  仍只接受 `asset_id + role`，不信任客户端自报文件名。
 - SQLite WAL 持久化任务、步骤、Attempt、事件、Worker 心跳和 lease。
 - 有界队列、幂等提交、取消、全量重试、失败步骤复用和过期 lease 恢复。
 - 支持 `Last-Event-ID` 的 SSE 事件回放。

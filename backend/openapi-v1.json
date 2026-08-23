@@ -435,7 +435,7 @@
         "properties": {
           "assets": {
             "items": {
-              "$ref": "#/components/schemas/AssetReference"
+              "$ref": "#/components/schemas/PersistedAssetReference"
             },
             "title": "Assets",
             "type": "array"
@@ -576,6 +576,37 @@
         "title": "ModuleCatalogResponse",
         "type": "object"
       },
+      "PersistedAssetReference": {
+        "description": "Expose one stored asset reference with server-owned display metadata.",
+        "properties": {
+          "asset_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "original_filename": {
+            "title": "Original Filename",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "image",
+              "image_t1",
+              "image_t2"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "asset_id",
+          "role",
+          "original_filename"
+        ],
+        "title": "PersistedAssetReference",
+        "type": "object"
+      },
       "RetryTaskRequest": {
         "description": "Create a new auditable task from a failed terminal task.",
         "properties": {
@@ -703,7 +734,7 @@
         "properties": {
           "assets": {
             "items": {
-              "$ref": "#/components/schemas/AssetReference"
+              "$ref": "#/components/schemas/PersistedAssetReference"
             },
             "title": "Assets",
             "type": "array"
