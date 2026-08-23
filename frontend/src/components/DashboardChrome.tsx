@@ -77,16 +77,15 @@ interface DashboardSidebarProps {
   onViewAllHistory?: () => void;
 }
 
-const iconFor = { change: localAssets.sidebarChange, count: localAssets.sidebarCount, vqa: localAssets.sidebarVqa };
 const moduleIconFor: Record<ModuleName, string> = {
-  change_detection: iconFor.change,
-  change_captioning: iconFor.change,
-  image_captioning: iconFor.vqa,
-  visual_qa: iconFor.vqa,
-  visual_grounding: iconFor.count,
-  object_counting: iconFor.count,
-  scene_classification: iconFor.vqa,
-  semantic_segmentation: iconFor.change,
+  change_detection: localAssets.shortcutChangeDetection,
+  change_captioning: localAssets.shortcutChangeCaptioning,
+  image_captioning: localAssets.shortcutImageCaptioning,
+  visual_qa: localAssets.shortcutVisualQa,
+  visual_grounding: localAssets.shortcutVisualGrounding,
+  object_counting: localAssets.shortcutObjectCounting,
+  scene_classification: localAssets.shortcutSceneClassification,
+  semantic_segmentation: localAssets.shortcutSemanticSegmentation,
 };
 
 export function formatRecentTaskTime(value: string, timeZone?: string): string {
@@ -115,7 +114,7 @@ export function DashboardSidebar({ onNewTask, selectedModule = 'auto', onModuleS
         type="button"
         key={entry.module}
         onClick={() => onModuleSelect?.(entry.module)}
-      ><img className={entry.module === 'object_counting' ? 'scene-icon--count' : entry.module === 'visual_qa' ? 'scene-icon--vqa' : undefined} src={moduleIconFor[entry.module]} alt="" /><span>{entry.label}<small>{entry.detail}</small></span></button>)}</nav>
+      ><img src={moduleIconFor[entry.module]} alt="" /><span>{entry.label}<small>{entry.detail}</small></span></button>)}</nav>
       <div className="sidebar-divider" />
       <p className="sidebar-caption">最近对话</p>
       <div className="recent-list">

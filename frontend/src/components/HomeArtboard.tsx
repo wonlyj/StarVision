@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { localAssets } from '../assets';
-import { defaultHomeTask, homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
+import { homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
@@ -54,6 +54,7 @@ const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon:
 
 const moduleLabels = Object.fromEntries(quickModuleEntries.map(({ module, label }) => [module, label])) as Record<ModuleName, string>;
 const emptyEvidenceSlots = (): EvidenceSlots => [null, null];
+const defaultModuleSelection: ModuleSelection = 'auto';
 const defaultsFor = (moduleName: ModuleName): Record<string, unknown> => ({ ...moduleFormFor(moduleName).defaults });
 
 function evidenceModeFor(selection: ModuleSelection): EvidenceMode {
@@ -84,8 +85,8 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
 
 export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', developmentSessionId, connectionLabel = '连接中', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
-  const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
-  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
+  const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultModuleSelection);
+  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>({});
   const [evidenceSlots, setEvidenceSlots] = useState<EvidenceSlots>(emptyEvidenceSlots);
   const [assetPreviews, setAssetPreviews] = useState<[string | null, string | null]>([null, null]);
   const [submittedTaskContext, setSubmittedTaskContext] = useState<{ taskId: string; moduleName: ModuleSelection; content: string } | null>(null);
@@ -106,8 +107,15 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   const activeTaskBrief = submittedContextMatches
     ? submittedTaskContext!.content
     : taskSnapshot?.content || content.trim() || '正在创建可追踪的遥感分析任务。';
-  const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.asset_id}`).join(' · ') ?? '';
+  const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.original_filename?.trim() || '未命名影像'}`).join(' · ') ?? '';
   const selectedCapability = selectedModule === 'auto' ? undefined : moduleCatalog.find((module) => module.name === selectedModule);
+  const autoRoutingNotice = selectedModule === 'auto'
+    ? moduleCatalogStatus === 'loading'
+      ? '正在读取模块目录，自动路由仍可继续提交。'
+      : moduleCatalogStatus === 'error'
+        ? '模块目录不可用，自动路由仍可继续提交。'
+        : undefined
+    : undefined;
   const availabilityMessage = selectedModule === 'auto'
     ? moduleCatalogStatus === 'ready' && !moduleCatalog.some((module) => module.enabled)
       ? '当前没有可用模块，无法使用自动路由。'
@@ -192,10 +200,9 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   };
 
   const resetLocal = () => {
-    const task = defaultHomeTask;
     invalidatePendingRequest();
-    setSelectedModule(task.module);
-    setParameterValues(defaultsFor(task.module));
+    setSelectedModule(defaultModuleSelection);
+    setParameterValues({});
     updateEvidenceSlots(emptyEvidenceSlots());
     setAssetPreviews([null, null]);
     setSubmittedTaskContext(null);
@@ -301,18 +308,18 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
             <div className="privacy-note"><img className="privacy-note-icon" src={localAssets.info} alt="" />影像与任务记录默认保存在本地项目空间，不上传第三方服务。</div>
           </div>
         </section>
-        <form className="task-composer-panel" tabIndex={0} data-testid="task-composer-scroll" aria-label="任务编辑器" onSubmit={submit}>
+        <form className="task-composer-panel" onSubmit={submit}>
           <div className="module-config"><label>执行模块<select name="module" value={selectedModule} onChange={(event) => applyModule(event.target.value as ModuleSelection)}><option value="auto">自动路由（自然语言）</option>{quickModuleEntries.map(({ module, label }) => <option key={module} value={module}>{label}</option>)}</select></label>
             {explicitForm ? <div className="module-parameter-fields">{explicitForm.fields.map((field) => <ParameterField key={field.name} field={field} value={parameterValues[field.name]} onChange={(value) => setParameterValues((values) => ({ ...values, [field.name]: value }))} />)}</div> : null}
           </div>
-          <textarea aria-label="遥感任务描述" value={content} onChange={(event) => { invalidatePendingRequest(); setContent(event.target.value); setFeedback(null); }} placeholder="描述你的遥感任务…" />
+          <textarea aria-label="遥感任务描述" value={content} onChange={(event) => { invalidatePendingRequest(); setContent(event.target.value); setFeedback(null); }} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); } }} placeholder="描述你的遥感任务…" />
           <div className="composer-actions"><input ref={inputRef} aria-label="上传影像" className="visually-hidden" type="file" multiple={evidenceMode === 'temporal'} accept=".tif,.tiff,.png,.jpg,.jpeg" onChange={changeFile} />
             <button className="composer-tool" type="button" onClick={() => { requestedSlotRef.current = null; inputRef.current?.click(); }}><img src={localAssets.composerUpload} alt="" />上传影像</button>
             <button className="composer-tool" type="button" aria-pressed={selectedModule === 'auto'} onClick={() => applyModule('auto')}><img src={localAssets.composerModel} alt="" />自动选择模型</button>
             <button className="send-task-button" type="submit" aria-label="发送任务" disabled={!content.trim() || !selectedFiles.length || pending || Boolean(availabilityMessage)}><img src={localAssets.composerSend} alt="" />{pending ? '创建中' : '发送任务'}</button>
           </div>
           <p className="composer-hint">{selectedFiles.length ? `已选择：${selectedFiles.map((file) => file.name).join('、')}` : '描述任务后上传影像；支持 GeoTIFF / PNG / JPG'}</p>
-          {availabilityMessage && <p className="composer-feedback" role="status">{availabilityMessage}</p>}
+          {(availabilityMessage || autoRoutingNotice) && <p className="composer-feedback" role="status">{availabilityMessage || autoRoutingNotice}</p>}
           {feedback && <p className="composer-feedback" role="alert">{feedback}</p>}
         </form>
         </>}
@@ -324,7 +331,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
           <div className="evidence-content-slot" tabIndex={0} data-testid="evidence-content-scroll" aria-label="影像与证据内容">
           {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} /> : <>
           <EvidencePreview apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
-          <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
+          <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割</small></section>
           </>}
           </div>
         </div>

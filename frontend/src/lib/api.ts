@@ -12,6 +12,8 @@ export interface ApiConfig {
 export interface AssetReference {
   asset_id: string;
   role: 'image' | 'image_t1' | 'image_t2';
+  /** Original selected filename, returned with persisted task/message assets when available. */
+  original_filename?: string;
 }
 
 export interface CreateTaskInput {

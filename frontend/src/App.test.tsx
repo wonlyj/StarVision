@@ -258,7 +258,7 @@ describe('StarVision front-end task workflow', () => {
     expect(document.querySelector('.hero-card p')?.textContent).toBe('最新任务');
     expect(fetchMock.mock.calls.filter(([url]) => urlOf(url).endsWith('/api/v1/tasks/task-new'))).toHaveLength(taskReadsBeforeSameSelection);
     fireEvent.click(within(dialog).getByRole('tab', { name: '当前影像' }));
-    expect(screen.getByRole('img', { name: 'image 影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
+    expect(screen.getByRole('img', { name: '未命名影像' }).getAttribute('src')).toBe('/api/v1/assets/asset%2Fa%20b/preview');
   });
 
   it('keeps the home workspace usable when the module catalog fails', async () => {
@@ -276,7 +276,7 @@ describe('StarVision front-end task workflow', () => {
     await screen.findByText(/模块目录不可用/);
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
     const dialog = await screen.findByRole('dialog', { name: '资源舱' });
-    expect(within(dialog).getByRole('alert').textContent).toContain('模块目录离线');
+    expect((await within(dialog).findByRole('alert')).textContent).toContain('模块目录离线');
   });
 
   it('shows local pending evidence, revokes replaced URLs, and removes it on reset', async () => {
@@ -307,14 +307,14 @@ describe('StarVision front-end task workflow', () => {
   });
 
   it('preserves conversation evidence while editing and isolates a selected task to its snapshot assets', async () => {
-    const currentSnapshot = { ...snapshot('task-evidence'), content: '证据任务', assets: [{ asset_id: 'persisted-new', role: 'image' }], updated_at: '2026-08-12T09:00:00Z' };
+    const currentSnapshot = { ...snapshot('task-evidence'), content: '证据任务', assets: [{ asset_id: 'persisted-new', role: 'image', original_filename: 'persisted-new.tif' }], updated_at: '2026-08-12T09:00:00Z' };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = urlOf(input);
       if (url.endsWith('/api/v1/sessions/current')) return response(session);
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
       if (url.endsWith('/api/v1/modules')) return response({ items: [] });
       if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [currentSnapshot] });
-      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ task_id: 'task-evidence', assets: [{ asset_id: 'persisted-old', role: 'image' }, { asset_id: 'persisted-old', role: 'image' }, { asset_id: 'temporal-context', role: 'image_t1' }] }] });
+      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ task_id: 'task-evidence', assets: [{ asset_id: 'persisted-old', role: 'image', original_filename: 'persisted-old.tif' }, { asset_id: 'persisted-old', role: 'image', original_filename: 'persisted-old.tif' }, { asset_id: 'temporal-context', role: 'image_t1', original_filename: 'temporal-context.tif' }] }] });
       if (url.endsWith('/api/v1/tasks/task-evidence')) return response(currentSnapshot);
       throw new Error(`unexpected request ${url}`);
     });
@@ -326,20 +326,20 @@ describe('StarVision front-end task workflow', () => {
     upload(container, [new File(['local'], 'local.png', { type: 'image/png' })]);
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
-    await screen.findByText('persisted-old');
-    expect(screen.getAllByText('persisted-old')).toHaveLength(1);
-    expect(screen.getByText('temporal-context')).toBeTruthy();
+    await screen.findByText('persisted-old.tif');
+    expect(screen.getAllByText('persisted-old.tif')).toHaveLength(1);
+    expect(screen.getByText('temporal-context.tif')).toBeTruthy();
     expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
 
     fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
     expect((await screen.findAllByText('证据任务')).length).toBeGreaterThan(0);
     fireEvent.click(within(screen.getByRole('dialog', { name: '资源舱' })).getByRole('button', { name: /证据任务.*打开任务/ }));
-    await waitFor(() => expect(screen.getByText('persisted-new')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('persisted-new.tif')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
-    expect(screen.getByRole('tabpanel').textContent).not.toContain('persisted-old');
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('persisted-old.tif');
     expect(screen.getByRole('tabpanel').textContent).not.toContain('local.png');
-    expect(screen.getByRole('tabpanel').textContent).not.toContain('temporal-context');
-    expect(screen.getByRole('tabpanel').textContent?.match(/persisted-new/g)).toHaveLength(1);
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('temporal-context.tif');
+    expect(screen.getByRole('tabpanel').textContent?.match(/persisted-new\.tif/g)).toHaveLength(1);
   });
 
   it('does not merge bootstrap conversation evidence into a task selected from another conversation', async () => {
@@ -347,7 +347,7 @@ describe('StarVision front-end task workflow', () => {
       ...snapshot('task-foreign'),
       conversation_id: 'cnv-foreign',
       content: '跨会话历史任务',
-      assets: [{ asset_id: 'foreign-image', role: 'image' }],
+      assets: [{ asset_id: 'foreign-image', role: 'image', original_filename: 'foreign-image.tif' }],
       updated_at: '2026-08-12T10:00:00Z',
     };
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -356,7 +356,7 @@ describe('StarVision front-end task workflow', () => {
       if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation] });
       if (url.endsWith('/api/v1/modules')) return response({ items: [] });
       if (url.endsWith('/api/v1/tasks?limit=20')) return response({ items: [foreignTask] });
-      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ assets: [{ asset_id: 'home-context', role: 'image_t1' }] }] });
+      if (url.includes('/conversations/cnv-live/messages')) return response({ items: [{ assets: [{ asset_id: 'home-context', role: 'image_t1', original_filename: 'home-context.tif' }] }] });
       if (url.endsWith('/api/v1/tasks/task-foreign')) return response(foreignTask);
       throw new Error(`unexpected request ${url}`);
     });
@@ -366,14 +366,14 @@ describe('StarVision front-end task workflow', () => {
     await screen.findByRole('textbox', { name: '遥感任务描述' });
     fireEvent.click(screen.getByRole('button', { name: '资源舱' }));
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
-    expect(await screen.findByText('home-context')).toBeTruthy();
+    expect(await screen.findByText('home-context.tif')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('tab', { name: '历史任务' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: '资源舱' })).getByRole('button', { name: /跨会话历史任务.*打开任务/ }));
-    await waitFor(() => expect(screen.getByText('foreign-image')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('foreign-image.tif')).toBeTruthy());
     fireEvent.click(screen.getByRole('tab', { name: '当前影像' }));
-    expect(screen.getByRole('tabpanel').textContent).not.toContain('home-context');
-    expect(screen.getByRole('tabpanel').textContent).toContain('foreign-image');
+    expect(screen.getByRole('tabpanel').textContent).not.toContain('home-context.tif');
+    expect(screen.getByRole('tabpanel').textContent).toContain('foreign-image.tif');
   });
 
   it('recovers a failed module catalog when the resource bay opens', async () => {

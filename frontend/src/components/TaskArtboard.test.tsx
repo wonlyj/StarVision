@@ -21,6 +21,22 @@ describe('TaskArtboard', () => {
     expect(screen.queryByText('image_captioning')).toBeNull();
   });
 
+  it('marks the analysis stage current when the backend reports step_started', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'running', stage: 'step_started' })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('接收任务').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('校验影像与参数').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('等待模型 Worker').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('执行遥感分析').closest('li')?.getAttribute('data-status')).toBe('current');
+    expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('waiting');
+  });
+
+  it('uses the current-step local artwork behind the live task status', () => {
+    const { container } = render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
+
+    expect(container.querySelector('.execution-current-step > img')?.getAttribute('src')).toBe('/local-assets/current-step.png');
+  });
+
   it('shows a server-controlled source preview while a persisted task is running', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       assets: [{ asset_id: 'asset-live', role: 'image' }],
@@ -28,6 +44,20 @@ describe('TaskArtboard', () => {
 
     expect(container.querySelector('.task-evidence-content .evidence-source-image')?.getAttribute('src'))
       .toBe('https://api.example/api/v1/assets/asset-live/preview');
+  });
+
+  it('uses original filenames when a completed task is restored after refresh', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed',
+      assets: [
+        { asset_id: 'asset-before', role: 'image_t1', original_filename: 'before.tif' },
+        { asset_id: 'asset-after', role: 'image_t2', original_filename: 'after.tif' },
+      ],
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('before.tif')).toBeTruthy();
+    expect(screen.getByText('after.tif')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '更换' })).toBeNull();
   });
 
   it('shows one generic evidence frame for an automatic one-image snapshot', () => {
@@ -175,7 +205,17 @@ describe('TaskArtboard', () => {
     expect(onNewTask).toHaveBeenCalledTimes(1);
   });
 
-  it('rebuilds temporal evidence previews and result overlays from a persisted task snapshot', () => {
+  it('keeps a cancellation request in the live execution timeline until cancellation is terminal', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'cancel_requested', stage: 'step_started', cancel_requested: true })} onCancel={vi.fn()} onNewTask={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('正在执行任务')).toBeTruthy();
+    expect(screen.getByText('正在取消任务')).toBeTruthy();
+    expect(screen.getByText('执行遥感分析').closest('li')?.getAttribute('data-status')).toBe('current');
+    expect(screen.queryByRole('button', { name: '新建遥感任务' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '停止任务' })).toBeNull();
+  });
+
+  it('keeps completed temporal evidence source-only after a persisted task is restored', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       state: 'completed',
       requested_module: 'change_detection',
@@ -199,7 +239,8 @@ describe('TaskArtboard', () => {
     expect(sources).toHaveLength(2);
     expect(sources[0]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-before/preview');
     expect(sources[1]?.getAttribute('src')).toBe('https://api.example/api/v1/assets/asset-after/preview');
-    expect(container.querySelector('.task-evidence-content .evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/mask-after/content');
+    expect(container.querySelector('.task-evidence-content .evidence-mask')).toBeNull();
+    expect(screen.queryByText('变化检测掩膜')).toBeNull();
     expect(screen.getByLabelText('变化区域').closest('.evidence-image-frame')).toBe(sources[1]?.closest('.evidence-image-frame'));
   });
 
@@ -242,7 +283,7 @@ describe('TaskArtboard', () => {
     expect(screen.getByText('模型输出')).toBeTruthy();
   });
 
-  it('prefers a successful change mask over a failed semantic result for an automatic task', () => {
+  it('keeps automatic completed evidence source-only when change detection supplies a mask', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       state: 'completed', requested_module: null,
       assets: [{ asset_id: 'asset-before', role: 'image' }, { asset_id: 'asset-after', role: 'image' }],
@@ -252,8 +293,8 @@ describe('TaskArtboard', () => {
       ] },
     })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
 
-    expect(container.querySelector('.evidence-mask')?.getAttribute('src')).toBe('https://api.example/api/v1/artifacts/change-mask/content');
-    expect(screen.getByText('变化检测掩膜')).toBeTruthy();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+    expect(screen.queryByText('变化检测掩膜')).toBeNull();
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
 
@@ -284,6 +325,15 @@ describe('TaskArtboard', () => {
 
     expect(screen.getByRole('status').textContent).toContain('模型正在分析影像');
     expect(container.textContent).not.toMatch(/\d+%|剩余时间|00:0/);
+  });
+
+  it('maps real task stages to complete, current, and waiting timeline nodes', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'running', stage: 'composing' })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('接收任务').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('执行遥感分析').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('current');
+    expect(screen.queryByText(/\d+%|预计|00:/)).toBeNull();
   });
 
   it('renders task main and evidence content as fragments for stable dashboard slots', () => {
@@ -340,8 +390,10 @@ describe('TaskArtboard', () => {
     expect(appStyles).toMatch(/\.task-restart-button:focus-visible\s*\{[^}]*outline:[^}]*\}/);
   });
 
-  it('keeps the honest running status card compact and result reading widths bounded', () => {
-    expect(appStyles).toMatch(/\.execution-card\s*\{[^}]*height:\s*auto[^}]*min-height:\s*180px[^}]*\}/);
+  it('styles the live execution timeline and result reading widths', () => {
+    expect(appStyles).toMatch(/\.execution-card\s*\{[^}]*height:\s*auto[^}]*min-height:\s*360px[^}]*\}/);
+    expect(appStyles).toMatch(/\.execution-timeline\s*\{[^}]*display:\s*grid[^}]*\}/);
+    expect(appStyles).toMatch(/\.execution-current-step\s*>\s*img\s*\{[^}]*position:\s*absolute[^}]*object-fit:\s*cover[^}]*\}/);
     expect(appStyles).toMatch(/\.result-summary-card\s*\{[^}]*max-width:\s*none[^}]*\}/);
     expect(appStyles).toMatch(/\.result-workbench-footer\s*\{[^}]*border-top:[^}]*\}/);
   });
