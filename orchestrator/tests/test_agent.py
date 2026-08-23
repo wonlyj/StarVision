@@ -1,3 +1,7 @@
+import json
+from contextlib import contextmanager
+from types import SimpleNamespace
+
 from orchestrator.src.agent import StarVisionAgent, TaskPlan
 from orchestrator.src.execution import ExecutionStep
 from orchestrator.src.tool_registry import ToolRegistry
@@ -160,6 +164,61 @@ def test_wrong_language_mllm_summary_falls_back_to_requested_language(
     assert "完成 1 项任务" in response
 
 
+def test_auto_route_never_sends_binary_module_payloads_to_mllm(monkeypatch):
+    """Generated artifacts stay out of prompts and user-facing text summaries."""
+    agent, tools = build_agent()
+    tools["semantic_segmentation"].result.update({
+        "mask_png_base64": "A" * 20_000,
+        "class_statistics": {"building": 0.42},
+    })
+    agent._mllm_available = True
+    agent.config["orchestrator"] = {"use_mllm_response_generation": True}
+    captured_messages = []
+
+    def capture_summary(messages):
+        captured_messages.extend(messages)
+        return ""
+
+    monkeypatch.setattr(agent, "_call_mllm_text", capture_summary)
+
+    result = agent.process_detailed(
+        "进行语义分割",
+        {"image": "scene.png"},
+    )
+
+    prompt = "\n".join(message["content"] for message in captured_messages)
+    assert "mask_png_base64" not in prompt
+    assert "A" * 100 not in prompt
+    assert "mask_png_base64" not in result.response
+    assert "class_statistics" in result.response
+
+
+def test_common_auto_route_skips_mllm_result_regeneration_by_default(
+    monkeypatch,
+):
+    """A completed module should not pay for a second model generation."""
+    agent, tools = build_agent()
+    tools["semantic_segmentation"].result["classes"] = [
+        {"label": "building", "ratio": 0.42}
+    ]
+    agent._mllm_available = True
+    calls = []
+
+    def unexpected_generation(messages):
+        calls.append(messages)
+        return "unexpected"
+
+    monkeypatch.setattr(agent, "_call_mllm_text", unexpected_generation)
+
+    result = agent.process_detailed(
+        "进行语义分割",
+        {"image": "scene.png"},
+    )
+
+    assert calls == []
+    assert "classes" in result.response
+
+
 def test_rule_counting_extracts_color_attribute() -> None:
     agent, _ = build_agent()
 
@@ -204,7 +263,10 @@ def test_composite_rules_use_regex():
         "检测这两张图像的变化并描述变化内容",
         "请检测并描述这两张图之间的变化",
     ):
-        intent = agent._parse_intent(query)
+        intent = agent._parse_intent(
+            query,
+            {"image_t1": "before.png", "image_t2": "after.png"},
+        )
         assert [task["tool"] for task in intent["tasks"]] == [
             "change_detection",
             "change_captioning",
@@ -216,12 +278,385 @@ def test_change_description_does_not_route_to_detection():
     agent, _ = build_agent()
 
     intent = agent._parse_intent(
-        "描述这两张遥感图像发生了什么变化"
+        "描述这两张遥感图像发生了什么变化",
+        {"image_t1": "before.png", "image_t2": "after.png"},
     )
 
     assert [task["tool"] for task in intent["tasks"]] == [
         "change_captioning"
     ]
+
+
+def test_explicit_dual_temporal_change_description_bypasses_mllm(
+    monkeypatch,
+):
+    """A precise common request must not depend on stochastic MLLM routing."""
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    calls = []
+
+    def unexpected_mllm_call(query, images=None):
+        calls.append(query)
+        return {
+            "tasks": [{"tool": "visual_qa", "inputs": {}}],
+            "query_type": "simple",
+            "original_language": "zh",
+        }
+
+    monkeypatch.setattr(agent, "_mllm_parse_intent", unexpected_mllm_call)
+
+    result = agent.process_detailed(
+        "前后时相发生了哪些变化?",
+        {"image_t1": "before.png", "image_t2": "after.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == ["change_captioning"]
+    assert calls == []
+
+
+def test_process_detailed_records_safe_routing_timing_diagnostics():
+    """Operators can separate planning overhead from module execution."""
+    agent, _ = build_agent()
+
+    result = agent.process_detailed(
+        "进行语义分割",
+        {"image": "scene.png"},
+    )
+
+    diagnostics = agent.last_routing_diagnostics
+    assert diagnostics["source"] == "rules"
+    assert diagnostics["task_count"] == len(result.plan) == 1
+    assert diagnostics["planning_ms"] >= 0
+    assert diagnostics["response_generation"] == "rules"
+    assert diagnostics["response_generation_ms"] >= 0
+    assert "query" not in diagnostics
+
+
+def test_compound_change_question_routes_to_detection_and_captioning():
+    """Presence plus description intent must preserve both requested tasks."""
+    agent, _ = build_agent()
+
+    result = agent.process_detailed(
+        "前后时相是否发生了变化? 发生了哪些变化?",
+        {"image_t1": "before.png", "image_t2": "after.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "change_detection",
+        "change_captioning",
+    ]
+
+
+def test_english_compound_change_question_bypasses_mllm():
+    """Common English temporal questions use the deterministic fast path."""
+    agent, _ = build_agent()
+    agent._mllm_load_attempted = True
+
+    result = agent.process_detailed(
+        "Has there been any change in the past and present? "
+        "What changes have happened?",
+        {"image_t1": "before.png", "image_t2": "after.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "change_detection",
+        "change_captioning",
+    ]
+    assert agent.last_routing_diagnostics["source"] == "rules"
+
+
+def test_auto_route_preserves_independent_counting_and_segmentation_requests():
+    """Every independently requested module becomes an execution step."""
+    agent, tools = build_agent()
+
+    result = agent.process_detailed(
+        "这张图像里面有几架飞机？并且将这张图像进行语义分割",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "object_counting",
+        "semantic_segmentation",
+    ]
+    assert tools["object_counting"].calls == [{
+        "image": "scene.png",
+        "object_type": "airplane",
+    }]
+    assert tools["semantic_segmentation"].calls == [{"image": "scene.png"}]
+
+
+def test_bilingual_conjunctions_preserve_each_requested_module():
+    """Natural Chinese and English conjunctions decompose into atomic tasks."""
+    cases = (
+        "统计图中的飞机数量以及进行语义分割",
+        "Count the airplanes and segment the image",
+    )
+
+    for query in cases:
+        agent, _ = build_agent()
+        agent._mllm_load_attempted = True
+        result = agent.process_detailed(query, {"image": "scene.png"})
+        assert [step.tool_name for step in result.plan] == [
+            "object_counting",
+            "semantic_segmentation",
+        ]
+
+
+def test_counting_and_grounding_request_uses_clause_specific_text_inputs():
+    """Counting and box localization remain separate task capabilities."""
+    agent, tools = build_agent()
+
+    result = agent.process_detailed(
+        "这张图像中有几个篮球场？此外，定位出右侧的篮球场",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "object_counting",
+        "visual_grounding",
+    ]
+    assert tools["object_counting"].calls[0]["object_type"] == (
+        "basketball-court"
+    )
+    assert tools["visual_grounding"].calls[0]["referring_expression"] == (
+        "定位出右侧的篮球场"
+    )
+    assert not tools["image_captioning"].calls
+
+
+def test_auto_route_executes_each_visual_question_with_a_distinct_label():
+    """Multiple questions for one module remain separately attributable."""
+    agent, tools = build_agent()
+    tools["visual_qa"].result.update({
+        "answer": "是的",
+        "question_type": "scene",
+        "confidence": 0.8,
+        "refusal": False,
+    })
+
+    result = agent.process_detailed(
+        "这张图像是彩色的吗？这张图像是由卫星拍的吗？",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "visual_qa",
+        "visual_qa",
+    ]
+    assert [call["question"] for call in tools["visual_qa"].calls] == [
+        "这张图像是彩色的吗",
+        "这张图像是由卫星拍的吗",
+    ]
+    assert "这张图像是彩色的吗" in result.response
+    assert "这张图像是由卫星拍的吗" in result.response
+
+
+def test_color_or_grayscale_choice_routes_to_visual_qa_without_mllm():
+    """A Chinese image-color choice question is visual QA, not captioning."""
+    agent, tools = build_agent()
+    agent._mllm_load_attempted = True
+
+    query = "这张图像是彩色的还是灰色的？"
+    result = agent.process_detailed(query, {"image": "scene.png"})
+
+    assert [step.tool_name for step in result.plan] == ["visual_qa"]
+    assert tools["visual_qa"].calls[-1]["question"] == query
+    assert not tools["image_captioning"].calls
+    assert agent.last_routing_diagnostics["source"] == "rules"
+
+
+def test_english_sequence_keeps_color_choice_as_a_visual_qa_step():
+    """The final color-choice clause survives a three-module auto route."""
+    agent, tools = build_agent()
+    agent._mllm_load_attempted = True
+
+    query = (
+        "First, describe this image; then locate the basketball court on the "
+        "left side of the image; finally, determine whether this image is in "
+        "color or grayscale?"
+    )
+    result = agent.process_detailed(query, {"image": "scene.png"})
+
+    assert [step.tool_name for step in result.plan] == [
+        "image_captioning",
+        "visual_grounding",
+        "visual_qa",
+    ]
+    assert tools["visual_qa"].calls[-1]["question"] == (
+        "finally, determine whether this image is in color or grayscale"
+    )
+    assert agent.last_routing_diagnostics["source"] == "rules"
+
+
+def test_auto_route_preserves_multiple_requests_for_the_same_counting_module():
+    """Repeated use of one tool keeps independent inputs and task identities."""
+    agent, tools = build_agent()
+
+    result = agent.process_detailed(
+        "图中有几架飞机？图中有几艘船？",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "object_counting",
+        "object_counting",
+    ]
+    assert [call["object_type"] for call in tools["object_counting"].calls] == [
+        "airplane",
+        "ship",
+    ]
+    assert [step.task_id for step in result.plan] == [
+        "object_counting_1",
+        "object_counting_2",
+    ]
+
+
+def test_every_module_pair_can_be_composed_through_the_public_agent_seam():
+    """Generic request decomposition covers all 28 unordered module pairs."""
+    fragments = {
+        "change_detection": "检测前后时相变化",
+        "change_captioning": "描述前后时相发生的变化",
+        "image_captioning": "描述这张图像",
+        "visual_qa": "这张图像是彩色的吗",
+        "visual_grounding": "定位右侧的篮球场",
+        "object_counting": "统计图中飞机数量",
+        "scene_classification": "进行场景分类",
+        "semantic_segmentation": "进行语义分割",
+    }
+    module_names = list(fragments)
+    agent, _ = build_agent()
+    agent._mllm_load_attempted = True
+
+    for left_index, left in enumerate(module_names):
+        for right in module_names[left_index + 1:]:
+            result = agent.process_detailed(
+                f"{fragments[left]}；{fragments[right]}",
+                {"image_t1": "before.png", "image_t2": "after.png"},
+            )
+            assert [step.tool_name for step in result.plan] == [left, right]
+
+
+def test_mixed_route_uses_mllm_only_for_unmatched_atomic_requests(monkeypatch):
+    """Known requests stay deterministic while ambiguous remainders are merged."""
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    mllm_queries = []
+
+    def route_unmatched(query, images=None):
+        mllm_queries.append(query)
+        return {
+            "tasks": [{
+                "tool": "scene_classification",
+                "inputs": {"image": "<from_user>"},
+                "depends_on": [],
+                "label": "土地利用判读",
+            }],
+            "query_type": "simple",
+            "original_language": "zh",
+        }
+
+    monkeypatch.setattr(agent, "_mllm_parse_intent", route_unmatched)
+
+    result = agent.process_detailed(
+        "统计图中飞机数量；给这幅影像做土地利用判读",
+        {"image": "scene.png"},
+    )
+
+    assert mllm_queries == ["给这幅影像做土地利用判读"]
+    assert [step.tool_name for step in result.plan] == [
+        "object_counting",
+        "scene_classification",
+    ]
+    assert agent.last_routing_diagnostics["source"] == "rules+mllm"
+
+
+def test_auto_route_supports_three_or_more_independent_remote_sensing_tasks():
+    """The composite planner is not limited to a hard-coded module pair."""
+    agent, _ = build_agent()
+
+    result = agent.process_detailed(
+        "请统计图中的飞机数量，并进行语义分割，再描述这张图像",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == [
+        "object_counting",
+        "semantic_segmentation",
+        "image_captioning",
+    ]
+    assert len({step.task_id for step in result.plan}) == 3
+
+
+def test_single_image_temporal_request_returns_a_clear_upload_requirement():
+    """Temporal modules must never receive one image duplicated as a pair."""
+    agent, tools = build_agent()
+
+    result = agent.process_detailed(
+        "请检测前后时相是否发生变化并描述变化内容",
+        {"image": "scene.png"},
+    )
+
+    assert result.plan == []
+    assert "需要上传两张前后时相影像" in result.response
+    assert not tools["change_detection"].calls
+    assert not tools["change_captioning"].calls
+
+
+def test_invalid_temporal_steps_do_not_block_valid_single_image_requests():
+    """A mixed plan runs valid tasks and reports excluded temporal tasks."""
+    agent, tools = build_agent()
+
+    result = agent.process_detailed(
+        "检测前后时相变化并描述变化，同时统计图中的飞机数量",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == ["object_counting"]
+    assert len(tools["object_counting"].calls) == 1
+    assert not tools["change_detection"].calls
+    assert not tools["change_captioning"].calls
+    assert "需要上传两张前后时相影像" in result.response
+
+
+def test_asset_arity_disambiguates_generic_change_presence_question():
+    """A generic change question becomes temporal only with an image pair."""
+    agent, _ = build_agent()
+
+    temporal = agent.process_detailed(
+        "是否发生了变化？",
+        {"image_t1": "before.png", "image_t2": "after.png"},
+    )
+    single = agent.process_detailed(
+        "是否发生了变化？",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in temporal.plan] == ["change_detection"]
+    assert [step.tool_name for step in single.plan] == ["visual_qa"]
+
+
+def test_common_auto_routes_are_deterministic_across_repeated_requests():
+    """Common Chinese routing must not vary across repeated submissions."""
+    agent, _ = build_agent()
+    cases = [
+        (
+            "前后时相发生了哪些变化?",
+            {"image_t1": "before.png", "image_t2": "after.png"},
+            ["change_captioning"],
+        ),
+        (
+            "前后时相是否发生了变化? 发生了哪些变化?",
+            {"image_t1": "before.png", "image_t2": "after.png"},
+            ["change_detection", "change_captioning"],
+        ),
+        ("进行语义分割", {"image": "scene.png"}, ["semantic_segmentation"]),
+        ("这个图像是卫星拍出来的吗？", {"image": "scene.png"}, ["visual_qa"]),
+    ]
+
+    for _ in range(20):
+        for query, images, expected in cases:
+            result = agent.process_detailed(query, images)
+            assert [step.tool_name for step in result.plan] == expected
 
 
 def test_counting_has_priority_over_generic_visual_qa():
@@ -263,13 +698,95 @@ def test_chinese_presence_question_routes_to_visual_qa():
         assert intent["original_language"] == "zh"
 
 
+def test_general_chinese_image_question_routes_to_visual_qa_without_mllm():
+    """A natural yes/no image question remains answerable in fallback mode."""
+    agent, _ = build_agent()
+
+    for query in (
+        "这个图像是卫星拍出来的吗？",
+        "这张图是卫星拍出来的吗？",
+    ):
+        result = agent.process_detailed(query, {"image": "scene.png"})
+        assert [step.tool_name for step in result.plan] == ["visual_qa"]
+
+
+def test_dataset_style_questions_use_specific_deterministic_routes():
+    """Representative VRSBench/MME question forms avoid an MLLM cold path."""
+    agent, _ = build_agent()
+    agent._mllm_load_attempted = True
+    cases = {
+        "Is the image taken from a satellite?": "visual_qa",
+        "What color are the large vehicles seen in the image?": "visual_qa",
+        "Which vehicle is the largest in the image?": "visual_qa",
+        "Why is this area suitable for a port?": "visual_qa",
+        "How many small vehicles are visible in the image?": "object_counting",
+        "穿灰色衣服的人准备做什么?": "visual_qa",
+        "图中有几架飞机?": "object_counting",
+    }
+
+    for query, expected in cases.items():
+        result = agent.process_detailed(query, {"image": "scene.png"})
+        assert [step.tool_name for step in result.plan] == [expected]
+        assert agent.last_routing_diagnostics["source"] == "rules"
+
+
+def test_replay_of_captain_evaluation_queries_a_through_j():
+    """The reported manual-evaluation prompts retain every requested task."""
+    temporal = {"image_t1": "before.png", "image_t2": "after.png"}
+    single = {"image": "scene.png"}
+    cases = (
+        (
+            "Has there been any change in the past and present? "
+            "What changes have happened?",
+            temporal,
+            ["change_detection", "change_captioning"],
+        ),
+        (
+            "前后时相是否发生了变化? 发生了哪些变化?",
+            temporal,
+            ["change_detection", "change_captioning"],
+        ),
+        (
+            "这张图像里面有几架飞机？并且将这张图像进行语义分割",
+            single,
+            ["object_counting", "semantic_segmentation"],
+        ),
+        (
+            "这张图像中有几个篮球场？此外，定位出右侧的篮球场",
+            single,
+            ["object_counting", "visual_grounding"],
+        ),
+        ("定位出图像中位于左侧的篮球场", single, ["visual_grounding"]),
+        ("图像中有几个篮球场？", single, ["object_counting"]),
+        ("描述一下这张图像", single, ["image_captioning"]),
+        (
+            "这张图像是彩色的吗？这张图像是由卫星拍的吗？",
+            single,
+            ["visual_qa", "visual_qa"],
+        ),
+        (
+            "这张图像是灰色的吗？这张图像是由卫星拍的吗？",
+            single,
+            ["visual_qa", "visual_qa"],
+        ),
+        ("将这张图像进行语义分割", single, ["semantic_segmentation"]),
+    )
+    agent, _ = build_agent()
+    agent._mllm_load_attempted = True
+
+    for query, images, expected in cases:
+        result = agent.process_detailed(query, images)
+        assert [step.tool_name for step in result.plan] == expected
+        assert agent.last_routing_diagnostics["source"] == "rules"
+
+
 def test_empty_mllm_plan_falls_back_to_rules(monkeypatch):
     agent, _ = build_agent()
     agent._mllm_available = True
     monkeypatch.setattr(
         agent,
         "_mllm_parse_intent",
-        lambda query: {
+        lambda query, images=None: {
             "tasks": [],
             "query_type": "simple",
             "original_language": "zh",
@@ -286,7 +803,7 @@ def test_empty_mllm_chat_plan_for_visual_query_falls_back_to_rules(monkeypatch):
     monkeypatch.setattr(
         agent,
         "_mllm_parse_intent",
-        lambda query: {
+        lambda query, images=None: {
             "tasks": [],
             "query_type": "chat",
             "original_language": "en",
@@ -304,7 +821,7 @@ def test_invalid_mllm_plan_falls_back_to_a_valid_rule_plan(monkeypatch):
     monkeypatch.setattr(
         agent,
         "_mllm_parse_intent",
-        lambda query: {
+        lambda query, images=None: {
             "tasks": [{
                 "task_id": "detect_changes",
                 "tool": "change_detection",
@@ -327,11 +844,43 @@ def test_invalid_mllm_plan_falls_back_to_a_valid_rule_plan(monkeypatch):
     assert [plan.tool_name for plan in result.plan] == ["visual_qa"]
 
 
+def test_single_mllm_task_drops_meaningless_self_dependency(monkeypatch):
+    """A recoverable model formatting error must not discard a valid task."""
+    agent, _ = build_agent()
+    agent._mllm_available = True
+    outputs = iter([
+        json.dumps({
+            "tasks": [{
+                "task_id": "detect_changes",
+                "tool": "change_detection",
+                "inputs": {
+                    "image_t1": "<from_user>",
+                    "image_t2": "<from_user>",
+                },
+                "depends_on": ["detect_changes"],
+                "input_bindings": {},
+            }],
+            "query_type": "simple",
+            "original_language": "en",
+        }),
+        "done",
+    ])
+    monkeypatch.setattr(agent, "_call_mllm_text", lambda messages: next(outputs))
+
+    result = agent.process_detailed(
+        "Inspect the supplied temporal pair",
+        {"image_t1": "before.png", "image_t2": "after.png"},
+    )
+
+    assert [plan.tool_name for plan in result.plan] == ["change_detection"]
+    assert result.plan[0].depends_on == []
+
+
 def test_capability_chat_does_not_call_modules_even_when_mllm_available(monkeypatch):
     agent, tools = build_agent()
     agent._mllm_available = True
 
-    def bad_mllm_plan(query):
+    def bad_mllm_plan(query, images=None):
         return {
             "tasks": [{
                 "tool": "change_detection",
@@ -448,6 +997,95 @@ def test_external_system_prompt_is_loaded(tmp_path):
     assert "image_captioning" in rendered
 
 
+def test_system_prompt_uses_compact_tool_cards_instead_of_full_schemas():
+    """Routing context should scale with capabilities, not schema verbosity."""
+
+    class VerboseDummyTool(DummyTool):
+        def get_capability_description(self):
+            return "full-schema:" + "X" * 100_000
+
+    registry = ToolRegistry()
+    registry.register(VerboseDummyTool("visual_qa", ["image", "question"]))
+    agent = StarVisionAgent(registry, config={})
+
+    rendered = agent.get_system_prompt()
+
+    assert "visual_qa" in rendered
+    assert "full-schema:" not in rendered
+    assert len(rendered) < 10_000
+
+
+def test_text_generation_reserves_context_for_bounded_output_tokens():
+    """Long routing inputs are truncated before model generation."""
+
+    class FakeTensor:
+        shape = (1, 4)
+
+        def to(self, device):
+            return self
+
+    class FakeGenerated:
+        def __getitem__(self, key):
+            return [3]
+
+    class FakeProcessor:
+        tokenizer = SimpleNamespace(pad_token_id=0, eos_token_id=1)
+
+        def __init__(self):
+            self.tokenize_kwargs = None
+
+        def apply_chat_template(self, messages, **kwargs):
+            return "rendered prompt"
+
+        def __call__(self, **kwargs):
+            self.tokenize_kwargs = kwargs
+            return {"input_ids": FakeTensor()}
+
+        def decode(self, output_ids, **kwargs):
+            return "ok"
+
+    class FakeModel:
+        def __init__(self):
+            self.generation_kwargs = None
+
+        def parameters(self):
+            return iter([SimpleNamespace(device="cpu")])
+
+        def generate(self, **kwargs):
+            self.generation_kwargs = kwargs
+            return FakeGenerated()
+
+    class FakeRuntime:
+        def __init__(self):
+            self.processor = FakeProcessor()
+            self.model = FakeModel()
+
+        @contextmanager
+        def session(self):
+            yield SimpleNamespace(
+                processor=self.processor,
+                model=self.model,
+            )
+
+    agent, _ = build_agent()
+    runtime = FakeRuntime()
+    agent.mllm_runtime = runtime
+    agent.config["orchestrator"] = {
+        "max_context_length": 100,
+        "mllm_max_new_tokens": 40,
+        "temperature": 0,
+    }
+
+    assert agent._call_mllm_text([
+        {"role": "user", "content": "route this request"}
+    ]) == "ok"
+
+    assert runtime.processor.tokenize_kwargs["truncation"] is True
+    assert runtime.processor.tokenize_kwargs["max_length"] == 60
+    assert runtime.model.generation_kwargs["max_new_tokens"] == 40
+    assert runtime.model.generation_kwargs["do_sample"] is False
+
+
 def test_agent_does_not_keep_strong_shared_model_reference(
     monkeypatch,
     tmp_path,
@@ -460,7 +1098,11 @@ def test_agent_does_not_keep_strong_shared_model_reference(
         processor = object()
         loaded_precision = "int4"
 
+        def __init__(self):
+            self.load_calls = 0
+
         def load(self):
+            self.load_calls += 1
             return self
 
     runtime = FakeRuntime()
@@ -469,8 +1111,11 @@ def test_agent_does_not_keep_strong_shared_model_reference(
         lambda config: runtime,
     )
 
+    registry = ToolRegistry()
+    registry.register(DummyTool("visual_qa", ["image", "question"]))
+    registry.register(DummyTool("semantic_segmentation", ["image"]))
     agent = StarVisionAgent(
-        ToolRegistry(),
+        registry,
         config={
             "system": {"device": "cpu"},
             "orchestrator": {
@@ -481,6 +1126,39 @@ def test_agent_does_not_keep_strong_shared_model_reference(
         },
     )
 
+    assert runtime.load_calls == 0
+    assert agent.mllm_runtime is None
+    deterministic = agent.process_detailed(
+        "进行语义分割",
+        {"image": "scene.png"},
+    )
+    assert [step.tool_name for step in deterministic.plan] == [
+        "semantic_segmentation"
+    ]
+    assert runtime.load_calls == 0
+    monkeypatch.setattr(
+        agent,
+        "_mllm_parse_intent",
+        lambda query, images=None: {
+            "tasks": [{
+                "tool": "visual_qa",
+                "inputs": {
+                    "image": "<from_user>",
+                    "question": query,
+                },
+            }],
+            "query_type": "simple",
+            "original_language": "en",
+        },
+    )
+
+    result = agent.process_detailed(
+        "Inspect the supplied content",
+        {"image": "scene.png"},
+    )
+
+    assert [step.tool_name for step in result.plan] == ["visual_qa"]
+    assert runtime.load_calls == 1
     assert agent.mllm_runtime is runtime
     assert agent.mllm is None
     assert agent.mllm_processor is None

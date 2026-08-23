@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import inspect
+import sqlite3
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -21,6 +22,7 @@ from backend.domain.models import TaskState
 from backend.domain.module_catalog import MODULE_CATALOG
 from backend.infrastructure.sqlite_store import SQLiteStore
 from backend.worker.fake_executor import FakeTaskExecutor
+from backend.worker.execution_support import StoreExecutionObserver
 from backend.worker.real_executor import StarVisionAgentExecutor
 from backend.worker.result_adapter import ResultAdapter
 from backend.worker.task_worker import TaskWorker, _WorkerExecutionObserver
@@ -64,6 +66,18 @@ class RetainingExecutor:
         return ExecutionOutcome(response="done")
 
 
+class ReleasingExecutor(RetainingExecutor):
+    """Executor exposing the optional post-task GPU release hook."""
+
+    def __init__(self, store: SQLiteStore) -> None:
+        super().__init__(store)
+        self.release_calls = 0
+
+    def release_task_resources(self) -> None:
+        self.release_calls += 1
+        self.loaded_module_names = ()
+
+
 def test_worker_execution_observer_public_methods_have_docstrings():
     """Observer protocol methods document their externally visible behavior."""
     for method_name in (
@@ -73,6 +87,122 @@ def test_worker_execution_observer_public_methods_have_docstrings():
         "on_step_reused",
     ):
         assert inspect.getdoc(getattr(_WorkerExecutionObserver, method_name))
+
+
+def test_logical_step_ids_are_isolated_between_task_snapshots(tmp_path):
+    """Repeated MLLM step names remain local to their owning task."""
+    store = SQLiteStore(tmp_path / "starvision.sqlite3")
+    store.initialize()
+    session = SessionService(store).create().snapshot
+    conversation = ConversationService(store).create(session.session_id, "test")
+    service = TaskService(store)
+    tasks = [
+        service.create_task(CreateTaskCommand(
+            session_id=session.session_id,
+            conversation_id=conversation.conversation_id,
+            content=f"detect changes {index}",
+            asset_roles=(),
+            client_request_id=f"request-step-isolation-{index}",
+        ))
+        for index in range(2)
+    ]
+    plan = TaskPlan(
+        tool_name="change_detection",
+        inputs={},
+        task_id="detect_changes",
+        label="detect changes",
+    )
+
+    for task in tasks:
+        observer = StoreExecutionObserver(store, task)
+        observer.on_plan_created([plan])
+        observer.on_step_started(plan)
+        observer.on_step_finished(ExecutionStep(
+            plan=plan,
+            status="success",
+            result={"status": "success", "module": "change_detection"},
+        ))
+
+    for task in tasks:
+        steps = store.list_task_steps(session.session_id, task.task_id)
+        assert [(step.task_id, step.step_id, step.state) for step in steps] == [
+            (task.task_id, "detect_changes", "completed")
+        ]
+    store.close()
+
+
+def test_legacy_step_identity_migration_backfills_each_task_from_events(
+    tmp_path,
+):
+    """Existing runtime history recovers steps lost to the global legacy key."""
+    database = tmp_path / "starvision.sqlite3"
+    store = SQLiteStore(database)
+    store.initialize()
+    session = SessionService(store).create().snapshot
+    conversation = ConversationService(store).create(session.session_id, "test")
+    service = TaskService(store)
+    tasks = [
+        service.create_task(CreateTaskCommand(
+            session_id=session.session_id,
+            conversation_id=conversation.conversation_id,
+            content=f"detect changes {index}",
+            asset_roles=(),
+            client_request_id=f"request-legacy-step-{index}",
+        ))
+        for index in range(2)
+    ]
+    plan = TaskPlan(
+        tool_name="change_detection",
+        inputs={},
+        task_id="detect_changes",
+        label="detect changes",
+    )
+    for task in tasks:
+        observer = StoreExecutionObserver(store, task)
+        observer.on_plan_created([plan])
+        observer.on_step_started(plan)
+        observer.on_step_finished(ExecutionStep(
+            plan=plan,
+            status="success",
+            result={"status": "success", "module": "change_detection"},
+        ))
+    store.close()
+
+    connection = sqlite3.connect(database)
+    connection.execute("PRAGMA foreign_keys=OFF")
+    connection.execute("ALTER TABLE task_steps RENAME TO task_steps_current")
+    connection.execute("""
+        CREATE TABLE task_steps (
+            step_id TEXT PRIMARY KEY,
+            task_id TEXT NOT NULL,
+            ordinal INTEGER NOT NULL,
+            module_name TEXT NOT NULL,
+            label TEXT NOT NULL,
+            state TEXT NOT NULL,
+            depends_on_json TEXT NOT NULL DEFAULT '[]',
+            result_json TEXT,
+            error_code TEXT,
+            error_message TEXT,
+            started_at TEXT,
+            finished_at TEXT
+        )
+    """)
+    connection.execute("""
+        INSERT INTO task_steps
+        SELECT * FROM task_steps_current WHERE task_id = ?
+    """, (tasks[0].task_id,))
+    connection.execute("DROP TABLE task_steps_current")
+    connection.commit()
+    connection.close()
+
+    migrated = SQLiteStore(database)
+    migrated.initialize()
+
+    assert [
+        len(migrated.list_task_steps(session.session_id, task.task_id))
+        for task in tasks
+    ] == [1, 1]
+    migrated.close()
 
 
 def test_real_executor_reports_modules_retained_by_lazy_loader():
@@ -138,6 +268,42 @@ def test_task_worker_heartbeat_tracks_active_and_retained_module(tmp_path):
     assert idle.current_task_id is None
     assert idle.current_step_id is None
     assert idle.loaded_module == "image_captioning"
+    store.close()
+
+
+def test_task_worker_releases_optional_gpu_resources_before_idle_heartbeat(
+    tmp_path,
+):
+    """Real executors can release task modules at the durable task boundary."""
+    store = SQLiteStore(tmp_path / "starvision.sqlite3")
+    store.initialize()
+    session = SessionService(store).create().snapshot
+    conversation = ConversationService(store).create(session.session_id, "test")
+    service = TaskService(store)
+    task = service.create_task(CreateTaskCommand(
+        session_id=session.session_id,
+        conversation_id=conversation.conversation_id,
+        content="module:image_captioning",
+        asset_roles=(),
+        client_request_id="request-release-task-resources",
+        source="module_execution",
+        requested_module="image_captioning",
+    ))
+    service.queue_task(session.session_id, task.task_id)
+    executor = ReleasingExecutor(store)
+    worker = TaskWorker(
+        store,
+        AssetService(store, tmp_path / "storage"),
+        executor,
+    )
+
+    assert worker.run_once() is True
+
+    assert executor.release_calls == 1
+    heartbeat = store.latest_worker_heartbeat()
+    assert heartbeat is not None
+    assert heartbeat.status == "idle"
+    assert heartbeat.loaded_module is None
     store.close()
 
 

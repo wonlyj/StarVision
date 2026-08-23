@@ -156,6 +156,19 @@ class TaskWorker:
             )
         finally:
             keeper.stop()
+            release = getattr(
+                self.executor,
+                "release_task_resources",
+                None,
+            )
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    logger.exception(
+                        "Worker task %s resource release failed",
+                        task.task_id,
+                    )
             self.current_step_id = None
             self.active_module = None
             self._heartbeat("idle", None)

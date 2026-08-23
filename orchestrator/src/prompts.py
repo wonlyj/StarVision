@@ -45,6 +45,20 @@ INTENT_PARSING_PROMPT = """请分析以下用户查询，将其分解为工具�
 
 {tool_list}
 
+## 本次请求的影像元数据
+
+{asset_context}
+
+## 规划要求
+
+- 先按问号、分号和“此外/同时/并且/also”等连接词识别全部独立需求，不得只处理其中一个
+- 每个独立需求对应一个 task；即使多个需求使用同一 tool，也必须生成不同 task_id 并分别调用
+- `question`、`referring_expression` 等文本输入只填写对应子问题，不要把整段复合请求重复传入每个任务
+- 只有明确要求框选、标出或定位目标时使用 visual_grounding；一般属性、颜色、存在性和推理问题使用 visual_qa
+- 数量问题优先使用 object_counting，像素级地物分类使用 semantic_segmentation
+- change_detection 和 change_captioning 必须有两张前后时相影像；影像不足时不得复制同一张影像或编造路径
+- 输出计划必须覆盖所有可执行需求；互不依赖的任务保持 `depends_on` 为空
+
 ## 输出格式
 
 ```json
@@ -206,6 +220,8 @@ RULE_PATTERNS = [
     (
         ["变化检测", "变化区域", "哪里变了",
          "change detection", "detect change", "changed area",
+         "has there.*change", "have there.*change", "did.*change",
+         "whether.*change", "any change.*(?:past|present|before|after)",
          "检测变化", "检测.*变化", "识别变化"],
         "change_detection",
         {"input_type": "image_pair"}
@@ -213,7 +229,10 @@ RULE_PATTERNS = [
     # 变化描述
     (
         ["变化描述", "变化内容", "描述发生了什么",
+         "哪些变化", "发生了什么变化", "发生.*哪些变化",
          "describe change", "change description", "change caption",
+         "what changes", "what has changed", "what.*changed",
+         "changes.*happened",
          "描述变化", "描述.*变化", "说明变化"],
         "change_captioning",
         {"input_type": "image_pair"}
@@ -234,14 +253,16 @@ RULE_PATTERNS = [
     ),
     # 中文存在性问答（放在图像描述前，避免“这张图”抢先匹配）
     (
-        ["是否有", "是否存在", "有没有", "有.*吗"],
+        ["是否有", "是否存在", "有没有", "有.*吗",
+         "(?:彩色|灰色|灰度).*还是.*(?:彩色|灰色|灰度)",
+         "(?:图像|图片|图中|影像|这张图).*?(?:吗|呢)[？?]?$"],
         "visual_qa",
         {"input_type": "image_single"}
     ),
     # 图像描述
     (
         ["图像描述", "描述这张", "图片描述", "场景描述",
-         "图中有什么", "这张图", "描述图像", "describe image",
+         "图中有什么", "描述图像", "describe image",
          "image caption", "what is in the image", "describe the scene",
          "描述.*图像", "描述.*图片"],
         "image_captioning",
@@ -269,10 +290,14 @@ RULE_PATTERNS = [
         ["是什么", "是否", "是否有", "是否存在", "有没有", "有.*吗",
          "判断", "属于哪", "什么颜色", "什么形状",
          "什么类型", "在什么位置", "什么方向", "推理",
+         "(?:什么|如何|为什么|哪(?:个|种|里|边|些)|谁|多大|多长|朝向).*?[？?]?$",
          "what is", "is there", "is this", "is the", "are there",
          "does the", "does this", "do the", "what color",
          "what type", "where is", "how does", "can you",
-         "tell me if", "tell me whether"],
+         "tell me if", "tell me whether", "determine if",
+         "determine whether",
+         "(?:color|colour).*or.*(?:grayscale|greyscale)",
+         "(?:grayscale|greyscale).*or.*(?:color|colour)"],
         "visual_qa",
         {"input_type": "image_single"}
     ),
@@ -328,7 +353,7 @@ COMPOSITE_PATTERNS = [
     ),
     (
         ["检测变化.*描述", "检测.*描述.*变化", "检测并描述",
-         "变化.*描述", "分析变化",
+         "变化.*描述", "分析变化", "是否.*变化.*哪些.*变化",
          "detect.*describe change", "analyze change"],
         ["change_detection", "change_captioning"],
         "先检测变化区域，再描述变化内容"

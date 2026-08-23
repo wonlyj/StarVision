@@ -61,6 +61,15 @@ def test_load_config_resolves_project_paths():
     )
 
 
+def test_auto_router_generation_defaults_are_deterministic_and_bounded():
+    config = load_config(environ={})
+    orchestrator = config["orchestrator"]
+
+    assert orchestrator["temperature"] == 0
+    assert orchestrator["mllm_max_new_tokens"] == 384
+    assert orchestrator["use_mllm_response_generation"] is False
+
+
 def test_module_configs_include_shared_mllm_runtime():
     config = load_config(environ={})
 
