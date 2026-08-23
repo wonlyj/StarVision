@@ -21,6 +21,16 @@ describe('TaskArtboard', () => {
     expect(screen.queryByText('image_captioning')).toBeNull();
   });
 
+  it('marks the analysis stage current when the backend reports step_started', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'running', stage: 'step_started' })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('接收任务').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('校验影像与参数').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('等待模型 Worker').closest('li')?.getAttribute('data-status')).toBe('complete');
+    expect(screen.getByText('执行遥感分析').closest('li')?.getAttribute('data-status')).toBe('current');
+    expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('waiting');
+  });
+
   it('shows a server-controlled source preview while a persisted task is running', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       assets: [{ asset_id: 'asset-live', role: 'image' }],

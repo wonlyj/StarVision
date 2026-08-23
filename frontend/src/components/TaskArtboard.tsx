@@ -31,7 +31,7 @@ type ExecutionStageStatus = 'complete' | 'current' | 'waiting';
 function executionStageIndex(snapshot: TaskSnapshot | null): number | null {
   const value = snapshot?.stage ?? snapshot?.state;
   if (value === 'composing') return 4;
-  if (value === 'running' || value === 'task_started' || value === 'step_running') return 3;
+  if (value === 'running' || value === 'task_started' || value === 'step_started' || value === 'step_running') return 3;
   if (value === 'queued' || value === 'task_queued') return 2;
   if (value === 'validating') return 1;
   if (value === 'accepted' || value === 'task_received') return 0;
