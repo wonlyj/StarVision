@@ -322,6 +322,7 @@ export default function App() {
       void refreshResourceHistory();
       refreshRuntimeStatus();
     };
+    let stepCompletionReconcileTimer: ReturnType<typeof window.setTimeout> | undefined;
     const load = async () => {
       setFeedback('正在读取任务快照…');
       try {
@@ -331,6 +332,22 @@ export default function App() {
         setFeedback(isTerminal(current.state) ? '任务状态已同步。' : '已连接任务状态流。');
         refreshAfterFirstTerminalSnapshot(current);
         let streamError: unknown;
+        const reconcileTerminalSnapshotAfterCompletedStep = (eventId: number | undefined) => {
+          if (stepCompletionReconcileTimer !== undefined) window.clearTimeout(stepCompletionReconcileTimer);
+          stepCompletionReconcileTimer = window.setTimeout(async () => {
+            if (!isCurrentTask() || isTerminal(current.state) || lastEventId !== eventId) return;
+            try {
+              const authoritative = await getTask(bootstrapConfig, taskId);
+              if (!isCurrentTask() || lastEventId !== eventId || !isTerminal(authoritative.state)) return;
+              current = authoritative;
+              setSnapshot(current);
+              setFeedback('任务状态已同步。');
+              refreshAfterFirstTerminalSnapshot(current);
+            } catch {
+              // The live SSE stream remains the primary source; a later event can still complete the task UI.
+            }
+          }, 300);
+        };
         while (!controller.signal.aborted && !isTerminal(current.state) && current.state !== 'cancel_requested' && !current.cancel_requested && !cancelRequestedRef.current) {
           try {
             await streamTaskEvents(bootstrapConfig, taskId, (event) => {
@@ -340,6 +357,7 @@ export default function App() {
               lastEventId = update.lastEventId;
               setSnapshot(current);
               setFeedback(`已收到后台事件：${event.type}`);
+              if (event.type === 'step_completed') reconcileTerminalSnapshotAfterCompletedStep(event.event_id);
             }, controller.signal, lastEventId);
             if (!isCurrentTask()) return;
             current = await getTask(bootstrapConfig, taskId);
@@ -377,6 +395,7 @@ export default function App() {
     void load();
     return () => {
       controller.abort();
+      if (stepCompletionReconcileTimer !== undefined) window.clearTimeout(stepCompletionReconcileTimer);
       if (taskStreamAbortRef.current === controller) taskStreamAbortRef.current = null;
     };
   }, [refreshResourceHistory, refreshRuntimeStatus, taskId]);

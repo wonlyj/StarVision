@@ -31,6 +31,13 @@ describe('TaskArtboard', () => {
     expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('waiting');
   });
 
+  it('shows result composition while a completed step awaits the terminal task snapshot', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'running', stage: 'step_completed' })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('正在整理结果')).toBeTruthy();
+    expect(screen.getByText('整理结果与证据').closest('li')?.getAttribute('data-status')).toBe('current');
+  });
+
   it('uses the current-step local artwork behind the live task status', () => {
     const { container } = render(<TaskMainContent snapshot={snapshot()} onCancel={vi.fn()} feedback={null} />);
 
