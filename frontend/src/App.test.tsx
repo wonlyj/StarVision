@@ -18,6 +18,17 @@ function sse(block: string) {
 }
 
 function openSse() { return new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 }); }
+function openSseWithEvent(block: string) {
+  const encoder = new TextEncoder();
+  let close: () => void = () => {};
+  const response = new Response(new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(encoder.encode(block));
+      close = () => controller.close();
+    },
+  }), { status: 200 });
+  return { response, close };
+}
 function urlOf(input: RequestInfo | URL) { return String(input); }
 function methodOf(init: RequestInit | undefined) { return init?.method ?? 'GET'; }
 
@@ -523,6 +534,37 @@ describe('StarVision front-end task workflow', () => {
     expect(reconnect[1].headers).toMatchObject({ 'Last-Event-ID': '7' });
     await expect(findByText('最终权威结果')).resolves.toBeTruthy();
     expect(taskReads).toBeGreaterThanOrEqual(3);
+  });
+
+  it('recovers the result snapshot after a completed step when the terminal SSE event is delayed', async () => {
+    let taskReads = 0;
+    const stepCompletedStream = openSseWithEvent('id: 8\nevent: step_completed\ndata: {"step_id":"step-1","module_name":"image_captioning"}\n\n');
+    const finalOutcome = { response: '任务完成', results: [{ module_name: 'image_captioning', status: 'success', summary: '完成', data: { caption: '步骤完成后的权威结果' }, artifacts: [] }] };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = urlOf(input);
+      if (url.endsWith('/api/v1/sessions/current')) return response(session);
+      if (url.endsWith('/api/v1/conversations') && methodOf(init) === 'GET') return response({ items: [conversation], next_cursor: null, has_more: false });
+      if (url.endsWith('/api/v1/modules')) return response(enabledImageCaptioningCatalog);
+      if (url.endsWith('/api/v1/assets')) return response({ asset_id: 'asset-1', preview_url: '/api/v1/assets/asset-1/preview' }, 201);
+      if (url.includes('/executions')) return response(accepted('task-step-completed'), 202);
+      if (url.endsWith('/api/v1/tasks/task-step-completed')) {
+        taskReads += 1;
+        return response(snapshot('task-step-completed', taskReads === 1 ? 'running' : 'completed', taskReads === 1 ? {} : finalOutcome));
+      }
+      if (url.endsWith('/api/v1/tasks/task-step-completed/events')) return stepCompletedStream.response;
+      throw new Error(`unexpected request ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { container, findByText } = render(<App />);
+    await submitImageCaptioning(container);
+
+    try {
+      await expect(findByText('步骤完成后的权威结果')).resolves.toBeTruthy();
+      expect(taskReads).toBeGreaterThanOrEqual(2);
+    } finally {
+      stepCompletedStream.close();
+    }
   });
 
   it('reconnects once after a non-abort SSE network error', async () => {
