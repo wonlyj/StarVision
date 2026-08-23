@@ -30,7 +30,7 @@ type ExecutionStageStatus = 'complete' | 'current' | 'waiting';
 
 function executionStageIndex(snapshot: TaskSnapshot | null): number | null {
   const value = snapshot?.stage ?? snapshot?.state;
-  if (value === 'composing') return 4;
+  if (value === 'composing' || value === 'step_completed') return 4;
   if (value === 'running' || value === 'task_started' || value === 'step_started' || value === 'step_running') return 3;
   if (value === 'queued' || value === 'task_queued') return 2;
   if (value === 'validating') return 1;
@@ -128,7 +128,7 @@ function resultOrigin(snapshot: TaskSnapshot | null): 'mock' | 'unknown' {
 export function taskStatusCopy(snapshot: TaskSnapshot | null): string {
   if (!snapshot) return '正在创建任务、上传并提交';
   if (snapshot.state === 'queued' || snapshot.state === 'accepted') return '任务已提交，等待模型 Worker';
-  if (snapshot.state === 'running' && snapshot.stage === 'composing') return '正在整理结果';
+  if (snapshot.state === 'running' && (snapshot.stage === 'composing' || snapshot.stage === 'step_completed')) return '正在整理结果';
   if (snapshot.state === 'running') return '模型正在分析影像';
   if (snapshot.state === 'cancel_requested') return '正在取消任务';
   if (snapshot.state === 'cancelled') return '任务已取消';
