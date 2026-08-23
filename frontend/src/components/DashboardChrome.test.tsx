@@ -42,11 +42,29 @@ describe('DashboardSidebar module shortcuts', () => {
     expect(onModuleSelect).toHaveBeenCalledWith('semantic_segmentation');
   });
 
-  it('keeps deterministic icon sizing hooks for count and visual question answering', () => {
+  it('uses one semantically distinct local icon for every module shortcut', () => {
     const { container } = render(<DashboardSidebar />);
 
-    expect(container.querySelector('.scene-icon--count')).not.toBeNull();
-    expect(container.querySelector('.scene-icon--vqa')).not.toBeNull();
+    const expectedIcons = [
+      ['变化检测', 'shortcut-change-detection.svg'],
+      ['变化描述', 'shortcut-change-captioning.svg'],
+      ['影像描述', 'shortcut-image-captioning.svg'],
+      ['视觉问答', 'shortcut-visual-qa.svg'],
+      ['视觉定位', 'shortcut-visual-grounding.svg'],
+      ['目标计数', 'shortcut-object-counting.svg'],
+      ['场景分类', 'shortcut-scene-classification.svg'],
+      ['语义分割', 'shortcut-semantic-segmentation.svg'],
+    ] as const;
+
+    const sources = expectedIcons.map(([label, filename]) => {
+      const icon = screen.getByRole('button', { name: `选择${label}模块` }).querySelector('img');
+      expect(icon?.getAttribute('src')).toBe(`/local-assets/${filename}`);
+      return icon?.getAttribute('src');
+    });
+
+    expect(new Set(sources).size).toBe(8);
+    expect(container.querySelector('.scene-icon--count')).toBeNull();
+    expect(container.querySelector('.scene-icon--vqa')).toBeNull();
   });
 
   it('keeps all eight shortcuts in a keyboard-accessible three-card scroll viewport', () => {

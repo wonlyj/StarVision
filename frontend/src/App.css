@@ -303,8 +303,6 @@ button:disabled { cursor: not-allowed; }
 .home-dashboard .evidence-card-art { position: absolute; top: 0; left: 0; width: 100%; height: 103.94%; pointer-events: none; object-fit: fill; }
 .home-dashboard .evidence-card > div { position: relative; z-index: 1; }
 .home-dashboard .evidence-card .evidence-support { position: absolute; right: 16px; bottom: 13px; left: 58px; z-index: 1; display: block; overflow: hidden; margin: 0; color: #91adcc; font-size: 8px; line-height: 16px; white-space: nowrap; }
-.home-dashboard .scene-entry .scene-icon--count,
-.home-dashboard .scene-entry .scene-icon--vqa { transform: scale(1.32); transform-origin: center; }
 .home-dashboard .privacy-note .privacy-note-icon { transform: scale(1.35); transform-origin: center; }
 .home-dashboard .drop-zone::before { position: absolute; z-index: 0; top: 50%; left: 50%; width: 280px; height: 280px; content: ''; pointer-events: none; transform: translate(-50%, -52%); background: radial-gradient(circle, rgba(3, 22, 39, .96) 0 36%, rgba(3, 22, 39, .74) 56%, rgba(3, 22, 39, 0) 76%); }
 .home-dashboard .drop-zone-target { position: absolute; z-index: 1; top: calc(50% - 166px); left: 50%; width: 156px; height: 156px; object-fit: contain; transform: translateX(-50%); }
