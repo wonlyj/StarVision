@@ -243,6 +243,9 @@ describe('HomeArtboard module task construction', () => {
     expect(composerRule).not.toMatch(/overflow-y:\s*auto/);
     expect(appStyles).toMatch(/\.home-dashboard \.task-composer-panel\s*\{[^}]*height:\s*204px[^}]*padding:\s*14px\s+30px\s+12px[^}]*\}/);
     expect(appStyles).toMatch(/data-home-layout='wide'[^}]*\.task-composer-panel\s*\{[^}]*height:\s*clamp\(172px,\s*18\.889dvh,\s*204px\)[^}]*padding:\s*10px\s+30px\s+8px[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-dashboard \.composer-tool, \.home-dashboard \.send-task-button\s*\{[^}]*height:\s*52px[^}]*\}/);
+    expect(appStyles).toMatch(/\.home-dashboard \.composer-hint, \.home-dashboard \.composer-feedback\s*\{[^}]*margin-top:\s*14px[^}]*\}/);
+    expect(appStyles).not.toMatch(/data-home-layout='wide'[^}]*\.composer-tool, [^}]*\.send-task-button\s*\{[^}]*height:\s*38px[^}]*\}/);
     expect(appStyles).toMatch(/\.home-workspace-slot\[data-mode='task'\]\s*\{[^}]*overflow-y:\s*auto[^}]*\}/);
     expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.mission-panel\s*\{[^}]*min-height:\s*880px[^}]*flex-basis:\s*880px[^}]*\}/);
     expect(appStyles).toMatch(/data-home-layout='stacked'[^}]*\.task-composer-panel\s*\{[^}]*height:\s*auto[^}]*min-height:\s*220px[^}]*\}/);

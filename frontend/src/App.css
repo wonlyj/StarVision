@@ -226,8 +226,8 @@ button:disabled { cursor: not-allowed; }
 .home-dashboard .task-composer-panel { height: 204px; min-height: 204px; padding: 14px 30px 12px; }
 .home-dashboard .task-composer-panel textarea { height: 44px; margin-top: 6px; }
 .home-dashboard .composer-actions { margin-top: 10px; }
-.home-dashboard .composer-tool, .home-dashboard .send-task-button { height: 44px; }
-.home-dashboard .composer-hint, .home-dashboard .composer-feedback { margin-top: 6px; }
+.home-dashboard .composer-tool, .home-dashboard .send-task-button { height: 52px; }
+.home-dashboard .composer-hint, .home-dashboard .composer-feedback { margin-top: 14px; }
 .home-dashboard .evidence-column { grid-area: evidence; width: 488px; height: 946px; min-height: 946px; border-radius: 16px; }
 .home-dashboard .right-background { height: 100%; }
 .home-dashboard .evidence-column-content { padding: 24px 18px 0; }
@@ -290,8 +290,7 @@ button:disabled { cursor: not-allowed; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel { height: clamp(172px, 18.889dvh, 204px); min-height: 0; padding: 10px 30px 8px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel textarea { height: 36px; margin-top: 4px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .composer-actions { margin-top: 6px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-tool, .responsive-shell[data-home-layout='wide'] .home-dashboard .send-task-button { height: 38px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-hint, .responsive-shell[data-home-layout='wide'] .home-dashboard .composer-feedback { margin-top: 3px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-hint, .responsive-shell[data-home-layout='wide'] .home-dashboard .composer-feedback { margin-top: 8px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .drop-zone { height: clamp(400px, 45.926dvh, 496px); }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .evidence-card { height: clamp(210px, 26.204dvh, 283px); margin-top: clamp(10px, 1.1dvh, 12px); }
 
