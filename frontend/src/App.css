@@ -107,9 +107,7 @@ button:disabled { cursor: not-allowed; }
 .capability-card b { position: absolute; right: 16px; bottom: 12px; color: #a7bdd7; font-size: 27px; font-weight: 300; }
 .privacy-note { position: absolute; top: 424px; right: 18px; left: 18px; display: flex; height: 53px; align-items: center; gap: 14px; margin: 0; padding: 0 18px; border-radius: 11px; color: #91adcc; background: rgba(5, 27, 46, .92); font-size: 13px; text-align: left; }
 .privacy-note img { width: 18px; height: 18px; object-fit: contain; }
-.task-composer-panel { position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 22px 23px; border: 1px solid #0fc4c4; border-radius: 16px; background: linear-gradient(120deg, rgba(2, 29, 49, .96), rgba(2, 20, 36, .96)); scrollbar-width: none; }
-.task-composer-panel::-webkit-scrollbar { display: none; }
-.task-composer-panel:focus-visible { outline: 2px solid #2be6de; outline-offset: -3px; }
+.task-composer-panel { position: relative; overflow: hidden; padding: 22px 23px; border: 1px solid #0fc4c4; border-radius: 16px; background: linear-gradient(120deg, rgba(2, 29, 49, .96), rgba(2, 20, 36, .96)); }
 .task-composer-panel textarea { width: 100%; height: 60px; padding: 0; resize: none; border: 0; outline: 0; color: #e8f2ff; background: transparent; font-size: 15px; line-height: 1.55; }
 .task-composer-panel textarea::placeholder { color: #8ba5c4; }
 .composer-actions { gap: 18px; margin-top: 26px; }
@@ -225,8 +223,11 @@ button:disabled { cursor: not-allowed; }
 .home-dashboard .mission-content > p { top: 196px; }
 .home-dashboard .capability-grid { top: 249px; right: 24px; left: 22px; gap: 22px; }
 .home-dashboard .privacy-note { top: 426px; right: 16px; left: 22px; }
-.home-dashboard .task-composer-panel { height: 204px; min-height: 204px; padding: 22px 30px; }
-.home-dashboard .composer-actions { margin-top: 26px; }
+.home-dashboard .task-composer-panel { height: 204px; min-height: 204px; padding: 14px 30px 12px; }
+.home-dashboard .task-composer-panel textarea { height: 44px; margin-top: 6px; }
+.home-dashboard .composer-actions { margin-top: 10px; }
+.home-dashboard .composer-tool, .home-dashboard .send-task-button { height: 44px; }
+.home-dashboard .composer-hint, .home-dashboard .composer-feedback { margin-top: 6px; }
 .home-dashboard .evidence-column { grid-area: evidence; width: 488px; height: 946px; min-height: 946px; border-radius: 16px; }
 .home-dashboard .right-background { height: 100%; }
 .home-dashboard .evidence-column-content { padding: 24px 18px 0; }
@@ -286,10 +287,11 @@ button:disabled { cursor: not-allowed; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .capability-card { height: clamp(128px, 14.537dvh, 157px); padding-top: 16px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .capability-card p { margin-top: 13px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .privacy-note { top: auto; bottom: 16px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel { height: clamp(172px, 18.889dvh, 204px); min-height: 0; padding-block: 18px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel textarea { height: 48px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-actions { margin-top: 15px; }
-.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-hint { margin-top: 9px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel { height: clamp(172px, 18.889dvh, 204px); min-height: 0; padding: 10px 30px 8px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .task-composer-panel textarea { height: 36px; margin-top: 4px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-actions { margin-top: 6px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-tool, .responsive-shell[data-home-layout='wide'] .home-dashboard .send-task-button { height: 38px; }
+.responsive-shell[data-home-layout='wide'] .home-dashboard .composer-hint, .responsive-shell[data-home-layout='wide'] .home-dashboard .composer-feedback { margin-top: 3px; }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .drop-zone { height: clamp(400px, 45.926dvh, 496px); }
 .responsive-shell[data-home-layout='wide'] .home-dashboard .evidence-card { height: clamp(210px, 26.204dvh, 283px); margin-top: clamp(10px, 1.1dvh, 12px); }
 
