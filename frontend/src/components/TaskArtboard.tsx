@@ -150,7 +150,6 @@ function terminalCopy(snapshot: TaskSnapshot): { title: string; detail: string; 
   if (snapshot.state === 'failed') return { title: '任务执行失败', detail: error ?? '模型未能完成本次分析，请检查输入后重新提交。', action: '重新分析' };
   if (snapshot.state === 'rejected') return { title: '任务未被接受', detail: error ?? '任务未通过服务端校验，请调整影像或参数后重新提交。', action: '重新分析' };
   if (snapshot.state === 'interrupted') return { title: '任务执行已中断', detail: error ?? '任务执行意外中断，请重新提交分析。', action: '重新分析' };
-  if (snapshot.state === 'cancel_requested') return { title: '正在取消任务', detail: '停止请求已提交，Worker 正在安全结束当前分析。', action: '新建遥感任务' };
   if (snapshot.state === 'cancelled') return { title: '任务已取消', detail: '本次分析已停止，未生成最终结果。', action: '新建遥感任务' };
   return null;
 }

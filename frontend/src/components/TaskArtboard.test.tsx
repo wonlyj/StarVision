@@ -205,6 +205,16 @@ describe('TaskArtboard', () => {
     expect(onNewTask).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a cancellation request in the live execution timeline until cancellation is terminal', () => {
+    render(<TaskMainContent snapshot={snapshot({ state: 'cancel_requested', stage: 'step_started', cancel_requested: true })} onCancel={vi.fn()} onNewTask={vi.fn()} feedback={null} />);
+
+    expect(screen.getByText('正在执行任务')).toBeTruthy();
+    expect(screen.getByText('正在取消任务')).toBeTruthy();
+    expect(screen.getByText('执行遥感分析').closest('li')?.getAttribute('data-status')).toBe('current');
+    expect(screen.queryByRole('button', { name: '新建遥感任务' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '停止任务' })).toBeNull();
+  });
+
   it('keeps completed temporal evidence source-only after a persisted task is restored', () => {
     const { container } = render(<TaskEvidenceContent snapshot={snapshot({
       state: 'completed',
