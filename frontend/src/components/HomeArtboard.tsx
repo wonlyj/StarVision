@@ -1,6 +1,6 @@
 import { type ChangeEvent, type FormEvent, type ReactNode, useRef, useState } from 'react';
 import { localAssets } from '../assets';
-import { defaultHomeTask, homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
+import { homeTasks, quickModuleEntries, type HomeTaskKey } from '../lib/home-task';
 import { moduleFormFor, parametersFor, type EvidenceMode, type ModuleFormField, type ModuleName } from '../lib/module-contract';
 import { DashboardHeader, DashboardSidebar } from './DashboardChrome';
 import { EvidencePreview, type EvidenceDisplayMode, type EvidenceSlots } from './EvidencePreview';
@@ -54,6 +54,7 @@ const capabilities: Array<{ key: HomeTaskKey; title: string; text: string; icon:
 
 const moduleLabels = Object.fromEntries(quickModuleEntries.map(({ module, label }) => [module, label])) as Record<ModuleName, string>;
 const emptyEvidenceSlots = (): EvidenceSlots => [null, null];
+const defaultModuleSelection: ModuleSelection = 'auto';
 const defaultsFor = (moduleName: ModuleName): Record<string, unknown> => ({ ...moduleFormFor(moduleName).defaults });
 
 function evidenceModeFor(selection: ModuleSelection): EvidenceMode {
@@ -84,8 +85,8 @@ function ParameterField({ field, value, onChange }: { field: ModuleFormField; va
 
 export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalog, moduleCatalogStatus = 'ready', taskSnapshot = null, taskFeedback = null, taskActive = false, onCancelTask = async () => undefined, onNewTask, apiBaseUrl = '', developmentSessionId, connectionLabel = '连接中', resourceBay, resourceOpenRequest = 0, onResourceBayOpen, recentTasks = [], recentTasksStatus = 'ready', onRecentTaskSelect, onViewAllHistory, onLocalEvidenceChange }: HomeArtboardProps) {
   const [content, setContent] = useState('');
-  const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultHomeTask.module);
-  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>(() => defaultsFor(defaultHomeTask.module));
+  const [selectedModule, setSelectedModule] = useState<ModuleSelection>(defaultModuleSelection);
+  const [parameterValues, setParameterValues] = useState<Record<string, unknown>>({});
   const [evidenceSlots, setEvidenceSlots] = useState<EvidenceSlots>(emptyEvidenceSlots);
   const [assetPreviews, setAssetPreviews] = useState<[string | null, string | null]>([null, null]);
   const [submittedTaskContext, setSubmittedTaskContext] = useState<{ taskId: string; moduleName: ModuleSelection; content: string } | null>(null);
@@ -108,6 +109,13 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
     : taskSnapshot?.content || content.trim() || '正在创建可追踪的遥感分析任务。';
   const activeTaskAssets = taskSnapshot?.assets.map((asset) => `${asset.role}: ${asset.original_filename?.trim() || '未命名影像'}`).join(' · ') ?? '';
   const selectedCapability = selectedModule === 'auto' ? undefined : moduleCatalog.find((module) => module.name === selectedModule);
+  const autoRoutingNotice = selectedModule === 'auto'
+    ? moduleCatalogStatus === 'loading'
+      ? '正在读取模块目录，自动路由仍可继续提交。'
+      : moduleCatalogStatus === 'error'
+        ? '模块目录不可用，自动路由仍可继续提交。'
+        : undefined
+    : undefined;
   const availabilityMessage = selectedModule === 'auto'
     ? moduleCatalogStatus === 'ready' && !moduleCatalog.some((module) => module.enabled)
       ? '当前没有可用模块，无法使用自动路由。'
@@ -192,10 +200,9 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
   };
 
   const resetLocal = () => {
-    const task = defaultHomeTask;
     invalidatePendingRequest();
-    setSelectedModule(task.module);
-    setParameterValues(defaultsFor(task.module));
+    setSelectedModule(defaultModuleSelection);
+    setParameterValues({});
     updateEvidenceSlots(emptyEvidenceSlots());
     setAssetPreviews([null, null]);
     setSubmittedTaskContext(null);
@@ -312,7 +319,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
             <button className="send-task-button" type="submit" aria-label="发送任务" disabled={!content.trim() || !selectedFiles.length || pending || Boolean(availabilityMessage)}><img src={localAssets.composerSend} alt="" />{pending ? '创建中' : '发送任务'}</button>
           </div>
           <p className="composer-hint">{selectedFiles.length ? `已选择：${selectedFiles.map((file) => file.name).join('、')}` : '描述任务后上传影像；支持 GeoTIFF / PNG / JPG'}</p>
-          {availabilityMessage && <p className="composer-feedback" role="status">{availabilityMessage}</p>}
+          {(availabilityMessage || autoRoutingNotice) && <p className="composer-feedback" role="status">{availabilityMessage || autoRoutingNotice}</p>}
           {feedback && <p className="composer-feedback" role="alert">{feedback}</p>}
         </form>
         </>}

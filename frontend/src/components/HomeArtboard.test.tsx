@@ -48,6 +48,25 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.getByText('支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割')).toBeTruthy();
   });
 
+  it('opens in automatic routing and appends a second automatic upload without changing the display to explicit temporal mode', () => {
+    const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
+    const first = image('first.png');
+    const second = image('second.png');
+
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('auto');
+    upload(container, [first]);
+    expect(container.querySelector('.evidence-preview-header strong')?.textContent).toBe('输入影像');
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(1);
+
+    upload(container, [second]);
+    expect(container.querySelectorAll('.evidence-image-frame')).toHaveLength(2);
+    expect(screen.getByText('输入影像 1')).toBeTruthy();
+    expect(screen.getByText('输入影像 2')).toBeTruthy();
+    expect(screen.getByText('first.png')).toBeTruthy();
+    expect(screen.getByText('second.png')).toBeTruthy();
+    expect(container.textContent).not.toContain('双时相输入影像');
+  });
+
   it('uses the configured API origin for uploaded asset previews while editing', async () => {
     const onSubmitTask = vi.fn().mockResolvedValue({
       taskId: 'task-cross-origin',
@@ -369,7 +388,7 @@ describe('HomeArtboard module task construction', () => {
     upload(container, [local]);
     expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([local, null]);
 
-    fireEvent.click(screen.getByRole('button', { name: '移除前时相' }));
+    fireEvent.click(screen.getByRole('button', { name: '移除输入影像' }));
     expect(onLocalEvidenceChange).toHaveBeenLastCalledWith([null, null]);
 
     upload(container, [local]);
@@ -493,7 +512,7 @@ describe('HomeArtboard module task construction', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新建遥感任务' }));
 
-    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('change_captioning');
+    expect(container.querySelector<HTMLSelectElement>('select[name="module"]')?.value).toBe('auto');
     expect(container.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('');
     expect(container.querySelector('.evidence-source-image')).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
