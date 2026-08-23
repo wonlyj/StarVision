@@ -42,6 +42,12 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.queryByText('服务已连接')).toBeNull();
   });
 
+  it('lists all eight supported modules in the evidence note', () => {
+    render(<HomeArtboard onSubmitTask={vi.fn()} />);
+
+    expect(screen.getByText('支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割')).toBeTruthy();
+  });
+
   it('uses the configured API origin for uploaded asset previews while editing', async () => {
     const onSubmitTask = vi.fn().mockResolvedValue({
       taskId: 'task-cross-origin',

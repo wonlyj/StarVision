@@ -324,7 +324,7 @@ export function HomeArtboard({ onSubmitTask, moduleCatalog = defaultModuleCatalo
           <div className="evidence-content-slot" tabIndex={0} data-testid="evidence-content-scroll" aria-label="影像与证据内容">
           {taskActive && taskSnapshot ? <TaskEvidenceContent snapshot={taskSnapshot} onCancel={onCancelTask} feedback={taskFeedback} apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} /> : <>
           <EvidencePreview apiBaseUrl={apiBaseUrl} developmentSessionId={developmentSessionId} displayMode={evidenceDisplayMode} slots={evidenceSlots} assetPreviews={assetPreviews} onSelectSlot={selectEvidenceSlot} onRemoveSlot={removeEvidenceSlot} />
-          <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数</small></section>
+          <section className="evidence-card"><img className="evidence-card-art" src={localAssets.evidenceCardBackground} alt="" /><div><h3>证据优先</h3><p>检测框、变化掩膜、定位点和回答都将会与原图同步联动；测量值与目标值明确区分。</p></div><small className="evidence-support">支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割</small></section>
           </>}
           </div>
         </div>
