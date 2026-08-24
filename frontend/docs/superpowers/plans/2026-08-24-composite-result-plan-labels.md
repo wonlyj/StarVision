@@ -186,4 +186,3 @@ git commit -m "fix(frontend): label composite task results"
 ```
 
 Expected: one code commit ahead of `origin/codex/frontend`; do not push until the user explicitly authorizes it.
-

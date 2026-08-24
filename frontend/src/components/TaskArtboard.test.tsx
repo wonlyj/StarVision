@@ -356,6 +356,27 @@ describe('TaskArtboard', () => {
     expect(screen.queryByText('语义分割未生成可用结果')).toBeNull();
   });
 
+  it('keeps evidence selection in backend result order when plan order differs', () => {
+    render(<TaskEvidenceContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      assets: [{ asset_id: 'asset-scene', role: 'image' }],
+      result: {
+        response: '任务完成',
+        plan: [
+          { task_id: 'step-grounding', label: '定位篮球场' },
+          { task_id: 'step-counting', label: '统计飞机数量' },
+        ],
+        results: [
+          { step_id: 'step-counting', module_name: 'object_counting', status: 'success', summary: '计数完成', data: { count: 3 }, artifacts: [{ artifact_id: 'counting-result', kind: 'counting_overlay', download_url: '/api/v1/artifacts/counting-result/content' }] },
+          { step_id: 'step-grounding', module_name: 'visual_grounding', status: 'success', summary: '定位完成', data: { bbox: [0.1, 0.2, 0.4, 0.6] }, artifacts: [{ artifact_id: 'grounding-result', kind: 'grounding_overlay', download_url: '/api/v1/artifacts/grounding-result/content' }] },
+        ],
+      },
+    })} apiBaseUrl="https://api.example" onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByRole('img', { name: '目标计数结果' }).getAttribute('src')).toBe('https://api.example/api/v1/artifacts/counting-result/content');
+    expect(screen.queryByRole('img', { name: '视觉定位结果' })).toBeNull();
+  });
+
   it('derives honest coarse-grained status copy from real task state and stage', () => {
     expect(taskStatusCopy(null)).toBe('正在创建任务、上传并提交');
     expect(taskStatusCopy(snapshot({ state: 'queued', stage: 'accepted' }))).toBe('任务已提交，等待模型 Worker');

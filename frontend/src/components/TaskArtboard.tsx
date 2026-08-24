@@ -73,7 +73,7 @@ function asResultPlanItem(value: unknown): ResultPlanItem | null {
   return { taskId: plan.task_id, label };
 }
 
-function outcomeModuleResults(value: unknown, requestedModule: string | null | undefined): ResolvedModuleResult[] {
+function outcomeResultCandidates(value: unknown, requestedModule: string | null | undefined): ModuleResult[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
   const outcome = value as Record<string, unknown>;
   const results = outcome.results;
@@ -84,8 +84,16 @@ function outcomeModuleResults(value: unknown, requestedModule: string | null | u
   });
   if (requestedModule) {
     const selected = candidates.find((result) => result.module_name === requestedModule);
-    return selected ? [{ result: selected }] : [];
+    return selected ? [selected] : [];
   }
+  return candidates;
+}
+
+function outcomeModuleResults(value: unknown, requestedModule: string | null | undefined): ResolvedModuleResult[] {
+  const candidates = outcomeResultCandidates(value, requestedModule);
+  if (requestedModule) return candidates.map((result) => ({ result }));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  const outcome = value as Record<string, unknown>;
   const plan = Array.isArray(outcome.plan)
     ? outcome.plan.flatMap((item) => {
       const record = asResultPlanItem(item);
@@ -135,8 +143,8 @@ function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
   };
 }
 
-function evidencePresentation(results: ResolvedModuleResult[], apiBaseUrl: string) {
-  const presentations = results.map(({ result }) => toResultPresentation(result, apiBaseUrl));
+function evidencePresentation(results: ModuleResult[], apiBaseUrl: string) {
+  const presentations = results.map((result) => toResultPresentation(result, apiBaseUrl));
   const usableStatus = (status: string | undefined) => status === 'success' || status === 'partial';
   const usableVisual = presentations.find((presentation) => (
     usableStatus(presentation.status)
@@ -212,13 +220,13 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
 }
 
 export function TaskEvidenceContent({ snapshot, apiBaseUrl = '', developmentSessionId }: TaskContentProps) {
-  const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
+  const results = outcomeResultCandidates(snapshot?.result, snapshot?.requested_module);
   const presentation = evidencePresentation(results, apiBaseUrl);
   const snapshotEvidence = taskEvidence(snapshot, apiBaseUrl);
   const evidence = presentation?.module === 'semantic_segmentation'
     ? { ...snapshotEvidence, displayMode: 'single' as const, slots: [snapshotEvidence.slots[0], null] as EvidenceSlots, assetPreviews: [snapshotEvidence.assetPreviews[0], null] as [string | null, string | null] }
     : snapshotEvidence;
-  const moduleName = presentation?.module ?? results[0]?.result.module_name ?? snapshot?.requested_module ?? '遥感任务';
+  const moduleName = presentation?.module ?? results[0]?.module_name ?? snapshot?.requested_module ?? '遥感任务';
   const phase = taskRunState(snapshot?.state ?? 'accepted');
   const origin = resultOrigin(snapshot);
   const sourceLabel = origin === 'mock' ? '模拟任务' : '后端任务结果';
