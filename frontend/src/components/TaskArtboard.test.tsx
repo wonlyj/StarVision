@@ -160,6 +160,42 @@ describe('TaskArtboard', () => {
     expect(screen.getByLabelText('模块结果：visual_qa')).toBeTruthy();
   });
 
+  it('orders repeated module results by plan and labels each card with its sub-request', () => {
+    render(<TaskMainContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      result: {
+        response: '任务完成',
+        plan: [
+          { task_id: 'step-ask-roads', label: '道路是否被积水淹没？' },
+          { task_id: 'step-ask-cars', label: '画面中有多少辆汽车？' },
+        ],
+        results: [
+          { step_id: 'step-ask-cars', module_name: 'visual_qa', status: 'success', summary: '问答完成', data: { answer: '12 辆汽车' }, artifacts: [] },
+          { step_id: 'step-ask-roads', module_name: 'visual_qa', status: 'success', summary: '问答完成', data: { answer: '道路未被淹没' }, artifacts: [] },
+        ],
+      },
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual([
+      '道路是否被积水淹没？',
+      '画面中有多少辆汽车？',
+    ]);
+    expect(screen.getAllByLabelText('模块结果：visual_qa')).toHaveLength(2);
+  });
+
+  it('falls back to the module title when a matched plan item has no label', () => {
+    render(<TaskMainContent snapshot={snapshot({
+      state: 'completed', requested_module: null,
+      result: {
+        response: '任务完成',
+        plan: [{ task_id: 'step-caption' }],
+        results: [{ step_id: 'step-caption', module_name: 'image_captioning', status: 'success', summary: '描述完成', data: { caption: '港区影像' }, artifacts: [] }],
+      },
+    })} onCancel={vi.fn()} feedback={null} />);
+
+    expect(screen.getByRole('heading', { level: 2, name: '影像智能分析结果' })).toBeTruthy();
+  });
+
   it('shows an explicit empty-result state when an outcome has no usable module result', () => {
     render(<TaskMainContent snapshot={snapshot({ state: 'completed', result: { response: '任务完成', results: [] } })} onCancel={vi.fn()} feedback={null} />);
 
