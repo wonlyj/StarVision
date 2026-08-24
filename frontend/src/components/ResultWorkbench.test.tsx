@@ -26,6 +26,12 @@ describe('ResultWorkbench', () => {
     expect(screen.queryByText('变化掩膜')).toBeNull();
   });
 
+  it('uses a resolved sub-request label as the result-card heading', () => {
+    render(<ResultWorkbench presentation={{ module: 'visual_qa', status: 'success', summary: '完成', text: '12 辆' }} instruction="复合任务" requestLabel="画面中有多少辆汽车？" />);
+
+    expect(screen.getByRole('heading', { level: 2, name: '画面中有多少辆汽车？' })).toBeTruthy();
+  });
+
   it('renders detector metrics and mask status when returned', () => {
     render(<ResultWorkbench presentation={{ module: 'change_detection', status: 'success', summary: '检测完成。', text: '检测完成。', maskUrl: '/api/v1/artifacts/art_1/content', metrics: [{ label: 'MIoU', value: '0.82' }] }} instruction="检测变化" />);
 

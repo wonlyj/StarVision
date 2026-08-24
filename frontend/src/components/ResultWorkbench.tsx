@@ -5,6 +5,7 @@ import { useProtectedImageSource } from '../lib/use-protected-image-source';
 interface ResultWorkbenchProps {
   presentation: ResultPresentation;
   instruction: string;
+  requestLabel?: string;
   resultOrigin?: 'mock' | 'unknown';
   developmentSessionId?: string;
   apiBaseUrl?: string;
@@ -21,15 +22,16 @@ const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
   semantic_segmentation: { eyebrow: '语义分割', title: '语义分割结果' },
 };
 
-export function ResultWorkbench({ presentation, instruction, resultOrigin = 'unknown', developmentSessionId, apiBaseUrl }: ResultWorkbenchProps) {
+export function ResultWorkbench({ presentation, instruction, requestLabel, resultOrigin = 'unknown', developmentSessionId, apiBaseUrl }: ResultWorkbenchProps) {
   const meta = moduleMeta[presentation.module];
+  const heading = requestLabel?.trim() || meta.title;
   const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
   const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
   const originLabel = resultOrigin === 'mock' ? '模拟模型结果' : '模型结果';
 
   return <section className="result-workbench" aria-live="polite" aria-label={`模块结果：${presentation.module}`}>
     <header className="result-workbench-header">
-      <div><small>{originLabel} · {meta.eyebrow}</small><h2>{meta.title}</h2></div>
+      <div><small>{originLabel} · {meta.eyebrow}</small><h2>{heading}</h2></div>
       <span>{!presentation.status || presentation.status === 'success' ? '● 推理完成' : `● ${presentation.status}`}</span>
     </header>
     <p className="result-instruction">任务：{instruction}</p>

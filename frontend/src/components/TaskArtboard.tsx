@@ -55,9 +55,28 @@ function asModuleResult(value: unknown): ModuleResult | null {
   return result as unknown as ModuleResult;
 }
 
-function outcomeModuleResults(value: unknown, requestedModule: string | null | undefined): ModuleResult[] {
+interface ResultPlanItem {
+  taskId: string;
+  label?: string;
+}
+
+interface ResolvedModuleResult {
+  result: ModuleResult;
+  label?: string;
+}
+
+function asResultPlanItem(value: unknown): ResultPlanItem | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const plan = value as Record<string, unknown>;
+  if (typeof plan.task_id !== 'string' || !plan.task_id.trim()) return null;
+  const label = typeof plan.label === 'string' && plan.label.trim() ? plan.label.trim() : undefined;
+  return { taskId: plan.task_id, label };
+}
+
+function outcomeResultCandidates(value: unknown, requestedModule: string | null | undefined): ModuleResult[] {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-  const results = (value as Record<string, unknown>).results;
+  const outcome = value as Record<string, unknown>;
+  const results = outcome.results;
   if (!Array.isArray(results)) return [];
   const candidates = results.flatMap((item) => {
     const result = asModuleResult(item);
@@ -68,6 +87,28 @@ function outcomeModuleResults(value: unknown, requestedModule: string | null | u
     return selected ? [selected] : [];
   }
   return candidates;
+}
+
+function outcomeModuleResults(value: unknown, requestedModule: string | null | undefined): ResolvedModuleResult[] {
+  const candidates = outcomeResultCandidates(value, requestedModule);
+  if (requestedModule) return candidates.map((result) => ({ result }));
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
+  const outcome = value as Record<string, unknown>;
+  const plan = Array.isArray(outcome.plan)
+    ? outcome.plan.flatMap((item) => {
+      const record = asResultPlanItem(item);
+      return record ? [record] : [];
+    })
+    : [];
+  if (!plan.length) return candidates.map((result) => ({ result }));
+
+  const used = new Set<number>();
+  const ordered = plan.flatMap(({ taskId, label }) => candidates.flatMap((result, index) => {
+    if (used.has(index) || result.step_id !== taskId) return [];
+    used.add(index);
+    return [{ result, label }];
+  }));
+  return [...ordered, ...candidates.flatMap((result, index) => used.has(index) ? [] : [{ result }])];
 }
 
 function taskEvidence(snapshot: TaskSnapshot | null, apiBaseUrl: string): {
@@ -169,7 +210,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
     {terminal
       ? <section className="result-empty task-terminal-state" role="status"><h2>{terminal.title}</h2><p>{terminal.detail}</p><button className="task-restart-button" type="button" onClick={onNewTask}>{terminal.action}</button></section>
       : snapshot && isTerminal(snapshot.state) && results.length
-      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map((result, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} resultOrigin={origin} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
+      ? <section className="result-workbench-list" aria-label="任务模块结果">{results.map(({ result, label }, index) => <ResultWorkbench key={result.step_id ?? `${result.module_name}-${index}`} presentation={toResultPresentation(result, apiBaseUrl)} instruction={snapshot.content} requestLabel={label} resultOrigin={origin} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} />)}<button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
       : snapshot && isTerminal(snapshot.state)
         ? <section className="result-empty" role="status"><p>没有可展示的模块结果。</p><button className="task-restart-button" type="button" onClick={onNewTask}>重新分析</button></section>
         : <section className="execution-card" role="status" aria-live="polite"><div className="execution-heading"><h2>正在执行任务</h2></div><p className="execution-status-summary">{taskStatusCopy(snapshot)}</p><ol className="execution-timeline" aria-label="任务执行进度">{executionTimeline(snapshot).map((step) => <li key={step.stage} data-status={step.status}><span className="execution-timeline-marker" aria-hidden="true">{step.status === 'complete' ? '✓' : null}</span><div><b>{step.label}</b><em>{step.stage}</em></div></li>)}</ol><div className="execution-current-step"><img src={localAssets.currentStep} alt="" /><small>当前状态</small><p><span className="runtime-dot cyan" />{snapshot ? `状态：${snapshot.state} · 阶段：${snapshot.stage}` : '任务尚未取得服务端快照'}</p></div></section>}
@@ -179,7 +220,7 @@ export function TaskMainContent({ snapshot, onCancel, feedback, apiBaseUrl = '',
 }
 
 export function TaskEvidenceContent({ snapshot, apiBaseUrl = '', developmentSessionId }: TaskContentProps) {
-  const results = outcomeModuleResults(snapshot?.result, snapshot?.requested_module);
+  const results = outcomeResultCandidates(snapshot?.result, snapshot?.requested_module);
   const presentation = evidencePresentation(results, apiBaseUrl);
   const snapshotEvidence = taskEvidence(snapshot, apiBaseUrl);
   const evidence = presentation?.module === 'semantic_segmentation'
