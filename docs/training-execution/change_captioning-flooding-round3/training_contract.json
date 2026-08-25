@@ -1,0 +1,38 @@
+{
+  "package": "change_captioning-flooding-round3",
+  "status": "prepared_not_started",
+  "base_model": "Qwen/Qwen2-VL-2B-Instruct",
+  "data": {
+    "image_path_mode": "relative_to_image_root",
+    "train_records": 5662,
+    "dev_records": 708,
+    "train_per_scenario": 2831,
+    "dev_per_scenario": 354,
+    "scenarios": {
+      "general_change": "LEVIR-MCI English change-caption records",
+      "flooding": "RSCC Pakistan Flooding condition-caption records"
+    },
+    "flood_prompt": "<image>\n<image>\nKnown context: this area experienced flooding. Compare the two remote-sensing images and describe only visible flood-related changes and impacts in one or two sentences. Do not infer disaster levels, exact counts, casualties, or causes."
+  },
+  "training": {
+    "language": "en",
+    "changed_pair_weight": 1.0,
+    "epochs": 3,
+    "batch_size": 4,
+    "gradient_accumulation_steps": 1,
+    "learning_rate": 0.0001,
+    "use_4bit": true,
+    "precision": "bf16",
+    "lora_r": 64,
+    "lora_alpha": 128,
+    "model_seed": 42,
+    "max_caption_tokens": 150,
+    "early_stopping_patience": 1
+  },
+  "output": {
+    "root_relative_to_repo": "modules/change_captioning/outputs/flooding-mixed-round3",
+    "adapter_subdirectory": "adapter",
+    "deployment_target": "modules/change_captioning/weights/lora_adapter",
+    "deployment_target_write_allowed": false
+  }
+}

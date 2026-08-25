@@ -89,6 +89,36 @@ def test_training_collator_renders_dual_image_chat_template(tmp_path):
     assert batch["labels"].shape == batch["input_ids"].shape
 
 
+def test_training_collator_resolves_relative_images_from_explicit_root(tmp_path):
+    image_root = tmp_path / "portable_dataset"
+    before = image_root / "images" / "before.ppm"
+    after = image_root / "images" / "after.ppm"
+    before.parent.mkdir(parents=True)
+    before.write_bytes((FIXTURES / "before.ppm").read_bytes())
+    after.write_bytes((FIXTURES / "after.ppm").read_bytes())
+    processor = FakeDualImageProcessor()
+    collator = CaptionTrainingCollator(processor, image_root=image_root)
+
+    batch = collator([{
+        "messages": [{"role": "user", "content": "<image>\n<image>\nDescribe changes"}],
+        "caption": "A change is visible.",
+        "images": ["images/before.ppm", "images/after.ppm"],
+    }])
+
+    assert processor.rendered_image_counts == [2, 2]
+    assert batch["labels"].shape == batch["input_ids"].shape
+
+
+def test_train_dry_run_records_explicit_image_root(capsys, tmp_path):
+    image_root = tmp_path / "portable_dataset"
+
+    code = train_main(["--dry-run", "--image-root", str(image_root)])
+
+    assert code == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["image_root"] == str(image_root.resolve())
+
+
 def test_model_class_falls_back_to_image_text_to_text(monkeypatch):
     fake_transformers = types.ModuleType("transformers")
 

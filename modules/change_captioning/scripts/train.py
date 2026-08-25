@@ -27,6 +27,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--annotation-file")
     parser.add_argument("--train-jsonl")
     parser.add_argument("--eval-jsonl")
+    parser.add_argument(
+        "--image-root",
+        help="Root directory used to resolve relative image paths in prepared JSONL files.",
+    )
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--prepare-round2", action="store_true")
     parser.add_argument("--prepared-output", default="outputs/change_captioning/train.jsonl")
@@ -135,6 +139,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     }
     if args.data_root:
         plan["data_root"] = args.data_root
+    if args.image_root:
+        plan["image_root"] = str(Path(args.image_root).expanduser().resolve())
     if args.eval_jsonl:
         plan["eval_jsonl"] = args.eval_jsonl
 
@@ -398,7 +404,12 @@ def truncate_caption(tokenizer: Any, caption: str, max_tokens: int) -> str:
 class CaptionTrainingCollator:
     """Build Qwen2-VL batches and mask prompt tokens from labels."""
 
-    def __init__(self, processor: Any, max_caption_tokens: int = 150):
+    def __init__(
+        self,
+        processor: Any,
+        max_caption_tokens: int = 150,
+        image_root: str | Path | None = None,
+    ):
         self.processor = processor
         tokenizer = getattr(processor, "tokenizer", None)
         if tokenizer is None:
@@ -406,6 +417,13 @@ class CaptionTrainingCollator:
         tokenizer.padding_side = "right"
         self.tokenizer = tokenizer
         self.max_caption_tokens = max_caption_tokens
+        self.image_root = (
+            Path(image_root).expanduser().resolve()
+            if image_root is not None
+            else None
+        )
+        if self.image_root is not None and not self.image_root.is_dir():
+            raise ValueError(f"image_root is not a directory: {self.image_root}")
 
     def __call__(self, features: list[dict[str, Any]]) -> dict[str, Any]:
         import torch
@@ -419,7 +437,12 @@ class CaptionTrainingCollator:
             )
             for feature in features
         ]
-        image_batches = [load_images(feature["images"]) for feature in features]
+        image_batches = [
+            load_images(feature["images"], image_root=self.image_root)
+            if self.image_root is not None
+            else load_images(feature["images"])
+            for feature in features
+        ]
         texts = [
             render_chat_text(
                 self.processor,
@@ -460,13 +483,40 @@ class CaptionTrainingCollator:
         return dict(encoded)
 
 
-def load_images(paths: list[str]) -> list[Any]:
+def resolve_image_path(
+    path_value: str | Path,
+    image_root: str | Path | None = None,
+) -> Path:
+    """Resolve an image path, requiring a root for relocatable relative paths."""
+    path = Path(path_value).expanduser()
+    if path.is_absolute():
+        return path
+    if image_root is None:
+        raise ValueError(
+            "relative image path requires --image-root: " + str(path_value)
+        )
+    root = Path(image_root).expanduser().resolve()
+    resolved = (root / path).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError(
+            "relative image path escapes image_root: " + str(path_value)
+        ) from exc
+    return resolved
+
+
+def load_images(
+    paths: list[str],
+    image_root: str | Path | None = None,
+) -> list[Any]:
     """Load a two-image sample for the processor."""
     from PIL import Image
 
     images = []
     for path in paths:
-        with Image.open(path) as image:
+        resolved = resolve_image_path(path, image_root=image_root)
+        with Image.open(resolved) as image:
             images.append(image.convert("RGB").copy())
     return images
 
@@ -589,6 +639,7 @@ def run_qlora_training(args: argparse.Namespace, train_jsonl: Path) -> dict[str,
         data_collator=CaptionTrainingCollator(
             processor,
             max_caption_tokens=args.max_caption_tokens,
+            image_root=args.image_root,
         ),
         callbacks=callbacks,
     )
