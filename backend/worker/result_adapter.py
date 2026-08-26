@@ -67,6 +67,17 @@ class ResultAdapter:
                     artifacts.append(self._create_png(
                         task, step_id, kind, encoded
                     ))
+        elif module_name == "disaster_assessment":
+            for field, kind in (
+                ("affected_mask_png_base64", "disaster_affected_mask"),
+                ("damage_mask_png_base64", "disaster_damage_mask"),
+                ("overlay_png_base64", "disaster_assessment_overlay"),
+            ):
+                encoded = data.pop(field, None)
+                if isinstance(encoded, str) and encoded:
+                    artifacts.append(self._create_png(
+                        task, step_id, kind, encoded
+                    ))
         elif module_name in {"object_counting", "visual_grounding"}:
             encoded = data.pop("annotated_image_base64", None)
             if isinstance(encoded, str) and encoded:
@@ -156,6 +167,11 @@ def _summary(module_name: str, data: Dict[str, Any]) -> str:
         return "是" if _has_detected_change(data) else "否"
     if module_name == "semantic_segmentation":
         return "已完成六类地物语义分割。"
+    if module_name == "disaster_assessment":
+        report = data.get("report")
+        if isinstance(report, str) and report.strip():
+            return report.strip()
+        return f"灾害评估完成：{data.get('primary_hazard', 'other_or_unknown')}。"
     return "模块执行完成。"
 
 

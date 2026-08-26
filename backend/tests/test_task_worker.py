@@ -17,13 +17,20 @@ from backend.application.resource_services import (
     SessionService,
 )
 from backend.application.task_service import CreateTaskCommand, TaskService
-from backend.domain.execution import ExecutionOutcome, ExecutionRequest
+from backend.domain.execution import (
+    ExecutionOutcome,
+    ExecutionRequest,
+    ModuleExecutionFailure,
+)
 from backend.domain.models import TaskState
 from backend.domain.module_catalog import MODULE_CATALOG
 from backend.infrastructure.sqlite_store import SQLiteStore
 from backend.worker.fake_executor import FakeTaskExecutor
 from backend.worker.execution_support import StoreExecutionObserver
-from backend.worker.real_executor import StarVisionAgentExecutor
+from backend.worker.real_executor import (
+    StarVisionAgentExecutor,
+    _validate_deployment_paths,
+)
 from backend.worker.result_adapter import ResultAdapter
 from backend.worker.task_worker import TaskWorker, _WorkerExecutionObserver
 from orchestrator.src.execution import ExecutionStep, TaskPlan
@@ -340,7 +347,7 @@ def test_fake_worker_executes_every_module_through_one_contract(
     tmp_path,
     module_name,
 ):
-    """All eight tools share queue, step, result, and artifact behavior."""
+    """All nine tools share queue, step, result, and artifact behavior."""
     store = SQLiteStore(tmp_path / "starvision.sqlite3")
     store.initialize()
     session = SessionService(store).create().snapshot
@@ -416,6 +423,11 @@ def test_fake_worker_executes_every_module_through_one_contract(
             "segmentation_preview",
             "segmentation_overlay",
         ],
+        "disaster_assessment": [
+            "disaster_affected_mask",
+            "disaster_damage_mask",
+            "disaster_assessment_overlay",
+        ],
         "object_counting": ["counting_overlay"],
         "visual_grounding": ["grounding_overlay"],
     }
@@ -432,3 +444,18 @@ def test_fake_worker_executes_every_module_through_one_contract(
             for artifact in artifacts
         )
     store.close()
+
+
+def test_real_disaster_preflight_requires_heads_and_lora(tmp_path):
+    """The real Worker fails before CUDA when either deployment artifact is absent."""
+    checkpoint = tmp_path / "disaster_heads.pth"
+    checkpoint.write_bytes(b"fixture")
+
+    with pytest.raises(ModuleExecutionFailure) as captured:
+        _validate_deployment_paths(
+            "disaster_assessment",
+            {"checkpoint": str(checkpoint), "adapter_path": str(tmp_path / "missing")},
+        )
+
+    assert captured.value.code == "WEIGHTS_MISSING"
+    assert "adapter_path" in str(captured.value)

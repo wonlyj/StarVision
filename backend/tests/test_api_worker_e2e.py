@@ -64,3 +64,53 @@ def test_semantic_segmentation_task_finishes_with_downloadable_artifact(
     assert content.status_code == 200
     assert content.content == PNG_1X1
     assert content.headers["etag"] == f'"{artifact["sha256"]}"'
+
+
+def test_disaster_task_finishes_with_three_downloadable_artifacts(tmp_path):
+    """Two temporal assets produce only protected disaster evidence URLs."""
+    app = create_app(tmp_path / "starvision.sqlite3")
+
+    with TestClient(app, headers={"Origin": "http://testserver"}) as client:
+        client.post("/api/v1/sessions", json={})
+        before_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("before.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        after_id = client.post(
+            "/api/v1/assets",
+            files={"file": ("after.png", PNG_1X1, "image/png")},
+        ).json()["asset_id"]
+        accepted = client.post(
+            "/api/v1/modules/disaster_assessment/executions",
+            json={
+                "client_request_id": "disaster-1",
+                "assets": [
+                    {"asset_id": before_id, "role": "image_t1"},
+                    {"asset_id": after_id, "role": "image_t2"},
+                ],
+                "parameters": {"language": "zh", "detailed": True},
+            },
+        ).json()
+        worker = TaskWorker(
+            app.state.store,
+            app.state.asset_service,
+            FakeTaskExecutor(ResultAdapter(app.state.artifact_service)),
+            heartbeat_seconds=0.01,
+        )
+
+        assert worker.run_once() is True
+        snapshot = client.get(accepted["snapshot_url"])
+        body = snapshot.json()
+        result = body["result"]["results"][0]
+
+        assert body["state"] == "completed"
+        assert "base64" not in snapshot.text.lower()
+        assert {item["kind"] for item in result["artifacts"]} == {
+            "disaster_affected_mask",
+            "disaster_damage_mask",
+            "disaster_assessment_overlay",
+        }
+        for artifact in result["artifacts"]:
+            response = client.get(artifact["download_url"])
+            assert response.status_code == 200
+            assert response.content == PNG_1X1

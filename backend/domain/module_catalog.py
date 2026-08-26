@@ -1,4 +1,4 @@
-"""Browser-safe capability catalog for the eight StarVision task modules."""
+"""Browser-safe capability catalog for the nine StarVision task modules."""
 
 from __future__ import annotations
 
@@ -152,6 +152,33 @@ MODULE_CATALOG: Dict[str, ModuleCapability] = {
             "segmentation_preview",
             "segmentation_overlay",
         ),
+    ),
+    "disaster_assessment": ModuleCapability(
+        name="disaster_assessment",
+        display_name="双时相灾害评估",
+        description="识别灾害类型，生成影响区与建筑损伤证据及约束报告。",
+        required_asset_roles=("image_t1", "image_t2"),
+        optional_parameters={
+            "language": {
+                "type": "string",
+                "enum": ["zh", "en"],
+                "default": "zh",
+            },
+            "detailed": {"type": "boolean", "default": True},
+            "confidence_threshold": {
+                "type": "number",
+                "minimum": 0.0,
+                "maximum": 1.0,
+                "default": 0.5,
+            },
+        },
+        result_artifact_kinds=(
+            "disaster_affected_mask",
+            "disaster_damage_mask",
+            "disaster_assessment_overlay",
+        ),
+        input_schema_version="1.0",
+        output_schema_version="1.0",
     ),
 }
 

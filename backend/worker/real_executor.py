@@ -269,6 +269,7 @@ _REQUIRED_DEPLOYMENT_KEYS = {
     "object_counting": ("checkpoint",),
     "scene_classification": ("encoder_checkpoint", "checkpoint"),
     "semantic_segmentation": ("encoder_checkpoint", "checkpoint"),
+    "disaster_assessment": ("checkpoint", "adapter_path"),
 }
 
 

@@ -89,6 +89,57 @@ def test_change_detection_canonical_mask_base64_becomes_an_artifact(tmp_path):
     store.close()
 
 
+def test_disaster_base64_fields_become_protected_artifacts(tmp_path):
+    """All disaster evidence images leave JSON through protected artifacts."""
+    store = SQLiteStore(tmp_path / "starvision.sqlite3")
+    store.initialize()
+    artifacts = ArtifactService(store, tmp_path / "storage")
+    task = TaskService(store).create_task(CreateTaskCommand(
+        session_id="ses_disaster",
+        conversation_id="cnv_disaster",
+        content="assess disaster",
+        asset_roles=(),
+        client_request_id="request-disaster-1",
+    ))
+    png_base64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUB"
+        "AScY42YAAAAASUVORK5CYII="
+    )
+
+    normalized = ResultAdapter(artifacts).adapt(
+        task,
+        "step-disaster-1",
+        "disaster_assessment",
+        {
+            "status": "success",
+            "module": "disaster_assessment",
+            "affected_mask_png_base64": png_base64,
+            "damage_mask_png_base64": png_base64,
+            "overlay_png_base64": png_base64,
+            "primary_hazard": "flood",
+            "report": "结构化证据提示洪涝影响。",
+            "model_identity": {
+                "base_model_id": "base-id",
+                "head_checkpoint_id": "head-id",
+                "lora_adapter_id": "lora-id",
+            },
+        },
+    )
+
+    assert {item["kind"] for item in normalized.artifacts} == {
+        "disaster_affected_mask",
+        "disaster_damage_mask",
+        "disaster_assessment_overlay",
+    }
+    assert "base64" not in str(normalized.data).lower()
+    assert normalized.summary == "结构化证据提示洪涝影响。"
+    assert all(
+        artifacts.resolve_path("ses_disaster", item["artifact_id"]).is_file()
+        for item in normalized.artifacts
+    )
+    store.close()
+
+
 @pytest.mark.parametrize(
     ("changed_pixel_count", "expected_summary"),
     ((12, "是"), (0, "否")),

@@ -1,4 +1,4 @@
-"""Deterministic eight-module executor for CI and frontend development."""
+"""Deterministic nine-module executor for CI and frontend development."""
 
 from __future__ import annotations
 
@@ -142,6 +142,43 @@ def _fake_result(module_name: str, parameters: Dict[str, Any]) -> Dict[str, Any]
             "height": 1,
             "class_statistics": [],
             "label_map_id": "isprs-potsdam-6class-v1",
+        },
+        "disaster_assessment": {
+            "primary_hazard": "flood",
+            "hazard_confidence": 0.92,
+            "hazards": [
+                {"label": "flood", "confidence": 0.92, "detected": True},
+                {
+                    "label": "other_or_unknown",
+                    "confidence": 0.08,
+                    "detected": False,
+                },
+            ],
+            "taxonomy_id": "starvision-disaster-hazards-v1",
+            "affected_mask_png_base64": _PNG_1X1_BASE64,
+            "damage_mask_png_base64": _PNG_1X1_BASE64,
+            "overlay_png_base64": _PNG_1X1_BASE64,
+            "mask_width": 1,
+            "mask_height": 1,
+            "affected_ratio": 1.0,
+            "damage_classes": [
+                {
+                    "class_id": 4,
+                    "label": "destroyed",
+                    "pixel_count": 1,
+                    "ratio": 1.0,
+                }
+            ],
+            "label_map_id": "xbd-building-damage-5class-v1",
+            "report": "结构化证据提示洪涝影响；结论需结合现场核验。",
+            "language": parameters.get("language", "zh"),
+            "quality_warnings": ["coarse_spatial_evidence"],
+            "evidence_consistency": True,
+            "model_identity": {
+                "base_model_id": "fake-shared-qwen",
+                "head_checkpoint_id": "fake-disaster-heads",
+                "lora_adapter_id": "fake-disaster-lora",
+            },
         },
     }
     if (

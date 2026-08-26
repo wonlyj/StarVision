@@ -33,10 +33,11 @@ EXPECTED_MODULES = {
     "object_counting",
     "scene_classification",
     "semantic_segmentation",
+    "disaster_assessment",
 }
 
 
-def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
+def test_module_catalog_exposes_all_nine_capabilities_without_loading_models(
     tmp_path,
 ):
     """The browser can discover every deployed task through one contract."""
@@ -59,6 +60,20 @@ def test_module_catalog_exposes_all_eight_capabilities_without_loading_models(
         "segmentation_preview",
         "segmentation_overlay",
     ]
+    assert by_name["disaster_assessment"]["required_asset_roles"] == [
+        "image_t1",
+        "image_t2",
+    ]
+    assert by_name["disaster_assessment"]["result_artifact_kinds"] == [
+        "disaster_affected_mask",
+        "disaster_damage_mask",
+        "disaster_assessment_overlay",
+    ]
+    assert set(by_name["disaster_assessment"]["optional_parameters"]) == {
+        "language",
+        "detailed",
+        "confidence_threshold",
+    }
     assert by_name["object_counting"]["result_artifact_kinds"] == [
         "counting_overlay",
     ]
