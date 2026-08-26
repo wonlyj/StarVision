@@ -26,13 +26,9 @@ weights/          受控部署权重位置（不提交真实权重）
 ```powershell
 python -m pytest modules/disaster_assessment/tests -q
 
-python modules/disaster_assessment/scripts/train.py `
-  --config modules/disaster_assessment/configs/default.yaml `
-  --stage heads --dry-run
+python modules/disaster_assessment/scripts/train.py --stage heads --dry-run
 
-python modules/disaster_assessment/scripts/train.py `
-  --config modules/disaster_assessment/configs/default.yaml `
-  --stage lora --dry-run
+python modules/disaster_assessment/scripts/train.py --stage lora --dry-run
 
 python modules/disaster_assessment/scripts/evaluate.py `
   --config modules/disaster_assessment/configs/default.yaml `
