@@ -156,6 +156,55 @@ describe('toResultPresentation', () => {
     }, 'https://api.example').maskUrl).toBeUndefined();
   });
 
+  it('maps disaster report and three protected evidence artifacts', () => {
+    const presentation = toResultPresentation({
+      module_name: 'disaster_assessment',
+      status: 'success',
+      summary: '完成',
+      data: {
+        report: '检测到洪涝影响。',
+        primary_hazard: 'flood',
+        hazard_confidence: 0.91,
+        affected_ratio: 0.25,
+        quality_warnings: ['coarse_spatial_evidence'],
+        hazards: [{ label: 'flood', confidence: 0.91, detected: true }],
+        damage_classes: [{ label: 'destroyed', pixel_count: 8, ratio: 0.02 }],
+      },
+      artifacts: [
+        { artifact_id: 'affected', kind: 'disaster_affected_mask', download_url: '/api/v1/artifacts/affected/content' },
+        { artifact_id: 'damage', kind: 'disaster_damage_mask', download_url: '/api/v1/artifacts/damage/content' },
+        { artifact_id: 'overlay', kind: 'disaster_assessment_overlay', download_url: '/api/v1/artifacts/overlay/content' },
+      ],
+    }, 'http://api.test');
+
+    expect(presentation.text).toBe('检测到洪涝影响。');
+    expect(presentation.affectedMaskUrl).toContain('/affected/content');
+    expect(presentation.damageMaskUrl).toContain('/damage/content');
+    expect(presentation.resultImageUrl).toContain('/overlay/content');
+    expect(presentation.qualityWarnings).toEqual(['coarse_spatial_evidence']);
+    expect(presentation.topK).toEqual([{ label: 'flood', confidence: 0.91 }]);
+    expect(presentation.classStatistics).toEqual([{ label: 'destroyed', pixels: 8, ratio: 0.02 }]);
+    expect(presentation.metrics).toEqual(expect.arrayContaining([
+      { label: '灾害置信度', value: 0.91 },
+      { label: '受影响比例', value: 0.25 },
+    ]));
+  });
+
+  it('rejects hostile disaster artifact URLs', () => {
+    const presentation = toResultPresentation({
+      module_name: 'disaster_assessment', status: 'success', summary: '完成', data: {},
+      artifacts: [
+        { artifact_id: 'affected', kind: 'disaster_affected_mask', download_url: 'data:image/png;base64,unsafe' },
+        { artifact_id: 'damage', kind: 'disaster_damage_mask', download_url: 'file:///C:/private/damage.png' },
+        { artifact_id: 'overlay', kind: 'disaster_assessment_overlay', download_url: 'https://evil.test/api/v1/artifacts/overlay/content' },
+      ],
+    }, 'http://api.test');
+
+    expect(presentation.affectedMaskUrl).toBeUndefined();
+    expect(presentation.damageMaskUrl).toBeUndefined();
+    expect(presentation.resultImageUrl).toBeUndefined();
+  });
+
   it('maps the semantic segmentation worker classes payload into class statistics and metrics', () => {
     const segmentation = toResultPresentation({
       module_name: 'semantic_segmentation',
@@ -301,6 +350,7 @@ describe('toResultPresentation', () => {
     'object_counting',
     'scene_classification',
     'semantic_segmentation',
+    'disaster_assessment',
   ] as const)('accepts the normalized contract for %s', (module_name) => {
     expect(toResultPresentation({
       module_name,

@@ -49,13 +49,15 @@ export interface ClassStatistic {
   [key: string]: unknown;
 }
 
-/** Display-only model result contract shared by all eight modules. */
+/** Display-only model result contract shared by all nine modules. */
 export interface ResultPresentation {
   module: ModuleName;
   status?: string;
   summary?: string;
   text?: string;
   maskUrl?: string;
+  affectedMaskUrl?: string;
+  damageMaskUrl?: string;
   /** Backend-rendered visualization; the browser must not recreate it. */
   resultImageUrl?: string;
   metrics?: ResultMetric[];
@@ -63,6 +65,7 @@ export interface ResultPresentation {
   topK?: TopKItem[];
   classStatistics?: ClassStatistic[];
   refusal?: boolean;
+  qualityWarnings?: string[];
   artifacts?: ResultArtifact[];
   inferenceTimeMs?: number;
 }
@@ -82,6 +85,12 @@ export function toResultPresentation(
     ? result.artifacts.find((artifact) => artifact.kind === 'change_mask')
     : undefined;
   const resultImage = resultArtifactFor(result.module_name, result.artifacts);
+  const affectedMask = result.module_name === 'disaster_assessment'
+    ? result.artifacts.find((artifact) => artifact.kind === 'disaster_affected_mask')
+    : undefined;
+  const damageMask = result.module_name === 'disaster_assessment'
+    ? result.artifacts.find((artifact) => artifact.kind === 'disaster_damage_mask')
+    : undefined;
 
   const maskUrl = artifactDownloadUrl(mask, apiBaseUrl);
   return compactPresentation({
@@ -90,12 +99,15 @@ export function toResultPresentation(
     summary: result.summary,
     text: resultText(result.module_name, data, result.summary),
     maskUrl,
+    affectedMaskUrl: artifactDownloadUrl(affectedMask, apiBaseUrl),
+    damageMaskUrl: artifactDownloadUrl(damageMask, apiBaseUrl),
     resultImageUrl: artifactDownloadUrl(resultImage, apiBaseUrl),
     metrics: metricsFrom(data, classStatistics),
     annotations: result.module_name === 'change_detection' ? annotationsFrom(data) : undefined,
     topK: topKFrom(data),
     classStatistics,
     refusal: booleanValue(data.refusal),
+    qualityWarnings: stringArrayValue(data.quality_warnings),
     artifacts: result.artifacts,
     inferenceTimeMs: numberValue(data.inference_time_ms),
   });
@@ -108,6 +120,8 @@ function resultArtifactFor(moduleName: ModuleName, artifacts: ResultArtifact[]):
       ? 'counting_overlay'
       : moduleName === 'semantic_segmentation'
         ? 'segmentation_overlay'
+        : moduleName === 'disaster_assessment'
+          ? 'disaster_assessment_overlay'
         : undefined;
   return kind ? artifacts.find((artifact) => artifact.kind === kind) : undefined;
 }
@@ -124,6 +138,7 @@ function compactPresentation(presentation: ResultPresentation): ResultPresentati
     ...(presentation.topK?.length ? {} : { topK: undefined }),
     ...(presentation.classStatistics?.length ? {} : { classStatistics: undefined }),
     ...(presentation.artifacts?.length ? {} : { artifacts: undefined }),
+    ...(presentation.qualityWarnings?.length ? {} : { qualityWarnings: undefined }),
   };
 }
 
@@ -133,6 +148,7 @@ function resultText(moduleName: ModuleName, data: Record<string, unknown>, summa
   }
   if (moduleName === 'visual_qa') return stringValue(data.answer) ?? summary;
   if (moduleName === 'scene_classification') return stringValue(data.label) ?? summary;
+  if (moduleName === 'disaster_assessment') return stringValue(data.report) ?? summary;
   return summary;
 }
 
@@ -142,6 +158,8 @@ function metricsFrom(data: Record<string, unknown>, classStatistics: ClassStatis
   appendMetric(metrics, '定位置信度', data.iou_confidence);
   appendMetric(metrics, '目标数量', data.count);
   appendMetric(metrics, 'MIoU', data.estimated_miou);
+  appendMetric(metrics, '灾害置信度', data.hazard_confidence);
+  appendMetric(metrics, '受影响比例', data.affected_ratio);
 
   for (const changedObject of changedObjects(data)) {
     if (changedObject.count !== undefined) metrics.push({ label: `${changedObject.label} 变化目标`, value: changedObject.count });
@@ -161,8 +179,12 @@ function appendMetric(metrics: ResultMetric[], label: string, rawValue: unknown)
 }
 
 function topKFrom(data: Record<string, unknown>): TopKItem[] {
-  if (!Array.isArray(data.top_k)) return [];
-  return data.top_k.flatMap((item) => {
+  const candidates = Array.isArray(data.top_k)
+    ? data.top_k
+    : Array.isArray(data.hazards)
+      ? data.hazards
+      : [];
+  return candidates.flatMap((item) => {
     if (!isRecord(item) || typeof item.label !== 'string') return [];
     const confidence = numberValue(item.confidence);
     return [{ label: item.label, ...(confidence === undefined ? {} : { confidence }) }];
@@ -174,7 +196,9 @@ function classStatisticsFrom(data: Record<string, unknown>): ClassStatistic[] {
     ? data.class_statistics
     : Array.isArray(data.classes)
       ? data.classes
-      : [];
+      : Array.isArray(data.damage_classes)
+        ? data.damage_classes
+        : [];
   return rawStatistics.flatMap((item) => {
     if (!isRecord(item)) return [];
     const label = stringValue(item.label) ?? stringValue(item.class_name) ?? stringValue(item.name);
@@ -310,6 +334,12 @@ function numberValue(value: unknown): number | undefined {
 
 function booleanValue(value: unknown): boolean | undefined {
   return typeof value === 'boolean' ? value : undefined;
+}
+
+function stringArrayValue(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const strings = value.filter((item): item is string => typeof item === 'string' && Boolean(item.trim()));
+  return strings.length ? [...new Set(strings.map((item) => item.trim()))] : undefined;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

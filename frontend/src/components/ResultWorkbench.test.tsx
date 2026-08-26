@@ -87,4 +87,30 @@ describe('ResultWorkbench', () => {
     expect(screen.getByText('模型拒答')).toBeTruthy();
     expect(screen.getByText('无法从当前影像可靠判断。')).toBeTruthy();
   });
+
+  it('renders disaster report, candidates, limitations and protected masks', () => {
+    render(<ResultWorkbench presentation={{
+      module: 'disaster_assessment',
+      status: 'success',
+      summary: '灾害评估完成。',
+      text: '检测到洪涝影响。',
+      metrics: [
+        { label: '灾害置信度', value: 0.91 },
+        { label: '受影响比例', value: 0.25 },
+      ],
+      topK: [{ label: 'flood', confidence: 0.91 }],
+      classStatistics: [{ label: 'destroyed', pixels: 8, ratio: 0.02 }],
+      qualityWarnings: ['coarse_spatial_evidence'],
+      affectedMaskUrl: '/api/v1/artifacts/affected/content',
+      damageMaskUrl: '/api/v1/artifacts/damage/content',
+    }} instruction="评估灾害影响" />);
+
+    expect(screen.getByRole('heading', { name: '双时相灾害评估结果' })).toBeTruthy();
+    expect(screen.getByText('检测到洪涝影响。')).toBeTruthy();
+    expect(screen.getByLabelText('灾害类别候选')).toBeTruthy();
+    expect(screen.getByLabelText('建筑损伤统计')).toBeTruthy();
+    expect(screen.getByRole('note', { name: '灾害评估局限性' }).textContent).toContain('coarse_spatial_evidence');
+    expect(screen.getByRole('img', { name: '受影响区域索引掩膜' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '建筑损伤索引掩膜' })).toBeTruthy();
+  });
 });

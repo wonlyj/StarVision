@@ -187,7 +187,10 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
   const contextSignature = previewContextSignature(displayMode, slots, assetPreviews, presentation);
   const temporal = displayMode === 'explicit-temporal';
   const changeDetection = presentation?.module === 'change_detection';
-  const resultModule = presentation?.module === 'semantic_segmentation'
+  const disasterAssessment = presentation?.module === 'disaster_assessment';
+  const resultModule = disasterAssessment
+    ? 'disaster_assessment'
+    : presentation?.module === 'semantic_segmentation'
     ? 'semantic_segmentation'
     : presentation?.resultImageUrl && (presentation.module === 'visual_grounding' || presentation.module === 'object_counting')
       ? presentation.module
@@ -202,7 +205,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         ? populatedSlots.map((index, position) => [slots[index], `输入影像 ${position + 1}`, index])
         : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]]
       : [[slots[populatedSlots[0] ?? 0], '输入影像', populatedSlots[0] ?? 0]];
-  const visibleSlots = resultModule ? sourceSlots.slice(0, 1) : sourceSlots;
+  const visibleSlots = resultModule && !disasterAssessment ? sourceSlots.slice(0, 1) : sourceSlots;
   const maskImageIndex = presentation?.module === 'change_detection' && visibleSlots.some(([, , index]) => index === 1)
     ? 1
     : visibleSlots[0][2];
@@ -210,7 +213,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
 
   useEffect(() => setLightbox(null), [contextSignature]);
 
-  return <section className={`evidence-preview evidence-preview--${resultModule ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}`} aria-label="输入影像预览">
+  return <section className={`evidence-preview evidence-preview--${resultModule ? 'comparison' : visibleSlots.length === 2 ? 'dual' : 'single'}${disasterAssessment ? ' evidence-preview--disaster' : ''}`} aria-label="输入影像预览">
     <header className="evidence-preview-header">
       <div><small>已加载证据</small><strong>{temporal ? '双时相输入影像' : '输入影像'}</strong></div>
     </header>
@@ -223,7 +226,7 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
         annotations={changeDetection ? (presentation?.annotations ?? []).filter((annotation) => (annotation.imageIndex ?? (temporal ? -1 : visibleSlots[0][2])) === index) : []}
         maskUrl={changeDetection && maskUrl && index === maskImageIndex ? maskUrl : undefined}
         maskAlt="变化检测掩膜"
-        imageAlt={resultModule ? '输入影像' : undefined}
+        imageAlt={resultModule && !disasterAssessment ? '输入影像' : undefined}
         onOpenPreview={(src, title) => setLightbox({ src, title })}
         onPreviewUnavailable={closeIfUnavailable}
         activePreviewSrc={lightbox?.src}
@@ -240,13 +243,15 @@ export function EvidencePreview({ displayMode, slots, assetPreviews, apiBaseUrl,
   </section>;
 }
 
-function ResultOutputFrame({ module, url, developmentSessionId, apiBaseUrl, status, summary, onOpenPreview, onPreviewUnavailable }: { module: 'semantic_segmentation' | 'visual_grounding' | 'object_counting'; url?: string; developmentSessionId?: string; apiBaseUrl?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
+function ResultOutputFrame({ module, url, developmentSessionId, apiBaseUrl, status, summary, onOpenPreview, onPreviewUnavailable }: { module: 'semantic_segmentation' | 'visual_grounding' | 'object_counting' | 'disaster_assessment'; url?: string; developmentSessionId?: string; apiBaseUrl?: string; status?: string; summary?: string; onOpenPreview: (src: string, title: string) => void; onPreviewUnavailable: (src: string) => void }) {
   const [outputFailed, setOutputFailed] = useState(false);
   const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
   const protectedOutput = useProtectedImageSource(url, developmentSessionId, apiBaseUrl);
   const displayUrl = protectedOutput.src;
   const resultTitle = module === 'semantic_segmentation'
     ? '语义分割结果'
+    : module === 'disaster_assessment'
+      ? '灾害影响证据图'
     : module === 'visual_grounding'
       ? '视觉定位结果'
       : '目标计数结果';

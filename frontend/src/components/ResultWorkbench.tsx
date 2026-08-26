@@ -20,13 +20,15 @@ const moduleMeta: Record<ModuleName, { eyebrow: string; title: string }> = {
   object_counting: { eyebrow: '目标计数', title: '目标计数结果' },
   scene_classification: { eyebrow: '场景分类', title: '场景分类结果' },
   semantic_segmentation: { eyebrow: '语义分割', title: '语义分割结果' },
+  disaster_assessment: { eyebrow: '灾害评估', title: '双时相灾害评估结果' },
 };
 
 export function ResultWorkbench({ presentation, instruction, requestLabel, resultOrigin = 'unknown', developmentSessionId, apiBaseUrl }: ResultWorkbenchProps) {
   const meta = moduleMeta[presentation.module];
   const heading = requestLabel?.trim() || meta.title;
   const maskLabel = presentation.module === 'semantic_segmentation' ? '语义分割掩膜' : '变化掩膜';
-  const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.annotations?.length);
+  const disasterAssessment = presentation.module === 'disaster_assessment';
+  const hasVisualEvidence = Boolean(presentation.maskUrl || presentation.affectedMaskUrl || presentation.damageMaskUrl || presentation.annotations?.length);
   const originLabel = resultOrigin === 'mock' ? '模拟模型结果' : '模型结果';
 
   return <section className="result-workbench" aria-live="polite" aria-label={`模块结果：${presentation.module}`}>
@@ -47,15 +49,23 @@ export function ResultWorkbench({ presentation, instruction, requestLabel, resul
     {presentation.metrics?.length ? <dl className="result-metrics">
       {presentation.metrics.map((metric) => <div key={`${metric.label}-${metric.value}`}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>)}
     </dl> : null}
-    {presentation.topK?.length ? <section className="result-top-k" aria-label="候选场景">
-      <small>候选场景</small>
+    {presentation.topK?.length ? <section className="result-top-k" aria-label={disasterAssessment ? '灾害类别候选' : '候选场景'}>
+      <small>{disasterAssessment ? '灾害类别候选' : '候选场景'}</small>
       <ul>{presentation.topK.map((item) => <li key={item.label}><span>{item.label}</span>{item.confidence !== undefined ? <strong>{(item.confidence * 100).toFixed(1)}%</strong> : null}</li>)}</ul>
     </section> : null}
-    {presentation.classStatistics?.length ? <section className="result-class-statistics" aria-label="类别统计">
-      <small>类别统计</small>
+    {presentation.classStatistics?.length ? <section className="result-class-statistics" aria-label={disasterAssessment ? '建筑损伤统计' : '类别统计'}>
+      <small>{disasterAssessment ? '建筑损伤统计' : '类别统计'}</small>
       <ul>{presentation.classStatistics.map((item) => <li key={item.label}><span>{item.label}</span>{item.pixels !== undefined ? <span>{item.pixels} px</span> : null}{item.ratio !== undefined ? <span>{(item.ratio * 100).toFixed(1)}%</span> : null}</li>)}</ul>
     </section> : null}
+    {presentation.qualityWarnings?.length ? <aside className="result-limitations" role="note" aria-label="灾害评估局限性">
+      <small>证据限制与质量提示</small>
+      <ul>{presentation.qualityWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+    </aside> : null}
     {presentation.maskUrl ? <ProtectedResultImage src={presentation.maskUrl} alt={maskLabel} developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} /> : null}
+    {disasterAssessment && (presentation.affectedMaskUrl || presentation.damageMaskUrl) ? <div className="result-disaster-masks">
+      {presentation.affectedMaskUrl ? <ProtectedResultImage src={presentation.affectedMaskUrl} alt="受影响区域索引掩膜" developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} /> : null}
+      {presentation.damageMaskUrl ? <ProtectedResultImage src={presentation.damageMaskUrl} alt="建筑损伤索引掩膜" developmentSessionId={developmentSessionId} apiBaseUrl={apiBaseUrl} /> : null}
+    </div> : null}
     {hasVisualEvidence ? <div className="result-visual-status">
       <span>{presentation.maskUrl ? maskLabel : '空间标注'}</span>
       <p>{presentation.maskUrl ? '已生成受保护的结果图层，可与原始遥感影像对照。' : `已收到 ${presentation.annotations?.length ?? 0} 个空间标注。`}</p>

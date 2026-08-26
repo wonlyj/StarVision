@@ -284,6 +284,34 @@ describe('EvidencePreview', () => {
     expect(screen.getByText('模型输出')).toBeTruthy();
   });
 
+  it('keeps both disaster time slots and appends the protected evidence overlay', () => {
+    const { container } = render(<EvidencePreview
+      displayMode="explicit-temporal"
+      slots={[file('before.png'), file('after.png')]}
+      assetPreviews={[
+        '/api/v1/assets/before/preview',
+        '/api/v1/assets/after/preview',
+      ]}
+      onSelectSlot={vi.fn()}
+      presentation={{
+        module: 'disaster_assessment',
+        status: 'success',
+        summary: '洪涝影响证据',
+        resultImageUrl: '/api/v1/artifacts/overlay/content',
+      }}
+    />);
+
+    const frames = container.querySelectorAll('.evidence-preview-images > .evidence-image-frame');
+    expect(frames).toHaveLength(3);
+    expect(screen.getByRole('img', { name: '前时相输入影像' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '后时相输入影像' })).toBeTruthy();
+    expect(screen.getByRole('img', { name: '灾害影响证据图' }).getAttribute('src')).toBe(
+      '/api/v1/artifacts/overlay/content',
+    );
+    expect(container.querySelector('.evidence-preview--disaster')).toBeTruthy();
+    expect(container.querySelector('.evidence-mask')).toBeNull();
+  });
+
   it.each([
     ['visual_grounding', '视觉定位结果', '/api/v1/artifacts/grounding/content'],
     ['object_counting', '目标计数结果', '/api/v1/artifacts/counting/content'],
