@@ -4,8 +4,8 @@
 > 范围：记录当前已经实现的浏览器状态、任务结果和 Artifact 消费边界。HTTP 字段以
 > `backend/openapi-v1.json` 为唯一版本化事实源；本文件不复制完整 OpenAPI Schema。
 
-原有八模块仍是当前浏览器实现事实。`disaster_assessment` 的目标 DTO 已在本文追加冻结，但在
-前端 `ModuleName`、后端目录和 OpenAPI 落地前属于设计合同，不属于当前可调用能力。
+原有八模块与 `disaster_assessment` 均已进入浏览器工作台。灾害 DTO、三类 Artifact 和质量警告
+已落地；当前可通过 Fake Worker 验证接口闭环，但真实权重未交付，不能据此声明真实模型可用。
 
 ## 1. 当前实现状态
 
@@ -15,7 +15,7 @@
 | Conversation | 创建、恢复当前 Conversation，并在当前 Session 中读取任务历史 | Conversation/Task API |
 | Asset | 浏览器上传受控图像；本地 Object URL 仅用于上传前即时预览 | Asset API |
 | 自动路由 | 自然语言、1–2 张图像和 `response_language` 交给后端 Agent 路由 | Message API |
-| 显式模块 | 八模块公开参数由前端合同校验后提交 | Module execution API |
+| 显式模块 | 九模块公开参数由前端合同校验后提交 | Module execution API |
 | Task | 快照、取消、终态回读、失败安全消息和刷新恢复 | Task API |
 | SSE | 使用递增事件 ID 和 `Last-Event-ID`；终态后关闭并回读快照 | Task events API |
 | Artifact | 读取受 Session 保护的结果文件；不接受服务器路径、任意 URL 或 Base64 | Artifact API |
@@ -71,14 +71,14 @@
 | `object_counting` | `counting_overlay` | 直接显示后端带框原图，结构化数量只用于解释 |
 | `semantic_segmentation` | `segmentation_overlay`，可选 `segmentation_preview` | 直接显示彩色结果；索引 mask 仅用于下载/机器处理 |
 | `change_detection` | `change_mask` | 与双时相输入对照展示，保持独立合同 |
-| `disaster_assessment`（设计） | `disaster_assessment_overlay`；另有 `disaster_affected_mask`、`disaster_damage_mask` | 同时保留前/后时相输入，主要显示证据叠加图；两张索引 mask 通过受控 URL 查看/下载 |
+| `disaster_assessment` | `disaster_assessment_overlay`；另有 `disaster_affected_mask`、`disaster_damage_mask` | 同时保留前/后时相输入，主要显示证据叠加图；两张索引 mask 通过受控 URL 查看/下载 |
 
 相对 `download_url` 必须基于配置的 API Origin 解析。开发 Header 模式只允许配置 API Origin
 下的 Asset 预览与 Artifact 内容路径；来源切换或组件卸载必须中止请求并释放 Blob URL。
 
-### 4.1 灾害评估目标结果 DTO
+### 4.1 灾害评估结果 DTO
 
-后端实现后，浏览器可见结果目标形态如下。Base64 和服务器路径不得出现在该 DTO 中：
+当前浏览器可见结果形态如下。Base64 和服务器路径不得出现在该 DTO 中：
 
 ```json
 {
@@ -130,7 +130,7 @@
 }
 ```
 
-目标前端 presentation 需要独立保存 `affectedMaskUrl`、`damageMaskUrl` 和主要
+前端 presentation 独立保存 `affectedMaskUrl`、`damageMaskUrl` 和主要
 `resultImageUrl`，并把 `quality_warnings` 显式展示为能力限制。不得把 unknown 隐藏为一个确定灾种，
 也不得在浏览器根据类别概率自行生成空间标注。
 
@@ -158,14 +158,15 @@
 
 当前自动化测试和 Fake Worker 浏览器闭环已经完成。发布前仍须执行：
 
-1. 最终 CUDA/基座/八模块权重下的逐模块浏览器到 Real Worker E2E；
+1. 最终 CUDA/基座/原八模块权重下的逐模块浏览器到 Real Worker E2E；
 2. 受控输入、任务 ID、结果快照、Artifact、代码身份、设备和耗时留证；
 3. HTTPS、Secure Cookie、Origin/Host、反向代理和 SSE 透传验证；
 4. 系统级冷启动、延迟、峰值显存、存储增长和发布包大小测量。
 
-灾害评估进入发布范围时，还必须单独完成共享 Qwen 单实例证明、head/LoRA 身份校验、双时相
+灾害评估进入真实发布范围时，还必须单独完成 R0 数据许可、共享 Qwen 单实例证明、head/LoRA
+身份校验、双时相
 Asset role、三个受控 Artifact、unknown/质量警告展示和事件隔离真实样例 E2E。文档 DTO 通过不等于
-模块已经产品化。
+真实模型已经产品化。
 
 ## 8. 相关事实源
 

@@ -1,0 +1,49 @@
+schema_version: 1
+module: disaster_assessment
+round: 1
+dataset: disaster-assessment-event-split-v1
+taxonomy_id: starvision-disaster-hazards-v1
+label_map_id: xbd-building-damage-5class-v1
+identity:
+  dataset: disaster-assessment-event-split-v1
+  taxonomy_id: starvision-disaster-hazards-v1
+  label_map_id: xbd-building-damage-5class-v1
+seeds:
+  split: 20260826
+  training: 17
+split:
+  dev_fraction: 0.15
+  test_fraction: 0.15
+  grouping: event
+model:
+  architecture: qwen_temporal_disaster_heads_v1
+  feature_dim: 1024
+  hidden_dim: 256
+  num_heads: 4
+  num_queries: 4
+  incremental_parameter_target: 20000000
+  incremental_parameter_hard_limit: 30000000
+loss_weights:
+  hazard: 1.0
+  affected: 1.0
+  damage: 1.0
+training:
+  epochs: 3
+  batch_size: 1
+  gradient_accumulation: 4
+  learning_rate: 0.0002
+  precision: bf16
+lora:
+  quantization: 4bit
+  rank: 32
+  alpha: 64
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+selection:
+  primary_metric: validation_macro_score
+  official_test_for_selection: false
+release_thresholds:
+  macro_f1: 0.70
+  affected_miou: 0.60
+  damage_macro_f1: 0.55
+  fact_consistency: 0.95
+  forbidden_claim_rate: 0.0

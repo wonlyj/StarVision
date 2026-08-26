@@ -5,7 +5,7 @@
 
 ---
 
-## 当前状态（2026-08-17）
+## 当前状态（2026-08-26）
 
 原有六个任务模块都保留第一轮训练与本机固定样本证据。其中五个模块已经完成第二轮训练交付、
 队长候选审批、RTX 5060 本机部署测评、默认路径替换和默认路径真实验收；`image_captioning`
@@ -21,6 +21,7 @@
 | `object_counting` | distill seed17 → `object_detector.pth` | 第二轮权重和默认路径验收不变；运行时新增大图分块、显式区域、软颜色评分和带框结果，seed73 保留为 fallback。 |
 | `scene_classification` | B1 seed17，任务专属 MiT-B0 + 分类头 | NWPU-RESISC45 test Accuracy 0.948254；默认路径真实验收通过。 |
 | `semantic_segmentation` | B1 seed42，任务专属 MiT-B0 + 多尺度分割头 | Potsdam 整 tile mIoU 0.682298；默认路径真实验收通过。 |
+| `disaster_assessment` | 共享 Qwen + 双时相适配器 + 证据头 + 灾害 LoRA | 模块、训练/评测入口、后端和前端已实现；R0 数据许可未关闭，真实 head/LoRA 未训练，当前仅代码与 mock 闭环。 |
 
 两个新增模块已经纳入 `configs/default.yaml`；`configs/scene-segmentation.yaml` 保留为显式
 联调 overlay。两个 MiT-B0 encoder 共享架构但训练后 SHA256 不同，当前按两份参数实例计费。
@@ -34,22 +35,25 @@
 
 ### 前后端开发状态
 
-八模块后端已经完成初步开发并通过 PR #44 合入 `main`。当前后端包括 FastAPI 控制面、SQLite
-持久任务与事件、REST/SSE、Session/Conversation/Asset/Artifact 资源接口、八模块统一异步
+原八模块后端已经完成初步开发并通过 PR #44 合入 `main`。本地灾害功能分支已扩展为九模块能力
+目录。当前后端包括 FastAPI 控制面、SQLite 持久任务与事件、REST/SSE、Session/Conversation/
+Asset/Artifact 资源接口、九模块统一异步
 执行接口，以及独立的单 GPU Worker。语义分割、目标计数和视觉定位的可视化结果通过 Artifact
 下载地址提供；目标计数支持大图分块、显式区域和可选颜色条件，视觉定位结果会回显对应的指代表达。详细设计见
 [`docs/runtime-visualization-and-color-filtering.md`](docs/runtime-visualization-and-color-filtering.md)。版本化接口契约位于
 `backend/openapi-v1.json`，后端
 安装、启动和联调说明见 `backend/README.md`。
 
-React + TypeScript 前端已通过 PR #48 合入 `main`，并按 REST/SSE 契约完成八模块入口、受控
+React + TypeScript 前端原八模块已通过 PR #48 合入 `main`；本地灾害功能分支已按同一 REST/SSE
+契约补齐第九模块入口、双时相表单和灾害证据工作台。前端提供受控
 资产上传、自动路由、显式模块执行、任务快照与 SSE、取消、刷新恢复、资源舱和 Artifact 结果
 展示。PR #46、#47 分别补齐可视化/计数能力与输出语言/请求映射合同。前端不得直接调用模型
 模块或 `StarVisionAgent`。
 
 “前后端初步开发完成”不等于“系统生产验收完成”。当前自动化门禁与 Fake Worker 浏览器闭环
-已经通过；仍须使用最终 CUDA、基座、八模块默认权重和受控样例完成浏览器到 Real Worker 的
+已经通过；仍须使用最终 CUDA、基座、原八模块默认权重和受控样例完成浏览器到 Real Worker 的
 逐模块端到端验收，并补齐系统级延迟、存储、冷启动和峰值显存测量。
+灾害模块还须先关闭 R0、训练并审批 head/LoRA，才能进入同一真实验收范围。
 
 ## 快速开始
 
@@ -144,7 +148,7 @@ python scripts/accept_module.py \
 `main(argv=None) -> int`，供统一入口调用。模块尚未实现时，统一入口会返回明确错误，
 不会将空占位脚本视为成功。
 
-三个 LoRA 模块通过 `shared/mllm_runtime.py` 共享同一 MLLM 基座。运行时默认只保留
+四个 LoRA 模块（含灾害评估）通过 `shared/mllm_runtime.py` 共享同一 MLLM 基座。运行时默认只保留
 一个已加载 adapter，并在完整推理会话期间锁定 adapter 切换；调度中心使用无 adapter
 会话，避免任务 adapter 污染意图解析和回复生成。
 
@@ -173,7 +177,7 @@ StarVision/
 ├── backend/                   # Web 后端：FastAPI 控制面 + SQLite + SSE + GPU Worker
 │   ├── api/                   # HTTP API 与 Schema
 │   ├── application/           # Session、资源与任务用例
-│   ├── domain/                # 领域模型和八模块能力目录
+│   ├── domain/                # 领域模型和九模块能力目录
 │   ├── infrastructure/        # SQLite WAL 持久化
 │   ├── worker/                # Fake/Real Worker
 │   ├── tests/                 # 后端测试
@@ -183,7 +187,7 @@ StarVision/
 │   ├── src/                   # 页面、组件、REST/SSE 客户端与展示映射
 │   ├── public/                # 前端静态素材
 │   ├── README.md              # 前端能力与开发入口
-│   └── 联调指南.md             # 前后端启动、认证与八模块联调
+│   └── 联调指南.md             # 前后端启动、认证与九模块联调
 │
 ├── docs/                      # 项目文档
 │   ├── README.md              # 文档总索引
@@ -215,7 +219,8 @@ StarVision/
 │   ├── visual_grounding/
 │   ├── object_counting/
 │   ├── scene_classification/
-│   └── semantic_segmentation/
+│   ├── semantic_segmentation/
+│   └── disaster_assessment/
 │
 ├── orchestrator/              # 调度中心
 ├── shared/                    # 共享组件

@@ -15,6 +15,15 @@
 | object_counting | [`object-counting-round2/`](object-counting-round2/) | distill seed17 已部署，seed73 fallback |
 | scene_classification + semantic_segmentation | [`scene-segmentation-round1/`](scene-segmentation-round1/) | B1 已完成训练、选择、部署和本机验收 |
 
+## 尚未启动的受控执行包
+
+| 模块 | 执行包 | 当前门禁 |
+| --- | --- | --- |
+| disaster_assessment | [`disaster-assessment-round1/`](disaster-assessment-round1/README.md) | R0 未关闭；禁止真实训练，不存在候选指标或生产权重 |
+
+灾害包属于基于当前代码建立的新轮次控制面，不是“已完成训练”的历史归档。只有许可审批、事件级
+划分、标注审计和不可变数据身份全部满足后，才可按包内顺序启动 R1/R2。
+
 ## 使用边界
 
 - **审计已完成轮次**：保留并校验原始 manifest、wrapper、`SHA256SUMS`、源码 Blob、数据

@@ -1,7 +1,7 @@
 # 灾害评估模块 — JSON Schema
 
 > **模块名**：`disaster_assessment`
-> **设计状态**：接口已冻结，模块代码与真实权重尚未实现
+> **实现状态**：接口与模块代码已实现；R0 未关闭，真实 head/LoRA 尚未训练或交付
 > **计划训练数据**：RSCC、xBD，以及完成许可审计的灾害范围像素标注
 > **首要指标**：灾害分类 Macro-F1、受影响区域 mIoU、建筑损伤 Macro-F1、报告事实一致率
 
@@ -16,8 +16,8 @@
 和轻量任务头产生，报告由同一基座上的 `disaster_assessment` LoRA 生成。模块不得调用变化检测、
 语义分割、变化描述或其他任务模块，也不得加载第二套 Qwen。
 
-当前文档是实现阶段的规范事实源。模块代码落地后，`DisasterAssessmentModule.input_schema` 和
-`output_schema` 必须与下列两个 JSON 代码块逐字段一致。
+当前文档是实现与验收阶段的规范事实源。`DisasterAssessmentModule.input_schema` 和
+`output_schema` 与下列两个 JSON 代码块保持逐字段一致。
 
 ---
 
@@ -339,7 +339,7 @@
 
 ## Web Artifact 映射
 
-模块原始字段与计划 Web Artifact 的映射如下：
+模块原始字段与 Web Artifact 的映射如下：
 
 | 原始字段 | Artifact kind | 浏览器用途 |
 | --- | --- | --- |
@@ -347,8 +347,8 @@
 | `damage_mask_png_base64` | `disaster_damage_mask` | 下载/查看建筑损伤索引图 |
 | `overlay_png_base64` | `disaster_assessment_overlay` | 主要可视化结果 |
 
-上述 Artifact kind 已在文档合同中冻结，但后端、OpenAPI 和前端代码尚未实现；代码落地前不能
-把它们视为当前 API 已提供的字段。
+上述 Artifact kind 已由后端结果适配器外置，并由前端通过受控 URL 消费。Fake Worker 只能证明
+合同与展示闭环；真实 head/LoRA 未交付前不能据此声明模型效果或 Real Worker 可用。
 
 ---
 

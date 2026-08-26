@@ -3,7 +3,7 @@
 > **项目名称**：星瀚智算 —— 面向太空计算的多模态遥感智能解译系统
 > **赛题**：XH-202603 面向太空智算的多模态遥感大模型应用探索
 > **架构范式**：MLLM调度中心 + 独立任务模块（工具调用式多模态Agent系统）
-> **最后更新**：2026年8月21日
+> **最后更新**：2026年8月26日
 
 ---
 
@@ -53,6 +53,12 @@
 > PR #46、#47 的可视化、颜色计数、输出语言和请求映射合同已经由前端消费。前后端初步开发
 > 完成不等于整套系统最终验收；仍需执行浏览器到真实 Worker 的八模块端到端验收和最终资源测量。
 
+> **灾害模块增量口径（2026-08-26）**：本地功能分支已按“共享 Qwen 视觉骨干 + 双时相灾害
+> 适配器 + 分类/分割证据头 + 灾害 LoRA”完成 `disaster_assessment` 模块代码、训练/评测入口、
+> 九模块后端能力目录和前端证据工作台。当前只有自动化与 Fake Worker 闭环；R0 数据许可、事件
+> 隔离审批、真实 head checkpoint、灾害 LoRA、Real Worker E2E 和资源测量均未完成，不得报告
+> 真实精度或称九模块全部生产就绪。
+
 > 本机固定样本测评主要证明部署兼容性；除变化检测的 1,333 条本机 val 复测外，不得将其
 > 冒充队长本机官方完整 val。训练机完整 val、筛选指标、本机部署验收和最终比赛指标必须
 > 分开记录。
@@ -85,7 +91,7 @@ StarVision/
 ├── backend/                      # 🌐 Web 后端（队长/队员A负责）
 │   ├── api/                      # FastAPI 路由、Schema 与应用入口
 │   ├── application/              # Session、资源与任务用例
-│   ├── domain/                   # 领域模型、错误与八模块能力目录
+│   ├── domain/                   # 领域模型、错误与九模块能力目录
 │   ├── infrastructure/           # SQLite WAL 持久化
 │   ├── worker/                   # Fake/Real Worker 与执行适配器
 │   ├── tests/                    # 后端行为、契约与安全测试
@@ -95,7 +101,7 @@ StarVision/
 │   ├── src/                      # 页面、组件、API/SSE 客户端和结果映射
 │   ├── public/                   # 前端静态素材
 │   ├── README.md                 # 前端能力与开发入口
-│   └── 联调指南.md                # 前后端启动、认证和八模块联调
+│   └── 联调指南.md                # 前后端启动、认证和九模块联调
 │
 ├── docs/                         # 📚 项目文档（按需加载，减少 Agent token 消耗）
 │   ├── README.md                 # 文档总索引与当前/历史证据导航
@@ -120,7 +126,8 @@ StarVision/
 │   │   ├── visual-grounding.md
 │   │   ├── object-counting.md
 │   │   ├── scene-classification.md
-│   │   └── semantic-segmentation.md
+│   │   ├── semantic-segmentation.md
+│   │   └── disaster-assessment.md
 │   └── modules/                  # 各模块详细设计（每人看自己的）
 │       ├── change-detection.md
 │       ├── change-captioning.md
@@ -129,7 +136,8 @@ StarVision/
 │       ├── visual-grounding.md
 │       ├── object-counting.md
 │       ├── scene-classification.md
-│       └── semantic-segmentation.md
+│       ├── semantic-segmentation.md
+│       └── disaster-assessment.md
 │
 ├── members/                      # 👥 队员定制化文档
 │   ├── 队员B/
@@ -160,7 +168,8 @@ StarVision/
 │   ├── visual_grounding/         # 视觉定位模块（队员D）
 │   ├── object_counting/          # 目标计数模块（队员D）
 │   ├── scene_classification/     # 场景分类模块
-│   └── semantic_segmentation/    # 语义分割模块
+│   ├── semantic_segmentation/    # 语义分割模块
+│   └── disaster_assessment/      # 双时相灾害检测与评估模块
 │
 ├── shared/                       # 🔗 共享组件
 │   ├── __init__.py
@@ -251,7 +260,7 @@ class BaseModule(ABC):
 - 模块训练和评测脚本必须提供 `main(argv=None) -> int`，并支持 `--dry-run`。
 - 统一入口是 `scripts/run.py`、`scripts/train_module.py` 和
   `scripts/evaluate.py`；不得另建绕过配置加载器的团队级入口。
-- `change_captioning`、`image_captioning` 和 `visual_qa` 必须通过
+- `change_captioning`、`image_captioning`、`visual_qa` 和 `disaster_assessment` 必须通过
   `shared.mllm_runtime.get_shared_mllm_handle()` 获取基座和 LoRA adapter，
   不得在模块内再次调用 `Qwen2VLForConditionalGeneration.from_pretrained()`。
 - 模块合并前运行 `scripts/accept_module.py`；真实权重或测试替身可用时再增加
@@ -262,7 +271,7 @@ class BaseModule(ABC):
   确定、CPU 可运行且符合 Schema，不用于报告精度。
 - 训练产物交付后必须在 `docs/training-results/` 记录训练摘要、指标、权重落位状态和
   真实验收状态。mock smoke 成功不得作为生产可用结论。
-- 八个任务模块均必须以当前训练结果、受控候选、默认路径和真实验收证据作为生产结论依据；
+- 所有任务模块均必须以当前训练结果、受控候选、默认路径和真实验收证据作为生产结论依据；
   已完成某一训练轮次不等于最终比赛达标。指标不理想或最终资源测量未闭环的模块仍需继续改进。
 - 蒸馏模块必须保留 teacher 使用记录和 baseline 对比。如果蒸馏结果低于监督基线，应优先采用
   验证集上更优的权重，并记录蒸馏失败原因。
@@ -377,7 +386,7 @@ main 分支（稳定版本，始终可运行）
 | `backend/README.md` | 后端安装、API/Worker 启动、配置与测试 | 队长/前端联调成员 |
 | `backend/openapi-v1.json` | 前后端版本化 API 契约快照 | 前后端开发成员 |
 | `frontend/README.md` | 前端能力、启动、目录和验证入口 | 前端与系统集成人员 |
-| `frontend/联调指南.md` | API、Worker、认证、八模块联调与验收边界 | 队长/前端联调成员 |
+| `frontend/联调指南.md` | API、Worker、认证、九模块联调与验收边界 | 队长/前端联调成员 |
 | `docs/interface-spec.md` | BaseModule 完整源码 + 验证脚本 | 全员（队员B/C/D必须继承） |
 | `docs/coding-standards.md` | 命名规范、代码风格、测试规范、Git 规范 | 全员 |
 | `docs/compliance-checklist.md` | 提交前自检清单 | 全员（提PR前必读） |
@@ -388,8 +397,8 @@ main 分支（稳定版本，始终可运行）
 | `docs/git-management.md` | Git 仓库管理约束（分支/提交/AI Agent 规则） | 全员（开发前必读） |
 | `docs/基础MLLM选型与教师模型研究报告.html` | MLLM 选型对比 + 教师模型调研 | 全员参考 |
 | `docs/知识蒸馏在系统中的应用.html` | 蒸馏流程 + 全模块策略 | 全员参考 |
-| `docs/schemas/<module>.md` | 各模块 JSON Schema（8个独立文件） | 按模块分工查阅 |
-| `docs/modules/<module>.md` | 各模块详细设计（8个独立文件） | 按模块分工查阅 |
+| `docs/schemas/<module>.md` | 各模块 JSON Schema（9个独立文件） | 按模块分工查阅 |
+| `docs/modules/<module>.md` | 各模块详细设计（9个独立文件） | 按模块分工查阅 |
 | `members/<队员>/README.md` | 队员专属开发指南 | 按角色查阅 |
 | `modules/base_module.py` | BaseModule 基类源码 | 全员（队员B/C/D需要继承） |
 

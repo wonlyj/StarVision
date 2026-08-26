@@ -2,8 +2,8 @@
 
 > 模块名：`disaster_assessment`
 > 类名：`DisasterAssessmentModule`
-> 设计版本：v0.1
-> 当前状态：主架构与接口已冻结，模块代码、真实 checkpoint 和 LoRA 尚未实现
+> 设计版本：v1.0
+> 当前状态：主架构、接口、模块代码和 Web 接入已完成；R0、真实 checkpoint/LoRA 和真实验收未完成
 > 计划数据：RSCC、xBD、完成许可审计的灾害范围像素标注
 > 主要指标：分类 Macro-F1、受影响区域 mIoU/Dice、建筑损伤 Macro-F1、报告事实一致率
 
@@ -476,15 +476,16 @@ Worker 实现后必须把 Base64 外部化：
 截至 2026-08-26：
 
 - 已完成主架构可行性评估与设计冻结；
-- 已冻结本模块输入输出 Schema 和计划 Artifact kind；
-- 尚未创建 `modules/disaster_assessment/` 代码目录；
+- 已冻结本模块输入输出 Schema，并完成模块、训练/评测、后端能力目录和前端接入；
+- 三个 Base64 字段已由 Worker 边界外置为 Session 保护 Artifact；
+- 自动化测试、训练/评测 dry-run 和 Fake Worker 展示闭环已经完成；
 - 尚未完成原始像素数据与许可证闭环；
 - 尚无可用于 Real Worker 的 head checkpoint 或灾害 LoRA；
-- 不得把本文档状态描述为模块已训练、已集成或已通过真实验收。
+- 不得把当前状态描述为模块已训练、已通过真实验收或已达到发布指标。
 
-后续逐文件实施以
-[`../superpowers/plans/2026-08-26-disaster-assessment-mllm-implementation.md`](../superpowers/plans/2026-08-26-disaster-assessment-mllm-implementation.md)
-为准。
+真实训练必须从
+[`../training-execution/disaster-assessment-round1/`](../training-execution/disaster-assessment-round1/README.md)
+关闭 R0，并按不可变清单执行 R1/R2；历史逐文件计划只用于追溯实现过程。
 
 ---
 

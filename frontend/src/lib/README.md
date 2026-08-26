@@ -6,14 +6,14 @@
 | --- | --- |
 | `api.ts` | v1 REST/SSE 客户端、DTO、Cookie 会话、错误信封与受控请求头。 |
 | `api.test.ts` | 验证会话、任务、上传、模块执行、SSE 分帧与错误处理。 |
-| `module-contract.ts` | 八模块公开 Web 表单字段、参数校验、单/双时相证据角色映射；不暴露已退役 Web 参数。 |
+| `module-contract.ts` | 九模块公开 Web 表单字段、参数校验、单/双时相证据角色映射；不暴露已退役 Web 参数。 |
 | `module-contract.test.ts` | 验证字段类型、默认值、范围、枚举和必填参数。 |
-| `home-task.ts` | 首页快捷任务定义、八模块入口数据和变化任务本地路由提示。 |
+| `home-task.ts` | 首页快捷任务定义、九模块入口数据和变化/灾害任务本地路由提示。 |
 | `home-task.test.ts` | 验证快捷任务与模块提示映射。 |
 | `task-state.ts` | 任务快照与 SSE 事件的状态折叠、终态识别和状态文案。 |
 | `task-state.test.ts` | 验证事件去重、状态迁移和终态规则。 |
-| `result-presentation.ts` | 将后端标准 `ModuleResult` 映射为文字、指标与可信 artifact `download_url`；定位、计数和语义分割使用后端结果图，变化检测保留独立掩膜/标注。 |
-| `result-presentation.test.ts` | 验证八模块输出映射、后端 Overlay Artifact、变化检测掩膜和结构化统计。 |
+| `result-presentation.ts` | 将后端标准 `ModuleResult` 映射为文字、指标与可信 artifact `download_url`；定位、计数、语义分割和灾害评估使用后端结果图，变化检测保留独立掩膜/标注。 |
+| `result-presentation.test.ts` | 验证九模块输出映射、后端 Overlay Artifact、变化/灾害掩膜、质量警告和结构化统计。 |
 | `controlled-api-image-url.ts` | 将 Asset/Artifact 图片限制在配置的 API Origin 与受控下载路径，并安全解析跨 Origin 相对 URL。 |
 | `controlled-api-image-url.test.ts` | 验证跨 Origin 解析、同源相对 URL、受控端点类型和恶意 URL 拒绝。 |
 | `layout.ts` | 根据浏览器宽度计算三栏工作台布局模式和列宽。 |

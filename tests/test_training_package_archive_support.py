@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import json
 import subprocess
 
 import pytest
@@ -53,3 +54,19 @@ def test_full_checkout_reports_missing_historical_blob(
             tmp_path,
             {"shared/mllm_runtime.py": "0" * 40},
         )
+
+
+def test_disaster_round_one_identity_excludes_self_referential_files() -> None:
+    """The package manifest hashes payload files, never itself or SHA256SUMS."""
+    repository = Path(__file__).resolve().parents[1]
+    package = repository / "docs" / "training-execution" / "disaster-assessment-round1"
+    manifest = json.loads(
+        (package / "immutable-manifest.json").read_text(encoding="utf-8")
+    )
+
+    assert "immutable-manifest.json" not in manifest["files"]
+    assert "SHA256SUMS" not in manifest["files"]
+    assert manifest["identity_files"] == [
+        "immutable-manifest.json",
+        "SHA256SUMS",
+    ]

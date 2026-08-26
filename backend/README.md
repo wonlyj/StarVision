@@ -4,7 +4,7 @@
 
 ## 已实现范围
 
-- 八模块固定能力目录与显式异步执行接口。
+- 九模块固定能力目录与显式异步执行接口。
 - HttpOnly Cookie Session，以及面向本地开发的 `X-Session-ID` 兼容入口。
 - Conversation、Message、受控图像上传、JPEG 预览、Artifact 下载与 Session 所有权校验。
 - 任务快照、任务历史与会话消息中的资产引用返回服务端持久化的 `original_filename`；请求 DTO
@@ -17,6 +17,8 @@
 - 语义分割提供原始掩膜、彩色预览和原图叠加 Artifact；目标计数和视觉定位提供带框原图
   Artifact。前端必须读取 `artifacts[].download_url` 并直接显示模块生成的图像，不得依赖
   Worker 内部 Base64 字段，也不得在 UI 中根据坐标或掩膜二次绘制结果图。
+- 灾害评估将受影响 mask、建筑损伤 mask 和证据 overlay 外置为三类受 Session 保护的
+  Artifact；双时相输入角色、报告、质量警告与模型身份保留在标准 `ModuleResult` 中。
 - 自然语言自动路由支持 `response_language=auto|zh|en`；文本型模块会校验实际输出语言，必要时
   复用基础 MLLM 做不改变事实的翻译，而不是只修改 `language` 元数据。
 - 目标计数支持可选 `attribute_filters.color` 和归一化 `region_bbox`；结果包含
@@ -24,14 +26,15 @@
   API 仍只负责参数校验和异步任务控制。
 - 版本化 OpenAPI 与受测试保护的仓库快照。
 
-八模块的前端请求映射与结果展示边界见
+九模块的前端请求映射与结果展示边界见
 [`docs/api-request-mapping.md`](../docs/api-request-mapping.md)。
 
 Fake Worker 的结果都带有 `"mock": true`。Fake 心跳不会让 `/api/v1/health/ready` 返回 200，也不能作为真实模型验收证据。
 
-React + TypeScript 前端已通过 PR #48 与本合同完成初步集成。前端能力、认证和八模块联调边界见
+React + TypeScript 前端已消费本合同。前端能力、认证和九模块联调边界见
 [`frontend/README.md`](../frontend/README.md) 与
-[`frontend/联调指南.md`](../frontend/联调指南.md)。初步集成不替代浏览器到真实八模块的验收。
+[`frontend/联调指南.md`](../frontend/联调指南.md)。灾害模块的代码与 Fake 闭环不替代真实
+head/LoRA、R0 数据许可和浏览器到 Real Worker 的验收。
 
 ## 安装
 
@@ -95,7 +98,9 @@ API 与 Worker 必须使用相同的 `STARVISION_BACKEND_DATA_ROOT`。默认运�
 - 就绪：`GET /api/v1/health/ready`
 - 脱敏运行摘要：`GET /api/v1/runtime`
 
-真实 Worker 启动前会完成八模块类注册及主要部署文件存在性检查。`ready=200` 仍不代表八模块已经完成本次真实输入推理、精度或显存验收；这些结论必须引用当前真实验收证据。
+真实 Worker 启动前会完成九模块类注册及主要部署文件存在性检查。灾害 head 或 LoRA 未交付时，
+包含灾害模块的发布配置会明确预检失败。`ready=200` 仍不代表任一模块已经完成本次真实输入推理、
+精度或显存验收；这些结论必须引用当前真实验收证据。
 
 ## 配置
 

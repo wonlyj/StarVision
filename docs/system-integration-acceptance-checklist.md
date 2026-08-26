@@ -2,12 +2,12 @@
 
 > 版本：v1.1
 > 状态日期：2026-08-26
-> 适用范围：前端、后端、调度中心、Real Worker 与原有八模块的系统级验收；并追加
-> `disaster_assessment` 完成代码集成后必须执行的增量门禁。
+> 适用范围：前端、后端、调度中心、Real Worker 与九模块系统级验收；灾害模块真实发布继续
+> 使用独立增量门禁。
 
 本清单不替代 `compliance-checklist.md` 的模块提交检查，也不替代各模块训练和默认路径真实验收。
 “自动化通过”“Fake Worker 闭环”“Real Worker 就绪”和“八模块真实 E2E”必须分别记录。
-灾害评估的设计文档、Schema 或 mock 通过不能计入原八模块真实 E2E，也不能证明第九模块就绪。
+灾害评估的代码、Schema 或 mock 通过不能计入原八模块真实 E2E，也不能证明第九模块真实就绪。
 
 ## 1. 代码与合同身份
 
@@ -16,8 +16,8 @@
 □ 工作树干净；本地 main 与 origin/main 同步
 □ backend/openapi-v1.json 与运行时 OpenAPI 一致
 □ 前端只消费版本化 REST/SSE，不直接导入 Agent 或模块
-□ 八模块能力目录版本与前端公开参数映射一致
-□ 灾害评估进入实现后，模块 Schema、Web 参数和三个 Artifact kind 与冻结设计合同一致
+□ 九模块能力目录版本与前端公开参数映射一致
+□ 灾害评估模块 Schema、Web 参数和三个 Artifact kind 与冻结设计合同一致
 □ 模型、adapter、checkpoint、配置和审批 SHA256 属于同一受控发布
 □ 数据集、权重、缓存、运行数据、.env.local 和密钥未进入普通 Git
 ```
@@ -56,12 +56,13 @@
 
 ```text
 □ Session 恢复/创建、Conversation 和 Asset 上传成功
-□ 自动路由与八模块显式入口均能提交任务
+□ 自动路由与九模块显式入口均能提交任务
 □ Task 快照、SSE、Last-Event-ID、终态回读和取消可用
 □ 刷新后能恢复当前 Session 最近的非终态任务
 □ 模块目录和 readiness 失败时显示真实降级状态并可重试
 □ mock === true 显示模拟结果；其他值不冒充真实
 □ 视觉定位、计数、分割直接显示后端 Artifact，不在浏览器重绘
+□ 灾害评估保留双时相输入并显示 overlay、受影响 mask、损伤 mask 和质量警告
 □ 开发 Header 不会发送到非 API Origin 或非受控路径
 □ Blob URL 在来源切换、卸载和失败时正确中止/释放
 ```
@@ -75,13 +76,13 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 □ 无 Worker 时 live=200、ready=503
 □ Fake Worker 不会令生产 readiness 为 200
 □ Real Worker 心跳新鲜且 runtime_mode=real
-□ 八模块类注册和主要部署文件检查通过
+□ 发布范围内模块类注册和主要部署文件检查通过
 □ verification.artifact_paths_verified=true
 □ 缺失权重、adapter、CUDA 或配置时明确失败，不回退 Fake
 □ API 进程未导入模型或初始化 CUDA
 ```
 
-`ready=200` 只证明控制面、存储、心跳、注册和部署文件检查通过，不等于八模块真实推理通过。
+`ready=200` 只证明控制面、存储、心跳、注册和部署文件检查通过，不等于任一模块真实推理通过。
 
 ## 6. 八模块浏览器真实 E2E
 
@@ -110,7 +111,7 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 - `scene_classification`：默认 `top_k=1` 与高级候选；
 - `semantic_segmentation`：索引 mask、彩色 preview 和 `segmentation_overlay`。
 
-### 6.1 灾害评估模块增量真实 E2E（代码集成后）
+### 6.1 灾害评估模块增量真实 E2E
 
 ```text
 □ image_t1/image_t2 的 Asset role、时间顺序和输入 SHA256 已记录
@@ -126,6 +127,7 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 □ SharedMLLMRuntime 证明整个进程只加载一份 Qwen 基座
 □ head checkpoint、taxonomy、damage label map、LoRA 和基础模型身份可追溯
 □ 测试事件与训练事件隔离，数据许可允许当前演示/发布用途
+□ R0 审批文件、数据 manifest 和许可记录与本轮不可变清单一致
 ```
 
 至少保存一组已知灾害、一组无实质灾害变化或低置信度样例，以及一组配准风险/能力范围外样例。
@@ -161,7 +163,7 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 ```text
 □ 最终发布介质文件清单、大小和 SHA256 已冻结
 □ 基座最终量化格式、精度和加载策略已记录
-□ 八模块统一口径的冷/热延迟、吞吐和峰值显存已测量
+□ 原八模块统一口径的冷/热延迟、吞吐和峰值显存已测量
 □ 灾害评估增量参数、head/LoRA 体积、两阶段视觉前向和峰值显存已单列测量
 □ 复合任务的调度、卸载、失败传播和峰值资源已测量
 □ 前端静态资源、Python/Node 依赖和运行数据增量已分栏统计
