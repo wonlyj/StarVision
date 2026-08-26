@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from modules.disaster_assessment.scripts.evaluate import main as evaluate_main
 from modules.disaster_assessment.scripts.train import main as train_main
 
 
@@ -44,3 +45,123 @@ def test_default_training_dry_run_needs_no_local_artifacts(
     """The common acceptance runner can call bare --dry-run."""
     assert train_main(["--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["stage"] == "heads"
+
+
+def test_evaluation_dry_run_needs_no_local_artifacts(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The common acceptance runner can inspect evaluation without data."""
+    assert evaluate_main(["--dry-run"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["module"] == "disaster_assessment"
+    assert payload["action"] == "evaluate"
+    assert payload["dry_run"] is True
+    assert payload["required_identities"] == [
+        "dataset_identity",
+        "taxonomy_id",
+        "label_map_id",
+        "model_identity",
+    ]
+
+
+def test_evaluation_rejects_dataset_identity_mismatch(
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Real evaluation cannot compare predictions from another split."""
+    references = tmp_path / "references.json"
+    predictions = tmp_path / "predictions.json"
+    output = tmp_path / "metrics.json"
+    references.write_text(
+        json.dumps({"dataset_identity": {"split_sha256": "a"}}),
+        encoding="utf-8",
+    )
+    predictions.write_text(
+        json.dumps({"dataset_identity": {"split_sha256": "b"}}),
+        encoding="utf-8",
+    )
+
+    assert evaluate_main([
+        "--references",
+        str(references),
+        "--predictions",
+        str(predictions),
+        "--output",
+        str(output),
+    ]) == 2
+    assert "dataset identity" in capsys.readouterr().err.lower()
+    assert not output.exists()
+
+
+def test_evaluation_writes_one_release_gated_document(
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Perfect fully supervised evidence passes the frozen fixture thresholds."""
+    identity = {
+        "dataset_id": "disaster-assessment-event-split-v1",
+        "split": "dev",
+        "split_sha256": "a" * 64,
+        "taxonomy_id": "starvision-disaster-hazards-v1",
+        "label_map_id": "xbd-building-damage-5class-v1",
+    }
+    references = tmp_path / "references.json"
+    predictions = tmp_path / "predictions.json"
+    resources = tmp_path / "resources.json"
+    output = tmp_path / "metrics.json"
+    references.write_text(
+        json.dumps({
+            "dataset_identity": identity,
+            "samples": [{
+                "sample_id": "sample-a",
+                "event_id": "event-a",
+                "hazard_targets": [1, 0, 0, 0, 0, 0, 0, 0],
+                "affected_mask": [[0, 1], [0, 1]],
+                "damage_mask": [[0, 1], [0, 4]],
+                "primary_hazard": "flood",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    predictions.write_text(
+        json.dumps({
+            "dataset_identity": identity,
+            "model_identity": {
+                "base_model_id": "base-sha256",
+                "head_checkpoint_id": "head-sha256",
+                "lora_adapter_id": "lora-sha256",
+            },
+            "samples": [{
+                "sample_id": "sample-a",
+                "event_id": "event-a",
+                "hazard_probabilities": [0.99, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+                "affected_mask": [[0, 1], [0, 1]],
+                "damage_mask": [[0, 1], [0, 4]],
+                "report": "Flood evidence is visible. Limits: field confirmation is required.",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    resources.write_text(
+        json.dumps({"base_model_instances": 1, "peak_vram_gb": 5.5}),
+        encoding="utf-8",
+    )
+
+    assert evaluate_main([
+        "--references",
+        str(references),
+        "--predictions",
+        str(predictions),
+        "--resource-report",
+        str(resources),
+        "--output",
+        str(output),
+    ]) == 0
+    result = json.loads(output.read_text(encoding="utf-8"))
+    terminal_result = json.loads(capsys.readouterr().out)
+
+    assert result == terminal_result
+    assert result["release_decision"] is True
+    assert result["classification"]["full_image"]["macro_f1"] == 1.0
+    assert result["affected_area"]["full_image"]["miou"] == 1.0
+    assert result["building_damage"]["full_image"]["macro_f1"] == 1.0

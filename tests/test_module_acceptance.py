@@ -208,3 +208,33 @@ def test_acceptance_runner_detects_canonical_schema_drift(tmp_path):
         if check.name == "canonical_input_schema"
     )
     assert canonical_check.status == "fail"
+
+
+def test_disaster_module_common_acceptance_runs_mock_smoke():
+    """The ninth module uses the unmodified shared acceptance runner."""
+    runner = ModuleAcceptanceRunner()
+    fixture_root = (
+        __import__("pathlib").Path(__file__).resolve().parents[1]
+        / "modules"
+        / "disaster_assessment"
+        / "tests"
+        / "fixtures"
+    )
+    smoke_input = json.loads(
+        (fixture_root / "smoke_input.json").read_text(encoding="utf-8")
+    )
+    project_root = __import__("pathlib").Path(__file__).resolve().parents[1]
+    smoke_input["image_t1"] = str(project_root / smoke_input["image_t1"])
+    smoke_input["image_t2"] = str(project_root / smoke_input["image_t2"])
+
+    report = runner.run(
+        "disaster_assessment",
+        {"mock_mode": True, "device": "cpu", "precision": "fp32"},
+        smoke_input=smoke_input,
+    )
+
+    assert report.passed
+    assert any(
+        check.name == "smoke_output_schema" and check.status == "pass"
+        for check in report.checks
+    )

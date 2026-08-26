@@ -61,6 +61,17 @@ def test_training_dry_run_reports_dispatch_plan(capsys):
     assert plan["arguments"] == ["--precision", "fp16"]
 
 
+def test_unified_training_dry_run_dispatches_disaster_assessment(capsys):
+    code = train_main(["--module", "disaster_assessment", "--dry-run"])
+
+    assert code == 0
+    plan = json.loads(capsys.readouterr().out)
+    assert plan["module"] == "disaster_assessment"
+    assert plan["script"].endswith(
+        "modules\\disaster_assessment\\scripts\\train.py"
+    )
+
+
 def test_evaluation_dry_run_supports_all_modules(capsys):
     code = evaluate_main([
         "--module",
@@ -72,7 +83,7 @@ def test_evaluation_dry_run_supports_all_modules(capsys):
 
     assert code == 0
     plans = json.loads(capsys.readouterr().out)
-    assert len(plans) == 8
+    assert len(plans) == 9
     assert all(
         plan["arguments"][-2:] == ["--dataset", "VRSBench"]
         for plan in plans
@@ -92,12 +103,27 @@ def test_evaluation_overlay_keeps_all_eight_modules(capsys):
 
     assert code == 0
     plans = json.loads(capsys.readouterr().out)
-    assert len(plans) == 8
+    assert len(plans) == 9
     assert {plan["module"] for plan in plans} >= {
         "scene_classification",
         "semantic_segmentation",
     }
     assert all(plan["arguments"][-2:] == ["--dataset", "all"] for plan in plans)
+
+
+def test_unified_evaluation_dry_run_dispatches_disaster_assessment(capsys):
+    code = evaluate_main([
+        "--module",
+        "disaster_assessment",
+        "--dry-run",
+    ])
+
+    assert code == 0
+    plans = json.loads(capsys.readouterr().out)
+    assert plans[0]["module"] == "disaster_assessment"
+    assert plans[0]["script"].endswith(
+        "modules\\disaster_assessment\\scripts\\evaluate.py"
+    )
 
 
 def test_implemented_module_script_requires_training_inputs(capsys):
