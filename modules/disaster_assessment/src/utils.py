@@ -6,6 +6,7 @@ import base64
 import io
 import json
 import math
+import re
 from pathlib import Path
 from typing import Any, Sequence
 
@@ -212,6 +213,81 @@ def ensure_report_language(report: str, language: str, handle: Any) -> str:
     return localize_generated_text(text, language, handle)
 
 
+def report_facts_are_consistent(
+    report: str,
+    *,
+    primary_hazard: str,
+) -> bool:
+    """Conservatively reject unsupported claims or a conflicting hazard."""
+    text = " ".join(str(report).split())
+    if not text:
+        return False
+    normalized = text.lower().replace("_", " ")
+    hazard_aliases = {
+        "flood": ("flood", "flooding"),
+        "wildfire": ("wildfire", "wild fire"),
+        "earthquake": ("earthquake",),
+        "storm": ("storm",),
+        "volcanic_eruption": ("volcanic eruption", "volcano"),
+        "tsunami": ("tsunami",),
+    }
+    primary_aliases = hazard_aliases.get(primary_hazard)
+    if primary_aliases is not None:
+        if not any(alias in normalized for alias in primary_aliases):
+            return False
+        for label, aliases in hazard_aliases.items():
+            if label != primary_hazard and any(
+                alias in normalized for alias in aliases
+            ):
+                return False
+
+    forbidden_patterns = (
+        r"\bcasualt(?:y|ies)\b",
+        r"\bdeaths?\b",
+        r"\bkilled\b",
+        r"\beconomic loss\b",
+        r"\bmonetary loss\b",
+        r"\brescue priorit(?:y|ies)\b",
+        r"\bevent magnitude\b",
+        r"\bdefinitely caused by\b",
+        r"\bcertainly caused by\b",
+        r"伤亡",
+        r"死亡",
+        r"经济损失",
+        r"救援优先",
+        r"震级",
+        r"风级",
+        r"唯一成因",
+        r"确定由",
+    )
+    limitation_markers = (
+        "cannot",
+        "can't",
+        "could not",
+        "do not",
+        "does not",
+        "not supported",
+        "no evidence",
+        "not infer",
+        "unknown",
+        "无法",
+        "不能",
+        "不可",
+        "不支持",
+        "无证据",
+        "未知",
+        "未提供",
+        "不应",
+        "不得",
+    )
+    sentences = re.split(r"[.!?。！？;；\n]+", normalized)
+    for sentence in sentences:
+        if any(re.search(pattern, sentence) for pattern in forbidden_patterns):
+            if not any(marker in sentence for marker in limitation_markers):
+                return False
+    return True
+
+
 __all__ = [
     "build_evidence_prompt",
     "class_statistics",
@@ -219,5 +295,6 @@ __all__ = [
     "inspect_aligned_pair",
     "probabilities_from_logits",
     "render_disaster_masks",
+    "report_facts_are_consistent",
     "select_hazards",
 ]

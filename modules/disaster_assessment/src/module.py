@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 from pathlib import Path
 from typing import Any, Dict, Mapping
 
-from PIL import Image, ImageOps
+import numpy as np
+import torch
+from PIL import Image
 
 from modules.base_module import BaseModule
 from modules.disaster_assessment.src.data import (
@@ -16,6 +19,23 @@ from modules.disaster_assessment.src.data import (
     HAZARD_LABELS,
     HAZARD_TAXONOMY_ID,
 )
+from modules.disaster_assessment.src.model import load_disaster_checkpoint
+from modules.disaster_assessment.src.utils import (
+    build_evidence_prompt,
+    class_statistics,
+    ensure_report_language,
+    inspect_aligned_pair,
+    probabilities_from_logits,
+    render_disaster_masks,
+    report_facts_are_consistent,
+    select_hazards,
+)
+from shared.generation import generate_with_model
+from shared.mllm_runtime import get_shared_mllm_handle
+from shared.vision_encoder import SharedVisionEncoder
+
+
+MODULE_ROOT = Path(__file__).resolve().parents[1]
 
 
 def _png_base64(image: Image.Image) -> str:
@@ -353,14 +373,62 @@ class DisasterAssessmentModule(BaseModule):
         "adapter": "weights/lora_adapter",
     }
 
-    def _load_model(self) -> _DeterministicMockDisasterModel:
-        """Load the explicit mock or reject unavailable production mode."""
+    def _load_model(self) -> Any:
+        """Load explicit mock or task-owned heads plus shared Qwen handles."""
         self.mock_mode = bool(self.config.get("mock_mode", False))
-        if not self.mock_mode:
-            raise RuntimeError(
-                "disaster_assessment production artifacts are not loaded"
+        self.hazard_labels = tuple(HAZARD_LABELS)
+        self.damage_labels = tuple(DAMAGE_LABELS)
+        if self.mock_mode:
+            self.vision_encoder = None
+            self.report_handle = None
+            return _DeterministicMockDisasterModel()
+
+        checkpoint = self._resolve_path(
+            self.config.get("checkpoint", self.weight_files["heads"])
+        )
+        adapter_path = self._resolve_path(
+            self.config.get("adapter_path", self.weight_files["adapter"])
+        )
+        if not checkpoint.is_file():
+            raise FileNotFoundError(
+                f"Disaster head checkpoint not found: {checkpoint}"
             )
-        return _DeterministicMockDisasterModel()
+        if not adapter_path.is_dir():
+            raise FileNotFoundError(
+                f"Disaster LoRA adapter not found: {adapter_path}"
+            )
+
+        adapter, heads, metadata = load_disaster_checkpoint(checkpoint)
+        if metadata.get("taxonomy_id") != HAZARD_TAXONOMY_ID:
+            raise ValueError("Disaster checkpoint taxonomy_id is incompatible")
+        if metadata.get("label_map_id") != DAMAGE_LABEL_MAP_ID:
+            raise ValueError("Disaster checkpoint label_map_id is incompatible")
+        self.hazard_labels = tuple(metadata["hazard_labels"])
+        self.damage_labels = tuple(metadata["damage_labels"])
+        if self.hazard_labels != HAZARD_LABELS:
+            raise ValueError("Disaster checkpoint hazard label order is incompatible")
+        if self.damage_labels != DAMAGE_LABELS:
+            raise ValueError("Disaster checkpoint damage label order is incompatible")
+
+        self.checkpoint_metadata = metadata
+        self.checkpoint_path = checkpoint
+        self.adapter_path = adapter_path
+        self.vision_encoder = SharedVisionEncoder(self._vision_encoder_config())
+        self.report_handle = get_shared_mllm_handle(
+            self.config,
+            adapter_name=str(
+                self.config.get("adapter_name", self.module_name)
+            ),
+            adapter_path=str(adapter_path),
+        )
+        bundle = torch.nn.ModuleDict(
+            {"temporal_adapter": adapter, "heads": heads}
+        )
+        bundle.to(
+            device=torch.device(self.device),
+            dtype=self._runtime_dtype(),
+        )
+        return bundle.eval()
 
     def preprocess(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Validate the aligned pair and normalize public options."""
@@ -384,29 +452,172 @@ class DisasterAssessmentModule(BaseModule):
         if not 0.0 <= threshold <= 1.0:
             raise ValueError("confidence_threshold must be between 0 and 1")
 
-        image_t1 = self._load_rgb(inputs["image_t1"])
-        image_t2 = self._load_rgb(inputs["image_t2"])
-        if image_t1.size != image_t2.size:
-            raise ValueError("temporal images must have the same dimensions")
-        width, height = image_t1.size
-        if width <= 0 or height <= 0:
-            raise ValueError("temporal images must have positive dimensions")
+        image_t1, image_t2, size, pair_difference = inspect_aligned_pair(
+            inputs["image_t1"],
+            inputs["image_t2"],
+        )
+        width, height = size
         return {
+            "image_t1_path": str(inputs["image_t1"]),
+            "image_t2_path": str(inputs["image_t2"]),
+            "image_t1": image_t1,
+            "image_t2": image_t2,
             "width": width,
             "height": height,
+            "pair_difference": pair_difference,
             "language": str(language),
             "detailed": detailed,
             "confidence_threshold": threshold,
         }
 
     def infer(self, processed_inputs: Mapping[str, Any]) -> Dict[str, Any]:
-        """Run deterministic mock inference for the contract stage."""
-        return self.model.predict(
+        """Run mock inference or shared-vision evidence plus LoRA report."""
+        if self.mock_mode:
+            return self.model.predict(
+                int(processed_inputs["width"]),
+                int(processed_inputs["height"]),
+                str(processed_inputs["language"]),
+                float(processed_inputs["confidence_threshold"]),
+            )
+
+        encoded = self.vision_encoder.encode_pair(
+            str(processed_inputs["image_t1_path"]),
+            str(processed_inputs["image_t2_path"]),
+        )
+        expected_size = (
             int(processed_inputs["width"]),
             int(processed_inputs["height"]),
-            str(processed_inputs["language"]),
+        )
+        if encoded.get("original_size_t1") != expected_size or encoded.get(
+            "original_size_t2"
+        ) != expected_size:
+            raise ValueError(
+                "shared visual encoder changed the temporal image dimensions"
+            )
+        features_t1 = encoded.get("features_t1")
+        features_t2 = encoded.get("features_t2")
+        if not isinstance(features_t1, torch.Tensor) or not isinstance(
+            features_t2,
+            torch.Tensor,
+        ):
+            raise TypeError("shared visual encoder returned no temporal tensors")
+        parameter = next(self.model.parameters())
+        features_t1 = features_t1.to(
+            device=parameter.device,
+            dtype=parameter.dtype,
+        ).unsqueeze(0)
+        features_t2 = features_t2.to(
+            device=parameter.device,
+            dtype=parameter.dtype,
+        ).unsqueeze(0)
+        grid_size = tuple(encoded.get("grid_size", ()))
+        if len(grid_size) != 2:
+            raise ValueError("shared visual encoder returned no token grid")
+
+        with torch.inference_mode():
+            adapted = self.model["temporal_adapter"](
+                features_t1,
+                features_t2,
+            )
+            head_outputs = self.model["heads"](
+                spatial_tokens=adapted["spatial_tokens"],
+                global_tokens=adapted["global_tokens"],
+                grid_size=(int(grid_size[0]), int(grid_size[1])),
+                output_size=(
+                    int(processed_inputs["height"]),
+                    int(processed_inputs["width"]),
+                ),
+            )
+
+        probabilities = probabilities_from_logits(
+            head_outputs["hazard_logits"]
+        )
+        primary_hazard, hazard_confidence, hazards = select_hazards(
+            self.hazard_labels,
+            probabilities,
             float(processed_inputs["confidence_threshold"]),
         )
+        affected = (
+            head_outputs["affected_logits"]
+            .argmax(dim=1)
+            .squeeze(0)
+            .detach()
+            .cpu()
+            .numpy()
+            .astype(np.uint8, copy=False)
+        )
+        damage = (
+            head_outputs["damage_logits"]
+            .argmax(dim=1)
+            .squeeze(0)
+            .detach()
+            .cpu()
+            .numpy()
+            .astype(np.uint8, copy=False)
+        )
+        affected_ratio = round(
+            float(np.count_nonzero(affected == 1)) / float(affected.size),
+            8,
+        )
+        damage_classes = class_statistics(damage, self.damage_labels)
+        warnings = self._quality_warnings(
+            primary_hazard=primary_hazard,
+            pair_difference=float(processed_inputs["pair_difference"]),
+        )
+        image_products = render_disaster_masks(
+            processed_inputs["image_t2"],
+            affected,
+            damage,
+        )
+        evidence_prompt = build_evidence_prompt(
+            primary_hazard=primary_hazard,
+            hazard_confidence=hazard_confidence,
+            affected_ratio=affected_ratio,
+            damage_classes=damage_classes,
+            quality_warnings=warnings,
+            detailed=bool(processed_inputs["detailed"]),
+        )
+        report = self._generate_consistent_report(
+            processed_inputs,
+            evidence_prompt,
+            primary_hazard=primary_hazard,
+        )
+        report = ensure_report_language(
+            report,
+            str(processed_inputs["language"]),
+            self.report_handle,
+        )
+        shared_mllm = self.config.get("shared_mllm", {})
+        base_model_id = (
+            str(shared_mllm.get("model_path", "shared-qwen"))
+            if isinstance(shared_mllm, Mapping)
+            else "shared-qwen"
+        )
+        return {
+            "primary_hazard": primary_hazard,
+            "hazard_confidence": hazard_confidence,
+            "hazards": hazards,
+            "taxonomy_id": str(self.checkpoint_metadata["taxonomy_id"]),
+            **image_products,
+            "mask_width": int(processed_inputs["width"]),
+            "mask_height": int(processed_inputs["height"]),
+            "affected_ratio": affected_ratio,
+            "damage_classes": damage_classes,
+            "label_map_id": str(self.checkpoint_metadata["label_map_id"]),
+            "report": report,
+            "language": str(processed_inputs["language"]),
+            "quality_warnings": warnings,
+            "evidence_consistency": True,
+            "model_identity": {
+                "base_model_id": base_model_id,
+                "head_checkpoint_id": self._file_identity(
+                    self.checkpoint_path
+                ),
+                "lora_adapter_id": self._directory_identity(
+                    self.adapter_path
+                ),
+            },
+        }
 
     def postprocess(
         self,
@@ -418,19 +629,211 @@ class DisasterAssessmentModule(BaseModule):
             raise TypeError("disaster model output must be a mapping")
         return dict(raw_outputs)
 
+    def _generate_report(
+        self,
+        processed_inputs: Mapping[str, Any],
+        evidence_prompt: str,
+    ) -> str:
+        """Render the two-image Qwen chat and decode only new report tokens."""
+        section_instruction = (
+            "Write the report with these ordered sections:\n"
+            "1. Primary assessment\n"
+            "2. Visible impact evidence\n"
+            "3. Spatial evidence and damage distribution\n"
+            "4. Uncertainty and limitations\n"
+        )
+        prompt = section_instruction + evidence_prompt
+        images = [
+            processed_inputs["image_t1"],
+            processed_inputs["image_t2"],
+        ]
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": images[0]},
+                    {"type": "image", "image": images[1]},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+        processor = self.report_handle.processor
+        template = getattr(processor, "apply_chat_template", None)
+        chat_text = (
+            str(
+                template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
+            )
+            if callable(template)
+            else "<image>\n<image>\n" + prompt
+        )
+        model_inputs = dict(
+            processor(
+                text=[chat_text],
+                images=images,
+                return_tensors="pt",
+            )
+        )
+        input_ids = model_inputs.get("input_ids")
+        input_shape = getattr(input_ids, "shape", None)
+        input_token_count = (
+            int(input_shape[-1])
+            if input_shape is not None and len(input_shape) >= 2
+            else 0
+        )
+        model_inputs.update(
+            {
+                "max_new_tokens": int(
+                    self.config.get("max_report_tokens", 256)
+                ),
+                "do_sample": False,
+            }
+        )
+        outputs = generate_with_model(
+            self.report_handle,
+            model_inputs,
+            fallback_device=self.device,
+        )
+        return self._decode_report(
+            outputs,
+            processor,
+            input_token_count=input_token_count,
+        )
+
+    def _generate_consistent_report(
+        self,
+        processed_inputs: Mapping[str, Any],
+        evidence_prompt: str,
+        *,
+        primary_hazard: str,
+    ) -> str:
+        """Generate once, retry one inconsistent report, then fail closed."""
+        report = self._generate_report(processed_inputs, evidence_prompt)
+        if report_facts_are_consistent(
+            report,
+            primary_hazard=primary_hazard,
+        ):
+            return report
+        retry_prompt = (
+            evidence_prompt
+            + "\nThe previous draft failed fact consistency. Restate only the "
+            + "provided primary hazard and visible evidence, with no unsupported "
+            + "impact claims."
+        )
+        report = self._generate_report(processed_inputs, retry_prompt)
+        if not report_facts_are_consistent(
+            report,
+            primary_hazard=primary_hazard,
+        ):
+            raise ValueError(
+                "disaster report failed fact consistency after one retry"
+            )
+        return report
+
     @staticmethod
-    def _load_rgb(value: Any) -> Image.Image:
-        """Read and EXIF-normalize a public image path."""
-        if not isinstance(value, str) or not value:
-            raise ValueError("temporal image paths must be non-empty strings")
-        path = Path(value).expanduser()
-        if not path.is_file():
-            raise FileNotFoundError(f"Image not found: {path}")
-        try:
-            with Image.open(path) as source:
-                return ImageOps.exif_transpose(source).convert("RGB").copy()
-        except (OSError, ValueError) as error:
-            raise ValueError(f"Cannot decode image '{path}': {error}") from error
+    def _decode_report(
+        outputs: Any,
+        processor: Any,
+        *,
+        input_token_count: int,
+    ) -> str:
+        """Decode a string or one generated token sequence."""
+        if isinstance(outputs, str):
+            text = outputs
+        elif isinstance(outputs, (list, tuple)) and outputs and isinstance(
+            outputs[0],
+            str,
+        ):
+            text = outputs[0]
+        else:
+            sequence = outputs[0]
+            if input_token_count:
+                sequence = sequence[input_token_count:]
+            detach = getattr(sequence, "detach", None)
+            if callable(detach):
+                sequence = detach().cpu()
+            text = processor.decode(sequence, skip_special_tokens=True)
+        normalized = " ".join(str(text).split())
+        if not normalized:
+            raise ValueError("disaster report must not be empty")
+        return normalized
+
+    def _vision_encoder_config(self) -> Dict[str, Any]:
+        """Copy task vision settings and inject normalized shared MLLM config."""
+        source = self.config.get("vision_encoder", {})
+        shared_mllm = self.config.get("shared_mllm")
+        if not isinstance(source, Mapping):
+            raise ValueError("vision_encoder configuration must be an object")
+        if not isinstance(shared_mllm, Mapping):
+            raise ValueError("shared_mllm configuration must be an object")
+        result = dict(source)
+        result["shared_mllm"] = dict(shared_mllm)
+        return result
+
+    def _runtime_dtype(self) -> torch.dtype:
+        """Select a supported task-head dtype without quantizing head tensors."""
+        precision = str(self.precision).lower()
+        supported = {
+            "fp32": torch.float32,
+            "fp16": torch.float16,
+            "bf16": torch.bfloat16,
+        }
+        if precision not in supported:
+            raise ValueError(
+                "disaster head precision must be fp32, fp16, or bf16"
+            )
+        if str(self.device).startswith("cpu"):
+            return torch.float32
+        if not str(self.device).startswith("cuda"):
+            raise ValueError("disaster head device must be cpu or cuda")
+        return supported[precision]
+
+    def _quality_warnings(
+        self,
+        *,
+        primary_hazard: str,
+        pair_difference: float,
+    ) -> list[str]:
+        """Build stable warnings from confidence and pair-quality signals."""
+        warnings = ["coarse_spatial_evidence"]
+        if primary_hazard == "other_or_unknown":
+            warnings.extend(["low_hazard_confidence", "out_of_taxonomy"])
+        warning_threshold = float(
+            self.config.get("pair_difference_warning_threshold", 0.85)
+        )
+        if pair_difference >= warning_threshold:
+            warnings.append("suspected_pair_misalignment")
+        return list(dict.fromkeys(warnings))
+
+    @staticmethod
+    def _resolve_path(value: Any) -> Path:
+        """Resolve module-owned or project-relative artifact paths."""
+        path = Path(str(value)).expanduser()
+        if path.is_absolute():
+            return path.resolve()
+        project_candidate = (Path.cwd() / path).resolve()
+        if str(path).replace("\\", "/").startswith("modules/"):
+            return project_candidate
+        module_candidate = (MODULE_ROOT / path).resolve()
+        return project_candidate if project_candidate.exists() else module_candidate
+
+    @staticmethod
+    def _file_identity(path: Path) -> str:
+        """Return a content identity without exposing a server path."""
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        return f"sha256:{digest}"
+
+    @staticmethod
+    def _directory_identity(path: Path) -> str:
+        """Hash sorted adapter files into one stable directory identity."""
+        digest = hashlib.sha256()
+        for item in sorted(candidate for candidate in path.rglob("*") if candidate.is_file()):
+            digest.update(item.relative_to(path).as_posix().encode("utf-8"))
+            digest.update(item.read_bytes())
+        return f"sha256:{digest.hexdigest()}"
 
 
 __all__ = ["DisasterAssessmentModule"]

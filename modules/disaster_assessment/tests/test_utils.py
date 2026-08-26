@@ -16,6 +16,7 @@ from modules.disaster_assessment.src.utils import (
     inspect_aligned_pair,
     probabilities_from_logits,
     render_disaster_masks,
+    report_facts_are_consistent,
     select_hazards,
 )
 
@@ -132,3 +133,19 @@ def test_report_language_uses_the_existing_handle_for_localization() -> None:
     )
 
     assert report == "检测到洪涝影响。"
+
+
+def test_report_fact_guard_rejects_claims_and_wrong_primary_hazard() -> None:
+    """Forbidden claims and a conflicting disaster label fail consistency."""
+    assert report_facts_are_consistent(
+        "Visible flood impact is present. Casualties cannot be inferred.",
+        primary_hazard="flood",
+    )
+    assert not report_facts_are_consistent(
+        "The flood caused ten casualties and major economic loss.",
+        primary_hazard="flood",
+    )
+    assert not report_facts_are_consistent(
+        "Visible wildfire impact affects the mapped area.",
+        primary_hazard="flood",
+    )

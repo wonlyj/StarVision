@@ -247,6 +247,26 @@ def test_base_session_temporarily_disables_adapter(tmp_path):
         assert session.model.active_adapter is None
 
 
+def test_disaster_visual_and_lora_sessions_load_one_base(tmp_path):
+    """Base visual extraction and disaster LoRA share one Qwen owner."""
+    backend = FakeBackend()
+    runtime = SharedMLLMRuntime(
+        MLLMRuntimeSpec.from_config(runtime_config()),
+        backend=backend,
+    )
+    disaster = runtime.handle(
+        "disaster_assessment",
+        str(tmp_path / "disaster-lora"),
+    )
+
+    with runtime.session() as visual_session:
+        assert visual_session.adapter_name is None
+    assert disaster.generate() == "disaster_assessment"
+
+    assert runtime.snapshot()["load_count"] == 1
+    assert [event[0] for event in backend.events].count("load_base") == 1
+
+
 def test_handle_translates_with_base_model_and_no_task_adapter(tmp_path):
     backend = TranslationBackend()
     runtime = SharedMLLMRuntime(
