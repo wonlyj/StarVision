@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { assetRolesFor, moduleFormFor, parametersFor } from './module-contract';
 
-describe('eight-module form contract', () => {
+describe('nine-module form contract', () => {
   it('maps temporal assets in chronological order', () => {
     expect(assetRolesFor('change_detection', ['ast_t1', 'ast_t2'])).toEqual([
       { asset_id: 'ast_t1', role: 'image_t1' },
@@ -9,7 +9,7 @@ describe('eight-module form contract', () => {
     ]);
   });
 
-  it.each(['change_detection', 'change_captioning'] as const)(
+  it.each(['change_detection', 'change_captioning', 'disaster_assessment'] as const)(
     'rejects an incomplete temporal input for %s',
     (moduleName) => {
       expect(() => assetRolesFor(moduleName, ['ast_t1'])).toThrow('需要前时相与后时相两张影像');
@@ -37,6 +37,19 @@ describe('eight-module form contract', () => {
     expect(moduleFormFor('image_captioning').defaults).toEqual({ language: 'zh', style: 'detailed' });
     expect(moduleFormFor('scene_classification').defaults).toEqual({ top_k: 1 });
     expect(moduleFormFor('semantic_segmentation').defaults).toEqual({});
+    expect(moduleFormFor('disaster_assessment')).toEqual({
+      evidenceMode: 'temporal',
+      fields: [
+        { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+        { name: 'detailed', label: '详细报告', type: 'boolean', required: false, defaultValue: true },
+        { name: 'confidence_threshold', label: '灾害置信度阈值', type: 'number', required: false, minimum: 0, maximum: 1, defaultValue: 0.5 },
+      ],
+      defaults: { language: 'zh', detailed: true, confidence_threshold: 0.5 },
+    });
+    expect(assetRolesFor('disaster_assessment', ['before', 'after'])).toEqual([
+      { asset_id: 'before', role: 'image_t1' },
+      { asset_id: 'after', role: 'image_t2' },
+    ]);
   });
 
   it('exposes backend field types, enums and numeric ranges', () => {

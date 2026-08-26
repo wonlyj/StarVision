@@ -52,6 +52,7 @@ export const quickModuleEntries: QuickModuleEntry[] = [
   { module: 'object_counting', label: '目标计数', detail: '框选并统计目标' },
   { module: 'scene_classification', label: '场景分类', detail: '识别影像场景' },
   { module: 'semantic_segmentation', label: '语义分割', detail: '分割影像地物' },
+  { module: 'disaster_assessment', label: '灾害评估', detail: '识别灾种、影响范围与损伤证据' },
 ];
 
 export const additionalModules: ModuleName[] = [

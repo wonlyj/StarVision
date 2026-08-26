@@ -18,13 +18,14 @@ describe('DashboardSidebar module shortcuts', () => {
     ['object_counting', '目标计数'],
     ['scene_classification', '场景分类'],
     ['semantic_segmentation', '语义分割'],
+    ['disaster_assessment', '灾害评估'],
   ] as const;
 
-  it('keeps the eight-module navigation instead of legacy simulated task progress', () => {
+  it('keeps the nine-module navigation instead of legacy simulated task progress', () => {
     render(<DashboardSidebar />);
 
     const moduleButtons = shortcuts.map(([, label]) => screen.getByRole('button', { name: `选择${label}模块` }));
-    expect(moduleButtons).toHaveLength(8);
+    expect(moduleButtons).toHaveLength(9);
     expect(screen.getByRole('button', { name: '新建遥感任务' })).not.toBe(moduleButtons[0]);
     expect(screen.queryByText('68%')).toBeNull();
     expect(screen.queryByText(/^运行中 ·/)).toBeNull();
@@ -54,6 +55,7 @@ describe('DashboardSidebar module shortcuts', () => {
       ['目标计数', 'shortcut-object-counting.svg'],
       ['场景分类', 'shortcut-scene-classification.svg'],
       ['语义分割', 'shortcut-semantic-segmentation.svg'],
+      ['灾害评估', 'shortcut-disaster-assessment.svg'],
     ] as const;
 
     const sources = expectedIcons.map(([label, filename]) => {
@@ -62,12 +64,12 @@ describe('DashboardSidebar module shortcuts', () => {
       return icon?.getAttribute('src');
     });
 
-    expect(new Set(sources).size).toBe(8);
+    expect(new Set(sources).size).toBe(9);
     expect(container.querySelector('.scene-icon--count')).toBeNull();
     expect(container.querySelector('.scene-icon--vqa')).toBeNull();
   });
 
-  it('keeps all eight shortcuts in a keyboard-accessible three-card scroll viewport', () => {
+  it('keeps all nine shortcuts in a keyboard-accessible three-card scroll viewport', () => {
     const { container } = render(<DashboardSidebar />);
     const navigation = screen.getByRole('navigation', { name: '模块快捷入口' });
 
@@ -75,7 +77,7 @@ describe('DashboardSidebar module shortcuts', () => {
     expect(navigation.getAttribute('tabindex')).toBe('0');
     expect(navigation.getAttribute('data-visible-entries')).toBe('3');
     expect(navigation.getAttribute('style')).toBeNull();
-    expect(navigation.querySelectorAll('button.scene-entry')).toHaveLength(8);
+    expect(navigation.querySelectorAll('button.scene-entry')).toHaveLength(9);
 
     const scrollRule = appStyles.match(/\.scene-entry-scroll\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(scrollRule).toMatch(/max-height:\s*234px/);

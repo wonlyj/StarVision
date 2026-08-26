@@ -16,7 +16,7 @@ export interface TaskContentProps {
   onNewTask?: () => void;
 }
 
-const moduleNames = new Set<ModuleName>(['change_detection', 'change_captioning', 'image_captioning', 'visual_qa', 'visual_grounding', 'object_counting', 'scene_classification', 'semantic_segmentation']);
+const moduleNames = new Set<ModuleName>(['change_detection', 'change_captioning', 'image_captioning', 'visual_qa', 'visual_grounding', 'object_counting', 'scene_classification', 'semantic_segmentation', 'disaster_assessment']);
 
 const executionStages = [
   { label: '接收任务', stage: 'received' },

@@ -86,6 +86,7 @@ const moduleIconFor: Record<ModuleName, string> = {
   object_counting: localAssets.shortcutObjectCounting,
   scene_classification: localAssets.shortcutSceneClassification,
   semantic_segmentation: localAssets.shortcutSemanticSegmentation,
+  disaster_assessment: localAssets.shortcutDisasterAssessment,
 };
 
 export function formatRecentTaskTime(value: string, timeZone?: string): string {

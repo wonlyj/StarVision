@@ -42,10 +42,10 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.queryByText('服务已连接')).toBeNull();
   });
 
-  it('lists all eight supported modules in the evidence note', () => {
+  it('lists all nine supported modules in the evidence note', () => {
     render(<HomeArtboard onSubmitTask={vi.fn()} />);
 
-    expect(screen.getByText('支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割')).toBeTruthy();
+    expect(screen.getByText('支持：变化检测 · 变化描述 · 影像描述 · 视觉问答 · 视觉定位 · 目标计数 · 场景分类 · 语义分割 · 灾害评估')).toBeTruthy();
   });
 
   it('opens in automatic routing and appends a second automatic upload without changing the display to explicit temporal mode', () => {
@@ -542,11 +542,11 @@ describe('HomeArtboard module task construction', () => {
     expect(screen.getByRole('textbox', { name: '遥感任务描述' })).toBeTruthy();
   });
 
-  it('shows eight explicit modules and presets the count shortcut to object_counting', () => {
+  it('shows nine explicit modules and presets the count shortcut to object_counting', () => {
     const { container } = render(<HomeArtboard onSubmitTask={vi.fn()} />);
 
     const moduleSelect = container.querySelector<HTMLSelectElement>('select[name="module"]')!;
-    expect([...moduleSelect.options].filter((option) => option.value !== 'auto')).toHaveLength(8);
+    expect([...moduleSelect.options].filter((option) => option.value !== 'auto')).toHaveLength(9);
 
     fireEvent.click(container.querySelectorAll<HTMLButtonElement>('.capability-card')[2]);
     expect(moduleSelect.value).toBe('object_counting');

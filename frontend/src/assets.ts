@@ -13,6 +13,7 @@ export const localAssets = {
   shortcutObjectCounting: `${source}/shortcut-object-counting.svg`,
   shortcutSceneClassification: `${source}/shortcut-scene-classification.svg`,
   shortcutSemanticSegmentation: `${source}/shortcut-semantic-segmentation.svg`,
+  shortcutDisasterAssessment: `${source}/shortcut-disaster-assessment.svg`,
   heroSatellite: `${source}/hero-satellite.png`,
   topography: `${source}/topography.png`,
   target: `${source}/target.png`,

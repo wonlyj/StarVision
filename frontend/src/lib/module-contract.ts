@@ -9,7 +9,8 @@ export type ModuleName =
   | 'visual_grounding'
   | 'object_counting'
   | 'scene_classification'
-  | 'semantic_segmentation';
+  | 'semantic_segmentation'
+  | 'disaster_assessment';
 
 export type EvidenceMode = 'single' | 'temporal';
 
@@ -85,6 +86,15 @@ const moduleForms: Record<ModuleName, ModuleForm> = {
     evidenceMode: 'single',
     fields: [],
     defaults: {},
+  },
+  disaster_assessment: {
+    evidenceMode: 'temporal',
+    fields: [
+      { name: 'language', label: '输出语言', type: 'string', required: false, enum: ['zh', 'en'], defaultValue: 'zh' },
+      { name: 'detailed', label: '详细报告', type: 'boolean', required: false, defaultValue: true },
+      { name: 'confidence_threshold', label: '灾害置信度阈值', type: 'number', required: false, minimum: 0, maximum: 1, defaultValue: 0.5 },
+    ],
+    defaults: { language: 'zh', detailed: true, confidence_threshold: 0.5 },
   },
 };
 

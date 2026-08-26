@@ -35,7 +35,7 @@ describe('home task configuration', () => {
     ]);
   });
 
-  it('defines the ordered labels and details for all eight module shortcuts', () => {
+  it('defines the ordered labels and details for all nine module shortcuts', () => {
     expect(quickModuleEntries).toEqual([
       { module: 'change_detection', label: '变化检测', detail: '检测双时相变化' },
       { module: 'change_captioning', label: '变化描述', detail: '描述双时相变化' },
@@ -45,6 +45,7 @@ describe('home task configuration', () => {
       { module: 'object_counting', label: '目标计数', detail: '框选并统计目标' },
       { module: 'scene_classification', label: '场景分类', detail: '识别影像场景' },
       { module: 'semantic_segmentation', label: '语义分割', detail: '分割影像地物' },
+      { module: 'disaster_assessment', label: '灾害评估', detail: '识别灾种、影响范围与损伤证据' },
     ]);
   });
 
