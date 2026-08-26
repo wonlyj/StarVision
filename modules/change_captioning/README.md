@@ -137,12 +137,6 @@ round-two wrapper so candidate, seed, data, config, and evidence identity are
 validated. Legacy training keeps changed oversampling disabled unless
 `--changed-pair-weight` is explicitly supplied.
 
-Prepared JSONL files may use absolute image paths, or paths relative to one
-portable dataset root. For relative paths, pass `--image-root` so the training
-collator resolves every image beneath that root; paths that escape the root are
-rejected. This lets a dataset bundle move between machines without rewriting
-its JSONL annotations.
-
 ## Evaluation
 
 Evaluate generated predictions against references:
