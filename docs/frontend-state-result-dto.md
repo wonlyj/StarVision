@@ -1,8 +1,11 @@
 # StarVision 前端状态与结果合同
 
-> 状态日期：2026-08-17
+> 状态日期：2026-08-26
 > 范围：记录当前已经实现的浏览器状态、任务结果和 Artifact 消费边界。HTTP 字段以
 > `backend/openapi-v1.json` 为唯一版本化事实源；本文件不复制完整 OpenAPI Schema。
+
+原有八模块仍是当前浏览器实现事实。`disaster_assessment` 的目标 DTO 已在本文追加冻结，但在
+前端 `ModuleName`、后端目录和 OpenAPI 落地前属于设计合同，不属于当前可调用能力。
 
 ## 1. 当前实现状态
 
@@ -68,9 +71,68 @@
 | `object_counting` | `counting_overlay` | 直接显示后端带框原图，结构化数量只用于解释 |
 | `semantic_segmentation` | `segmentation_overlay`，可选 `segmentation_preview` | 直接显示彩色结果；索引 mask 仅用于下载/机器处理 |
 | `change_detection` | `change_mask` | 与双时相输入对照展示，保持独立合同 |
+| `disaster_assessment`（设计） | `disaster_assessment_overlay`；另有 `disaster_affected_mask`、`disaster_damage_mask` | 同时保留前/后时相输入，主要显示证据叠加图；两张索引 mask 通过受控 URL 查看/下载 |
 
 相对 `download_url` 必须基于配置的 API Origin 解析。开发 Header 模式只允许配置 API Origin
 下的 Asset 预览与 Artifact 内容路径；来源切换或组件卸载必须中止请求并释放 Blob URL。
+
+### 4.1 灾害评估目标结果 DTO
+
+后端实现后，浏览器可见结果目标形态如下。Base64 和服务器路径不得出现在该 DTO 中：
+
+```json
+{
+  "module_name": "disaster_assessment",
+  "status": "success",
+  "summary": "检测到洪涝影响，并生成区域级证据。",
+  "data": {
+    "primary_hazard": "flood",
+    "hazard_confidence": 0.91,
+    "hazards": [
+      {"label": "flood", "confidence": 0.91, "detected": true}
+    ],
+    "taxonomy_id": "starvision-disaster-hazards-v1",
+    "affected_ratio": 0.25,
+    "damage_classes": [
+      {"class_id": 4, "label": "destroyed", "pixel_count": 8, "ratio": 0.02}
+    ],
+    "label_map_id": "xbd-building-damage-5class-v1",
+    "report": "检测到洪涝影响；空间证据为粗粒度结果。",
+    "language": "zh",
+    "quality_warnings": ["coarse_spatial_evidence"],
+    "evidence_consistency": true,
+    "model_identity": {
+      "base_model_id": "shared-qwen-base-id",
+      "head_checkpoint_id": "disaster-head-id",
+      "lora_adapter_id": "disaster-lora-id"
+    }
+  },
+  "artifacts": [
+    {
+      "artifact_id": "affected-id",
+      "kind": "disaster_affected_mask",
+      "media_type": "image/png",
+      "download_url": "/api/v1/artifacts/affected-id/content"
+    },
+    {
+      "artifact_id": "damage-id",
+      "kind": "disaster_damage_mask",
+      "media_type": "image/png",
+      "download_url": "/api/v1/artifacts/damage-id/content"
+    },
+    {
+      "artifact_id": "overlay-id",
+      "kind": "disaster_assessment_overlay",
+      "media_type": "image/png",
+      "download_url": "/api/v1/artifacts/overlay-id/content"
+    }
+  ]
+}
+```
+
+目标前端 presentation 需要独立保存 `affectedMaskUrl`、`damageMaskUrl` 和主要
+`resultImageUrl`，并把 `quality_warnings` 显式展示为能力限制。不得把 unknown 隐藏为一个确定灾种，
+也不得在浏览器根据类别概率自行生成空间标注。
 
 ## 5. 结果来源与错误
 
@@ -101,11 +163,17 @@
 3. HTTPS、Secure Cookie、Origin/Host、反向代理和 SSE 透传验证；
 4. 系统级冷启动、延迟、峰值显存、存储增长和发布包大小测量。
 
+灾害评估进入发布范围时，还必须单独完成共享 Qwen 单实例证明、head/LoRA 身份校验、双时相
+Asset role、三个受控 Artifact、unknown/质量警告展示和事件隔离真实样例 E2E。文档 DTO 通过不等于
+模块已经产品化。
+
 ## 8. 相关事实源
 
 - `backend/openapi-v1.json`
 - `docs/api-request-mapping.md`
 - `docs/runtime-visualization-and-color-filtering.md`
+- `docs/schemas/disaster-assessment.md`
+- `docs/modules/disaster-assessment.md`
 - `frontend/README.md`
 - `frontend/联调指南.md`
 - `frontend/src/lib/api.ts`

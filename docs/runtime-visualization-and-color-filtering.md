@@ -1,10 +1,11 @@
 # 运行时可视化与颜色条件设计
 
-本文记录 2026-08 的三个用户可见运行时增强。模块 JSON Schema 是字段事实源，Web 前端以
+本文记录 2026-08 的用户可见运行时增强。模块 JSON Schema 是字段事实源，Web 前端以
 `backend/openapi-v1.json` 和 `/api/v1/modules` 返回的能力目录为准。
 
 截至 2026-08-17，PR #48 前端已按本约定直接显示受控 Artifact，并对跨 Origin URL、开发
 Session Header 和 Blob URL 生命周期进行校验；浏览器未恢复定位框、计数框或分割掩膜重绘。
+2026-08-26 新增的灾害评估内容是设计合同，尚未进入当前 OpenAPI 或前端实现。
 
 ## 变化检测
 
@@ -99,6 +100,25 @@ Worker 分别将三者外置为 `segmentation_mask`、`segmentation_preview` 和
 模式绘制水平矩形；`oriented` 模式会使用输出的 `angle` 绘制旋转矩形。坐标字段是机器可读事实源，
 标注图只用于展示。
 
+## 灾害评估（设计合同）
+
+`disaster_assessment` 计划同时生成三张 PNG：
+
+- `affected_mask_png_base64`：0/1 无损受影响区域索引掩膜；
+- `damage_mask_png_base64`：0–4 无损建筑损伤等级索引掩膜；
+- `overlay_png_base64`：后时相影像与灾害证据颜色图的主要展示叠加图。
+
+Worker 接入后必须分别外置为 `disaster_affected_mask`、`disaster_damage_mask` 和
+`disaster_assessment_overlay`。前两者用于下载、核查和机器处理，第三个用于主要结果展示。
+彩色叠加图不得代替索引 mask 参与 mIoU、Dice 或损伤等级指标计算。
+
+前端目标布局保留前、后时相两张输入，再显示一个主要证据叠加图；两张索引 mask 通过受控 URL
+查看或下载。`quality_warnings` 中的 `coarse_spatial_evidence` 等限制必须与图像同时可见，不能
+因为有彩色叠加图就暗示测绘级精度。
+
+三个 Artifact kind 目前只在文档中冻结。后端外置、Session 权限校验、OpenAPI 快照和前端安全
+URL 测试全部完成前，本节不能作为运行时能力证明。
+
 ## 前端消费规则
 
 模块产生的 Base64 只存在于 Worker 内部边界。后端会持久化 PNG，并从任务 JSON 和 SSE 中删除
@@ -119,5 +139,6 @@ Base64。前端应读取每个步骤结果中的：
 前端根据 `kind` 选择主要展示图，并保留坐标、计数、类别统计和置信度等结构化数据。
 
 这是强制的职责边界：`visual_grounding`、`object_counting` 和 `semantic_segmentation` 的最终
-可视化均由模块生成并由后端保存为 Artifact。前端只负责读取 `download_url` 和显示图像，禁止
+可视化均由模块生成并由后端保存为 Artifact；灾害评估接入后遵循同一边界。前端只负责读取
+`download_url` 和显示图像，禁止
 依据 `bbox`、`detection_details` 或类别索引掩膜自行绘制定位框、计数框或分割着色结果。

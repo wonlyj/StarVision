@@ -1,11 +1,13 @@
 # StarVision 系统集成与发布验收清单
 
-> 版本：v1.0
-> 状态日期：2026-08-17
-> 适用范围：前端、后端、调度中心、Real Worker 与八模块完成代码集成后的系统级验收。
+> 版本：v1.1
+> 状态日期：2026-08-26
+> 适用范围：前端、后端、调度中心、Real Worker 与原有八模块的系统级验收；并追加
+> `disaster_assessment` 完成代码集成后必须执行的增量门禁。
 
 本清单不替代 `compliance-checklist.md` 的模块提交检查，也不替代各模块训练和默认路径真实验收。
 “自动化通过”“Fake Worker 闭环”“Real Worker 就绪”和“八模块真实 E2E”必须分别记录。
+灾害评估的设计文档、Schema 或 mock 通过不能计入原八模块真实 E2E，也不能证明第九模块就绪。
 
 ## 1. 代码与合同身份
 
@@ -15,6 +17,7 @@
 □ backend/openapi-v1.json 与运行时 OpenAPI 一致
 □ 前端只消费版本化 REST/SSE，不直接导入 Agent 或模块
 □ 八模块能力目录版本与前端公开参数映射一致
+□ 灾害评估进入实现后，模块 Schema、Web 参数和三个 Artifact kind 与冻结设计合同一致
 □ 模型、adapter、checkpoint、配置和审批 SHA256 属于同一受控发布
 □ 数据集、权重、缓存、运行数据、.env.local 和密钥未进入普通 Git
 ```
@@ -107,6 +110,27 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 - `scene_classification`：默认 `top_k=1` 与高级候选；
 - `semantic_segmentation`：索引 mask、彩色 preview 和 `segmentation_overlay`。
 
+### 6.1 灾害评估模块增量真实 E2E（代码集成后）
+
+```text
+□ image_t1/image_t2 的 Asset role、时间顺序和输入 SHA256 已记录
+□ 两期影像覆盖同一区域、尺寸一致且通过配准质量检查
+□ primary_hazard、hazards、taxonomy_id 和 unknown 阈值行为符合 Schema
+□ affected_ratio 与 disaster_affected_mask 像素统计一致
+□ damage_classes 与 disaster_damage_mask 类别统计一致
+□ disaster_assessment_overlay、两张索引 mask 均为 Session 保护 Artifact
+□ 浏览器可同时查看前时相、后时相和主要灾害证据叠加图
+□ report 的实际语言、灾种、比例和损伤等级与结构化证据一致
+□ 低置信度、疑似未配准、粗粒度证据和能力范围外警告可见
+□ 报告不包含伤亡、经济损失、灾害等级、救援建议或唯一成因等越界结论
+□ SharedMLLMRuntime 证明整个进程只加载一份 Qwen 基座
+□ head checkpoint、taxonomy、damage label map、LoRA 和基础模型身份可追溯
+□ 测试事件与训练事件隔离，数据许可允许当前演示/发布用途
+```
+
+至少保存一组已知灾害、一组无实质灾害变化或低置信度样例，以及一组配准风险/能力范围外样例。
+若建筑损伤像素监督或许可证未闭环，必须把该分支标记为 `NOT READY`，不能用全背景掩膜替代。
+
 ## 7. 故障与恢复
 
 ```text
@@ -138,6 +162,7 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 □ 最终发布介质文件清单、大小和 SHA256 已冻结
 □ 基座最终量化格式、精度和加载策略已记录
 □ 八模块统一口径的冷/热延迟、吞吐和峰值显存已测量
+□ 灾害评估增量参数、head/LoRA 体积、两阶段视觉前向和峰值显存已单列测量
 □ 复合任务的调度、卸载、失败传播和峰值资源已测量
 □ 前端静态资源、Python/Node 依赖和运行数据增量已分栏统计
 □ 官方指标、训练交付完整 val、本机部署测评和系统 E2E 未混报
@@ -153,6 +178,7 @@ Fake Worker 通过只证明浏览器—API—任务—SSE—Artifact 软件闭�
 Fake 浏览器闭环：PASS / FAIL / NOT RUN
 Real Worker readiness：PASS / FAIL / NOT RUN
 八模块真实 E2E：PASS / PARTIAL / FAIL / NOT RUN
+灾害评估增量 E2E：PASS / PARTIAL / FAIL / NOT RUN / OUT OF SCOPE
 资源测量：COMPLETE / PARTIAL / NOT RUN
 阻断项：
 非阻断待办：
@@ -162,3 +188,7 @@ Real Worker readiness：PASS / FAIL / NOT RUN
 
 只有自动化、Real Worker、八模块真实 E2E、资源与生产部署门禁均有可追溯证据时，才能声明
 系统完成最终生产/比赛发布验收。
+
+若发布范围包含 `disaster_assessment`，还必须同时满足 6.1 的数据、模型身份、三类 Artifact、
+报告事实一致性和单 Qwen 资源门禁；否则发布结论必须明确写为“原八模块范围”，不能笼统称为
+九模块全部完成。
