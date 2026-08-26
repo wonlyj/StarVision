@@ -1,0 +1,5 @@
+{
+  "image_t1": "modules/disaster_assessment/tests/fixtures/before.ppm",
+  "image_t2": "modules/disaster_assessment/tests/fixtures/after.ppm",
+  "language": "zh"
+}
