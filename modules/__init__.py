@@ -44,6 +44,10 @@ MODULE_SPECS: Dict[str, Tuple[str, str]] = {
         "modules.semantic_segmentation.src.module",
         "SemanticSegmentationModule",
     ),
+    "disaster_assessment": (
+        "modules.disaster_assessment.src.module",
+        "DisasterAssessmentModule",
+    ),
 }
 
 

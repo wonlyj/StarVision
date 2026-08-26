@@ -108,6 +108,28 @@ modules:
     device: "cuda:0"
     precision: "bf16"
 
+  disaster_assessment:
+    enabled: true
+    mock_mode: false
+    checkpoint: "modules/disaster_assessment/weights/disaster_heads.pth"
+    adapter_name: "disaster_assessment"
+    adapter_path: "modules/disaster_assessment/weights/lora_adapter"
+    device: "cuda:0"
+    precision: "bf16"
+    confidence_threshold: 0.5
+    detailed: true
+    max_report_tokens: 256
+    pair_difference_warning_threshold: 0.85
+    temporal_adapter:
+      hidden_dim: 256
+      num_heads: 4
+      num_queries: 4
+      dropout: 0.0
+    vision_encoder:
+      type: "shared_mllm"
+      feature_dim: 1024
+      projection: "adaptive_avg_pool"
+
 # ──── 数据集路径（根据实际情况修改）────
 datasets:
   levir_mci_path: "datasets/LEVIR-MCI/"
@@ -129,3 +151,4 @@ evaluation:
     object_counting: ["accuracy", "mae", "rmse"]
     scene_classification: ["accuracy", "top5_accuracy", "macro_f1"]
     semantic_segmentation: ["miou", "pixel_accuracy", "per_class_iou"]
+    disaster_assessment: ["macro_f1", "ece", "affected_miou", "affected_dice", "damage_macro_f1", "damage_miou", "fact_consistency", "forbidden_claim_rate"]

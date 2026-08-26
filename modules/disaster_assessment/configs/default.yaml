@@ -1,0 +1,19 @@
+device: cuda:0
+precision: bf16
+mock_mode: false
+checkpoint: weights/disaster_heads.pth
+adapter_name: disaster_assessment
+adapter_path: weights/lora_adapter
+confidence_threshold: 0.5
+detailed: true
+max_report_tokens: 256
+pair_difference_warning_threshold: 0.85
+temporal_adapter:
+  hidden_dim: 256
+  num_heads: 4
+  num_queries: 4
+  dropout: 0.0
+vision_encoder:
+  type: shared_mllm
+  feature_dim: 1024
+  projection: adaptive_avg_pool

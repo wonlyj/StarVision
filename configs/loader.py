@@ -113,14 +113,14 @@ def build_module_configs(
             system.get("precision", "fp16"),
         )
         module_config["shared_mllm"] = deepcopy(shared_mllm)
-        if module_name == "visual_grounding":
+        if module_name in {"visual_grounding", "disaster_assessment"}:
             vision_encoder = module_config.setdefault(
                 "vision_encoder",
                 {},
             )
             if not isinstance(vision_encoder, MutableMapping):
                 raise ConfigError(
-                    "modules.visual_grounding.vision_encoder "
+                    f"modules.{module_name}.vision_encoder "
                     "must be an object"
                 )
             vision_encoder["shared_mllm"] = deepcopy(shared_mllm)
@@ -298,11 +298,11 @@ def _validate_config(config: Mapping[str, Any]) -> None:
             raise ConfigError(
                 f"modules.{module_name}.mock_mode must be boolean"
             )
-        if module_name == "visual_grounding":
+        if module_name in {"visual_grounding", "disaster_assessment"}:
             vision_encoder = module_config.get("vision_encoder", {})
             if not isinstance(vision_encoder, Mapping):
                 raise ConfigError(
-                    "modules.visual_grounding.vision_encoder "
+                    f"modules.{module_name}.vision_encoder "
                     "must be an object"
                 )
             feature_dim = vision_encoder.get("feature_dim")
@@ -312,9 +312,12 @@ def _validate_config(config: Mapping[str, Any]) -> None:
                 or feature_dim <= 0
             ):
                 raise ConfigError(
-                    "modules.visual_grounding.vision_encoder.feature_dim "
+                    f"modules.{module_name}.vision_encoder.feature_dim "
                     "must be a positive integer"
                 )
+        if module_name == "visual_grounding":
+            vision_encoder = module_config.get("vision_encoder", {})
+            feature_dim = vision_encoder.get("feature_dim")
             head_feature_dim = module_config.get(
                 "visual_feature_dim",
                 feature_dim,
@@ -323,6 +326,17 @@ def _validate_config(config: Mapping[str, Any]) -> None:
                 raise ConfigError(
                     "modules.visual_grounding.visual_feature_dim must "
                     "match vision_encoder.feature_dim"
+                )
+        if module_name == "disaster_assessment":
+            threshold = module_config.get("confidence_threshold", 0.5)
+            if (
+                isinstance(threshold, bool)
+                or not isinstance(threshold, (int, float))
+                or not 0.0 <= float(threshold) <= 1.0
+            ):
+                raise ConfigError(
+                    "modules.disaster_assessment.confidence_threshold "
+                    "must be a number between 0 and 1"
                 )
 
 

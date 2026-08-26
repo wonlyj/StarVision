@@ -91,6 +91,12 @@ def test_module_configs_include_shared_mllm_runtime():
         grounding["vision_encoder"]["feature_dim"]
     )
     assert grounding["precision"] == "fp32"
+    disaster = module_configs["disaster_assessment"]
+    assert disaster["shared_mllm"] == (
+        disaster["vision_encoder"]["shared_mllm"]
+    )
+    assert disaster["vision_encoder"]["type"] == "shared_mllm"
+    assert disaster["vision_encoder"]["feature_dim"] == 1024
 
 
 def test_module_config_cannot_override_shared_base_runtime():
@@ -166,6 +172,22 @@ def test_invalid_override_and_config_are_rejected():
         load_config(
             overrides=[
                 "modules.visual_grounding.visual_feature_dim=512"
+            ],
+            environ={},
+        )
+
+    with pytest.raises(ConfigError, match="confidence_threshold"):
+        load_config(
+            overrides=[
+                "modules.disaster_assessment.confidence_threshold=1.1"
+            ],
+            environ={},
+        )
+
+    with pytest.raises(ConfigError, match="feature_dim"):
+        load_config(
+            overrides=[
+                "modules.disaster_assessment.vision_encoder.feature_dim=0"
             ],
             environ={},
         )

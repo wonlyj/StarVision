@@ -33,6 +33,9 @@ data/
 
 # ──── 训练输出 ────
 outputs/
+!modules/*/outputs/
+modules/*/outputs/*
+!modules/*/outputs/.gitkeep
 runs/
 wandb/
 checkpoints/

@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from modules import register_all_modules
+from modules import MODULE_SPECS, register_all_modules
 from modules.base_module import BaseModule
 from orchestrator.src.tool_registry import ToolRegistry
 
@@ -26,6 +26,13 @@ class FakeModule(BaseModule):
 
     def postprocess(self, raw_outputs, inputs):
         return {}
+
+
+def test_disaster_assessment_is_discoverable():
+    assert MODULE_SPECS["disaster_assessment"] == (
+        "modules.disaster_assessment.src.module",
+        "DisasterAssessmentModule",
+    )
 
 
 def test_dynamic_registration_loads_available_enabled_module(monkeypatch):
