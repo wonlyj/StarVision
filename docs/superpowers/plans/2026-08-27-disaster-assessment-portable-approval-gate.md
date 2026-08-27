@@ -39,5 +39,5 @@
 **Files:** no production files beyond Tasks 1-2.
 
 - [x] Run `pytest modules/disaster_assessment/tests tests/test_training_package_archive_support.py -q --basetemp .pytest-tmp -p no:cacheprovider`.
-- [ ] Run `git diff --check`, commit the complete change on `codex/disaster-assessment-mllm`, and push that branch only.
-- [ ] Confirm the remote branch has the new commit and that `main` was not changed.
+- [x] Run `git diff --check`, commit the complete change on `codex/disaster-assessment-mllm`, and push that branch only.
+- [x] Confirm the remote branch has the new commit and that `main` was not changed.
