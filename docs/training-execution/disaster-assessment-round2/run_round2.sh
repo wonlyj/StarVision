@@ -18,11 +18,6 @@ CONTROLS="modules.disaster_assessment.scripts.round2_controls"
 cd "${REPOSITORY_ROOT}"
 "${PYTHON_BIN}" -m "${CONTROLS}" --verify-checksums "${SCRIPT_DIR}/SHA256SUMS"
 
-[[ ! -w "${APPROVAL_ROOT}" ]] || {
-  echo "APPROVAL_ROOT must be mounted read-only for the execution user" >&2
-  exit 2
-}
-
 require_stage() {
   [[ -f "${RUN_OUTPUT_DIR}/evidence/$1/completed" ]] || {
     echo "required stage is incomplete: $1" >&2

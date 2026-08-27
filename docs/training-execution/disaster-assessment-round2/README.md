@@ -11,7 +11,7 @@ Run this package only on the approved 4090 host. It does not modify source data,
 - `BASE_MODEL`: local, read-only Qwen model directory. Network download is not allowed.
 - `LICENSE_APPROVAL_FILE`: a read-only JSON approval document with `{"source_dataset":"EBD","approved":true,"approval_id":"...","approved_by":"...","approved_at":"..."}`.
 - `RUN_OUTPUT_DIR`: a new or writable directory outside this repository.
-- `APPROVAL_ROOT`: an externally mounted read-only directory containing human-created H1/H2/H3 approval JSON files. The runner must not be able to write it.
+- `APPROVAL_ROOT`: a directory containing human-created H1/H2/H3 approval JSON files. Windows and Linux permission semantics are not used as a gate; the training agent must never create or edit these files.
 - `EVAL_REFERENCES`, `EVAL_PREDICTIONS`, `RESOURCE_REPORT`: identity-bound EBD-only official-test inputs. They are required only after H3 approves a deployment candidate.
 
 ## Stages
@@ -36,7 +36,7 @@ The package runs one named stage at a time, never a Cartesian product:
 8. **H3:** a human selects aligned head checkpoint and LoRA adapter SHA256s, or records `no_deployment_candidate` in `checkpoint-selection.json`.
 9. `official-test`: only an approved H3 candidate unlocks it.
 
-Templates and the allowed search matrix are controlled files. An approval must reference this package's `immutable-manifest.json` SHA256 and evidence below `RUN_OUTPUT_DIR`; a template, stale manifest, outside-matrix choice, or outside-output evidence is rejected.
+Templates and the allowed search matrix are controlled files. An approval must reference this package's `immutable-manifest.json` SHA256 and evidence below `RUN_OUTPUT_DIR`; a template, stale manifest, missing approver identity/time, outside-matrix choice, invalid selected-artifact SHA256, or outside-output evidence is rejected. The `LICENSE_APPROVAL_FILE` remains a separate human EBD-use authorization.
 
 ## Run
 

@@ -13,12 +13,12 @@
   ],
   "files": {
     "README.md": {
-      "size_bytes": 4478,
-      "sha256": "7770e7a9dd75c7ef43e85d0e14caf95ee966c75de7ad377ddc2cb905bcc63461"
+      "size_bytes": 4670,
+      "sha256": "3ac7808a9081b0ef1f993b9cc5b9282a5ffc121807826200d5885dcc8c489823"
     },
     "agent-prompt.md": {
-      "size_bytes": 1189,
-      "sha256": "dcdeb2658252e48dfe40a9cbfb1bb5de581f1c597c8ca4b1ddf9b97921c5e629"
+      "size_bytes": 1221,
+      "sha256": "a3ad8d61ea90a7dd2c72cb75ade9f7101cf1c36097bfeef4ee50cd7bc060db93"
     },
     "machine-constraints.md": {
       "size_bytes": 892,
@@ -33,8 +33,8 @@
       "sha256": "2ea7688d1a6c4fa2186b28d208e55fc16d7a420edf279fba797306a979456d4f"
     },
     "run_round2.sh": {
-      "size_bytes": 6585,
-      "sha256": "cd0239eac3d95e88259aa3e30f6a81a8884594db093d869b2c2b485f0df9161b"
+      "size_bytes": 6462,
+      "sha256": "8e0e88717cbd70305969635c826b529a6ec14b4582ebb5ede0895465393be801"
     },
     "search-space.yaml": {
       "size_bytes": 525,

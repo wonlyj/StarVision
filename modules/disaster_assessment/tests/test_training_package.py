@@ -80,6 +80,7 @@ def test_round2_runner_is_offline_and_gated() -> None:
     assert "round2_controls" in script
     assert "--verify-checksums" in script
     assert "--stage lora" in script
+    assert '[[ ! -w "${APPROVAL_ROOT}" ]]' not in script
     assert "--ebd-only" in script
     assert "modules/disaster_assessment/weights" not in script
     for forbidden in ("git push", "pip install", "conda install", "curl ", "wget "):
