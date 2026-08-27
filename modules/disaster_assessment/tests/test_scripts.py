@@ -47,6 +47,36 @@ def test_default_training_dry_run_needs_no_local_artifacts(
     assert json.loads(capsys.readouterr().out)["stage"] == "heads"
 
 
+def test_ebd_only_heads_dry_run_excludes_affected_supervision(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert train_main(["--stage", "heads", "--ebd-only", "--dry-run"]) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["ebd_only"] is True
+    assert payload["required_supervision"] == ["hazard_labels", "damage_mask"]
+
+
+def test_heads_dry_run_declares_a_separate_dev_selection_contract(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Search candidates must bind dev caches without exposing official test."""
+    assert train_main([
+        "--stage", "heads",
+        "--ebd-only",
+        "--manifest", "train.jsonl",
+        "--cache-dir", "train-cache",
+        "--validation-manifest", "dev.jsonl",
+        "--validation-cache-dir", "dev-cache",
+        "--dry-run",
+    ]) == 0
+    payload = json.loads(capsys.readouterr().out)
+
+    assert payload["validation_manifest"].endswith("dev.jsonl")
+    assert payload["validation_cache_dir"].endswith("dev-cache")
+    assert payload["selection_metric"] == "validation_macro_score"
+    assert "official_test" not in payload
+
+
 def test_evaluation_dry_run_needs_no_local_artifacts(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
@@ -62,6 +92,7 @@ def test_evaluation_dry_run_needs_no_local_artifacts(
         "label_map_id",
         "model_identity",
     ]
+    assert "affected_miou" not in payload["metrics"]
 
 
 def test_evaluation_rejects_dataset_identity_mismatch(
@@ -165,3 +196,68 @@ def test_evaluation_writes_one_release_gated_document(
     assert result["classification"]["full_image"]["macro_f1"] == 1.0
     assert result["affected_area"]["full_image"]["miou"] == 1.0
     assert result["building_damage"]["full_image"]["macro_f1"] == 1.0
+
+
+def test_ebd_only_evaluation_does_not_require_affected_masks(
+    tmp_path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The EBD gate evaluates damage evidence without fabricating area masks."""
+    identity = {
+        "dataset_id": "disaster-assessment-event-split-v1",
+        "split": "dev",
+        "split_sha256": "a" * 64,
+        "taxonomy_id": "starvision-disaster-hazards-v1",
+        "label_map_id": "xbd-building-damage-5class-v1",
+    }
+    references = tmp_path / "references.json"
+    predictions = tmp_path / "predictions.json"
+    resources = tmp_path / "resources.json"
+    output = tmp_path / "metrics.json"
+    references.write_text(
+        json.dumps({
+            "dataset_identity": identity,
+            "samples": [{
+                "sample_id": "sample-a",
+                "event_id": "event-a",
+                "hazard_targets": [1, 0, 0, 0, 0, 0, 0, 0],
+                "damage_mask": [[0, 1], [0, 4]],
+                "primary_hazard": "flood",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    predictions.write_text(
+        json.dumps({
+            "dataset_identity": identity,
+            "model_identity": {
+                "base_model_id": "base-sha256",
+                "head_checkpoint_id": "head-sha256",
+                "lora_adapter_id": "lora-sha256",
+            },
+            "samples": [{
+                "sample_id": "sample-a",
+                "event_id": "event-a",
+                "hazard_probabilities": [0.99, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01, 0.01],
+                "damage_mask": [[0, 1], [0, 4]],
+                "report": "Flood evidence is visible. Limits: field confirmation is required.",
+            }],
+        }),
+        encoding="utf-8",
+    )
+    resources.write_text(
+        json.dumps({"base_model_instances": 1, "peak_vram_gb": 5.5}),
+        encoding="utf-8",
+    )
+
+    assert evaluate_main([
+        "--references", str(references),
+        "--predictions", str(predictions),
+        "--resource-report", str(resources),
+        "--output", str(output),
+    ]) == 0
+    result = json.loads(output.read_text(encoding="utf-8"))
+
+    assert result["release_decision"] is True
+    assert result["affected_area"] == {"available": False, "samples": 0}
+    assert "required_affected_masks_absent" not in result["warnings"]

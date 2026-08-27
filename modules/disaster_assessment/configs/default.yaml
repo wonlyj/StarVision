@@ -1,6 +1,7 @@
 device: cuda:0
 precision: bf16
 mock_mode: false
+ebd_only: true
 checkpoint: weights/disaster_heads.pth
 adapter_name: disaster_assessment
 adapter_path: weights/lora_adapter

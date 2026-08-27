@@ -68,6 +68,26 @@ def test_heads_return_multilabel_and_two_original_size_logits() -> None:
     assert output["damage_logits"].shape == (2, 5, 64, 80)
 
 
+def test_ebd_only_heads_do_not_create_or_return_affected_logits() -> None:
+    """No unsupervised affected branch is included in the Round 2 checkpoint."""
+    heads = DisasterEvidenceHeads(
+        16,
+        num_hazards=8,
+        num_damage_classes=5,
+        affected_enabled=False,
+    )
+
+    output = heads(
+        spatial_tokens=torch.randn(1, 20, 16),
+        global_tokens=torch.randn(1, 3, 16),
+        grid_size=(4, 5),
+        output_size=(64, 80),
+    )
+
+    assert heads.affected_decoder is None
+    assert "affected_logits" not in output
+
+
 def test_heads_reject_a_grid_that_does_not_match_token_count() -> None:
     """Dense decoders cannot reinterpret an inconsistent token grid."""
     heads = DisasterEvidenceHeads(16, num_hazards=8, num_damage_classes=5)

@@ -3,18 +3,22 @@
 > 模块名：`disaster_assessment`
 > 类名：`DisasterAssessmentModule`
 > 设计版本：v1.0
-> 当前状态：主架构、接口、模块代码和 Web 接入已完成；R0、真实 checkpoint/LoRA 和真实验收未完成
-> 计划数据：RSCC、xBD、完成许可审计的灾害范围像素标注
-> 主要指标：分类 Macro-F1、受影响区域 mIoU/Dice、建筑损伤 Macro-F1、报告事实一致率
+> 当前状态：EBD-only 训练代码和 Round 2 执行包已完成；4090 R0、真实 checkpoint/LoRA 与真实验收尚未执行
+> 当前数据：仅本地 EBD 与其 RSCC 描述；xBD 不在本轮范围内
+> 主要指标：分类 Macro-F1、建筑损伤 Macro-F1/mIoU、报告事实一致率、禁止结论率
 
 ## 1. 模块定位
+
+> EBD-only 训练阶段只提供灾种、建筑损伤和证据约束报告；广义受影响区域能力为 `unavailable`，不得把建筑损伤 footprint 表述为 affected area。
 
 灾害评估模块接收同一区域的灾前/灾后遥感影像，回答四个相互约束的问题：
 
 1. 可见变化更符合哪类灾害影响模式；
-2. 受影响区域位于哪里、占比多大；
-3. 有建筑损伤监督时，各损伤等级如何分布；
-4. 如何把以上视觉证据组织成不夸大、不越界的中英文评估报告。
+2. 有建筑损伤监督时，各损伤等级如何分布；
+3. 如何把以上视觉证据组织成不夸大、不越界的中英文评估报告。
+
+EBD-only 版本不回答“广义受影响区域位于哪里、占比多大”：EBD 建筑损伤掩膜不能替代洪涝、火烧
+或整体灾害影响范围。运行时以 `capabilities.affected_area="unavailable"` 表达这一限制。
 
 本模块是 StarVision 遥感多模态大模型体系的一部分，不是把 RSCC 论文网络原样复制进系统。
 它复用项目唯一的 Qwen 多模态基座，在共享视觉 token 上增加轻量双时相适配器和证据头，再由
@@ -22,14 +26,36 @@
 
 模块内部禁止调用其他任务模块。分类、掩膜和报告必须在一次独立模块执行中完成。
 
-## 2. 与现有模块的架构区别
+## 2. EBD-only 实施合同（本轮覆盖旧通用草案）
+
+本轮的正式架构仍是“共享 Qwen 视觉骨干 + 双时相灾害适配器 + 分类/分割证据头 + 灾害 LoRA”，但
+证据头仅保留灾种分类与建筑损伤分支。`affected-area` 分支不参与缓存、损失、评测、输出或 release
+threshold；即使底层通用模型代码中存在兼容分支，也不得在 `ebd_only: true` 运行时调用或对外暴露。
+
+| 组件 | Round 2 行为 | 禁止行为 |
+| --- | --- | --- |
+| 共享 Qwen 视觉骨干 | 冻结并为前/后时相提取 token | 复制第二套 Qwen 或让文本替代像素监督 |
+| 双时相适配器 | 训练时相交互 token | 混合不同事件的 tile 切分 |
+| 灾种头 | 训练多标签灾种 | 从 caption 的灾害等级/伤亡等文本直接学习结论 |
+| 建筑损伤头 | 使用 EBD post mask 的 0–4 类监督 | 将无建筑标注样本伪标为全背景 |
+| 灾害 LoRA | 仅使用基于结构化证据生成的安全目标 | 原样学习 RSCC caption 或生成受影响面积结论 |
+
+R0 先转换并审计数据、按事件切分；R1 用 train split 训练冻结-token 头；R2 仅使用安全报告目标做
+QLoRA。checkpoint 选择只看 dev split，official test 不参与选择。完整执行入口为
+[`../training-execution/disaster-assessment-round2/`](../training-execution/disaster-assessment-round2/README.md)。
+
+Round 2 采用顺序搜索而非固定参数或笛卡尔积：先在 `hidden_dim=128/192/256` 中筛选容量，再对
+获批容量筛选 `5e-5/1e-4/2e-4` 学习率；最终按 17、42、73 三个 seed 复现。每一步只读 train/dev，
+由人工 H1/H2/H3 分别批准容量、最终超参和 checkpoint，官方 test 必须在 H3 后另行调用。
+
+## 3. 与现有模块的架构区别
 
 | 模块 | 视觉处理 | 任务输出 | Qwen 的作用 |
 | --- | --- | --- | --- |
 | `change_captioning` | Qwen 直接读取两期影像 | 通用变化文本 | 视觉理解与文本生成主体 |
 | `change_detection` | 独立轻量变化检测器 | 二值变化掩膜 | 不参与该模块像素推理 |
 | `semantic_segmentation` | 当前默认任务专属轻量编码器；另有 Qwen token 路线 | 单期地物类别掩膜 | 可作为冻结 token 特征源 |
-| `disaster_assessment` | 共享 Qwen 视觉 token + 双时相灾害适配器 | 灾种、影响区、损伤等级、报告 | 同时作为共享视觉骨干和灾害报告基座 |
+| `disaster_assessment` | 共享 Qwen 视觉 token + 双时相灾害适配器 | 灾种、建筑损伤等级、报告（EBD-only） | 同时作为共享视觉骨干和灾害报告基座 |
 
 通用变化描述关注“新增、减少、替换了什么”。灾害评估关注“哪些变化构成灾害影响证据、属于
 什么灾害语义、影响在哪里、置信度与局限是什么”。灾害模块不能把普通建设变化直接解释为灾害。
@@ -40,7 +66,6 @@
 
 - 双时相影像合法性、尺寸和空间 token 网格一致性检查；
 - 版本化灾害标签上的多标签分类与未知类别处理；
-- 受影响区域二分类索引掩膜；
 - 建筑损伤等级索引掩膜与像素统计；
 - 结构化证据驱动的中文或英文评估报告；
 - 低置信度、疑似未配准、空间证据粗糙和类别范围外提示；
@@ -69,8 +94,7 @@ image_t2 ─┘                                      │
                          ┌────────────┘             └────────────┐
                          ▼                                       ▼
                 HazardClassificationHead              DisasterEvidenceHeads
-                灾害候选/unknown                      ├─ affected-area logits
-                                                     └─ building-damage logits
+                灾害候选/unknown                      └─ building-damage logits
                          │                                       │
                          └────────── structured evidence ────────┘
                                                 │
@@ -291,11 +315,11 @@ adapter 切换；模块不得在活动会话外直接调用 `set_adapter()`。
 RSCC 用于灾害事件/场景语义、双时相报告语料、灾害 LoRA 领域表达和跨事件报告评测。它不单独
 提供本模块要求的完整像素监督。
 
-### 11.2 xBD 与灾害范围标注
+### 11.2 EBD 建筑损伤标注与能力边界
 
-- xBD 原始建筑多边形和损伤等级用于建筑损伤头；
-- 洪涝、火灾等受影响区域必须使用具有明确许可和像素身份的范围掩膜；
-- 某灾种没有像素标签时，只训练其分类/报告监督，不创建伪掩膜；
+- 当前只使用 EBD post mask 的 0–4 建筑损伤等级监督；
+- 当前没有洪涝、火灾等广义受影响区域掩膜，故该能力不训练、不输出、不评测；
+- 若未来接入已获独立许可的 xBD 或范围标注，必须新建数据版本与执行包，不能修改本 Round 2；
 - 数据清单必须记录事件 ID、地点、来源、许可、SHA256 和派生脚本版本。
 
 ### 11.3 切分规则
@@ -305,7 +329,8 @@ RSCC 用于灾害事件/场景语义、双时相报告语料、灾害 LoRA 领�
 
 ## 12. 训练路线
 
-新训练必须建立 `docs/training-execution/disaster-assessment-round1/`，不能修改已有冻结包。
+本轮真实训练只允许使用 `docs/training-execution/disaster-assessment-round2/` 冻结的执行包；不得在 4090
+主机修改该包。
 
 ### R0：数据与无训练基线
 
@@ -316,18 +341,18 @@ RSCC 用于灾害事件/场景语义、双时相报告语料、灾害 LoRA 领�
 
 ### R1：冻结 Qwen，训练适配器与证据头
 
-在关闭 LoRA 的基础会话中缓存 Qwen token，只训练 `TemporalDisasterAdapter` 和三个任务头。
+在关闭 LoRA 的基础会话中缓存 Qwen token，只训练 `TemporalDisasterAdapter`、灾种头和建筑损伤头。
 
 多任务损失：
 
 ```text
 L = λ_hazard · BCE/Focal
-  + λ_affected · (CrossEntropy + Dice)
   + λ_damage · (CrossEntropy + Dice)
 ```
 
 每个分支仅对 `*_valid=true` 的样本计算。无有效标签时返回与 logits 相连的零损失，保持 autograd
-正确。验证集选择指标、类别权重和阈值必须在测试集评估前冻结。
+正确。容量和学习率由开发集顺序搜索、H1/H2 冻结；三 seed 复训与安全 QLoRA 后由 H3 选择，官方测试集
+只在 H3 之后运行。
 
 ### R2：灾害 QLoRA
 
@@ -352,7 +377,6 @@ L = λ_hazard · BCE/Focal
 
 ### 像素证据
 
-- 受影响区域 mIoU、Dice、Precision、Recall；
 - 建筑损伤 Macro-F1、每类 IoU；
 - 原始大图拼接后指标；
 - Boundary IoU/Boundary F1，决定可宣传的空间精度级别。
@@ -442,7 +466,6 @@ Worker 实现后必须把 Base64 外部化：
 
 | 模块字段 | Artifact kind |
 | --- | --- |
-| `affected_mask_png_base64` | `disaster_affected_mask` |
 | `damage_mask_png_base64` | `disaster_damage_mask` |
 | `overlay_png_base64` | `disaster_assessment_overlay` |
 
@@ -455,7 +478,7 @@ Worker 实现后必须把 Base64 外部化：
 
 - Draft-07 Schema 与 canonical 文档逐字段一致；
 - mock 显式、确定且无需 CUDA；
-- 时相适配器与三个头的 shape/dtype/device/梯度；
+- 时相适配器、灾种头和建筑损伤头的 shape/dtype/device/梯度；
 - 缺失标签不贡献错误损失；
 - unknown 阈值、掩膜索引、统计与报告事实一致性；
 - 共享 Qwen 基座只加载一次，基础视觉会话不受其他 LoRA 污染；
@@ -466,9 +489,9 @@ Worker 实现后必须把 Base64 外部化：
 
 - 模块目录、后端目录与前端 ModuleName 同时登记；
 - 双时相资产角色正确；
-- 三个 Base64 字段全部变为 Session 保护 Artifact；
+- EBD-only 的两个 Base64 字段全部变为 Session 保护 Artifact；
 - Fake、Real 与浏览器 E2E 分别记录，不能相互替代；
-- 分类、两类像素证据、报告和质量警告在真实样例中闭环；
+- 分类、建筑损伤证据、报告和质量警告在真实样例中闭环；
 - 资源报告证明单 Qwen、增量参数和峰值显存符合约束。
 
 ## 20. 当前实现状态
@@ -484,8 +507,8 @@ Worker 实现后必须把 Base64 外部化：
 - 不得把当前状态描述为模块已训练、已通过真实验收或已达到发布指标。
 
 真实训练必须从
-[`../training-execution/disaster-assessment-round1/`](../training-execution/disaster-assessment-round1/README.md)
-关闭 R0，并按不可变清单执行 R1/R2；历史逐文件计划只用于追溯实现过程。
+[`../training-execution/disaster-assessment-round2/`](../training-execution/disaster-assessment-round2/README.md)
+开始 R0，并按不可变清单执行顺序搜索、R1/R2 与官方评测；历史逐文件计划只用于追溯实现过程。
 
 ---
 

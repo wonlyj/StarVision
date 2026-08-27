@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from copy import deepcopy
 import hashlib
 import io
 from pathlib import Path
@@ -130,7 +131,7 @@ class _DeterministicMockDisasterModel:
         if primary_hazard == "other_or_unknown":
             warnings.extend(["low_hazard_confidence", "out_of_taxonomy"])
 
-        return {
+        result = {
             "primary_hazard": primary_hazard,
             "hazard_confidence": 0.9,
             "hazards": hazards,
@@ -153,6 +154,7 @@ class _DeterministicMockDisasterModel:
                 "lora_adapter_id": "mock-disaster-lora-v1",
             },
         }
+        return result
 
 
 class DisasterAssessmentModule(BaseModule):
@@ -373,6 +375,32 @@ class DisasterAssessmentModule(BaseModule):
         "adapter": "weights/lora_adapter",
     }
 
+    def __init__(self, config: Dict[str, Any] | None = None) -> None:
+        """Create an instance-specific output contract for EBD-only serving."""
+        self.output_schema = deepcopy(type(self).output_schema)
+        if bool((config or {}).get("ebd_only", False)):
+            self._apply_ebd_only_output_contract()
+        super().__init__(config)
+
+    def _apply_ebd_only_output_contract(self) -> None:
+        """Remove unsupported affected-area artifacts from this instance schema."""
+        properties = self.output_schema["properties"]
+        properties.pop("affected_mask_png_base64", None)
+        properties.pop("affected_ratio", None)
+        properties["capabilities"] = {
+            "type": "object",
+            "required": ["affected_area", "building_damage"],
+            "properties": {
+                "affected_area": {"const": "unavailable"},
+                "building_damage": {"const": "available"},
+            },
+            "additionalProperties": False,
+        }
+        success_required = self.output_schema["allOf"][0]["then"]["required"]
+        for field in ("affected_mask_png_base64", "affected_ratio"):
+            success_required.remove(field)
+        success_required.append("capabilities")
+
     def _load_model(self) -> Any:
         """Load explicit mock or task-owned heads plus shared Qwen handles."""
         self.mock_mode = bool(self.config.get("mock_mode", False))
@@ -399,6 +427,11 @@ class DisasterAssessmentModule(BaseModule):
             )
 
         adapter, heads, metadata = load_disaster_checkpoint(checkpoint)
+        expected_affected_enabled = not bool(self.config.get("ebd_only", False))
+        if bool(metadata.get("affected_enabled", True)) != expected_affected_enabled:
+            raise ValueError(
+                "Disaster checkpoint affected capability is incompatible"
+            )
         if metadata.get("taxonomy_id") != HAZARD_TAXONOMY_ID:
             raise ValueError("Disaster checkpoint taxonomy_id is incompatible")
         if metadata.get("label_map_id") != DAMAGE_LABEL_MAP_ID:
@@ -457,7 +490,7 @@ class DisasterAssessmentModule(BaseModule):
             inputs["image_t2"],
         )
         width, height = size
-        return {
+        result = {
             "image_t1_path": str(inputs["image_t1"]),
             "image_t2_path": str(inputs["image_t2"]),
             "image_t1": image_t1,
@@ -469,6 +502,7 @@ class DisasterAssessmentModule(BaseModule):
             "detailed": detailed,
             "confidence_threshold": threshold,
         }
+        return result
 
     def infer(self, processed_inputs: Mapping[str, Any]) -> Dict[str, Any]:
         """Run mock inference or shared-vision evidence plus LoRA report."""
@@ -537,15 +571,6 @@ class DisasterAssessmentModule(BaseModule):
             probabilities,
             float(processed_inputs["confidence_threshold"]),
         )
-        affected = (
-            head_outputs["affected_logits"]
-            .argmax(dim=1)
-            .squeeze(0)
-            .detach()
-            .cpu()
-            .numpy()
-            .astype(np.uint8, copy=False)
-        )
         damage = (
             head_outputs["damage_logits"]
             .argmax(dim=1)
@@ -555,10 +580,23 @@ class DisasterAssessmentModule(BaseModule):
             .numpy()
             .astype(np.uint8, copy=False)
         )
-        affected_ratio = round(
-            float(np.count_nonzero(affected == 1)) / float(affected.size),
-            8,
-        )
+        affected_enabled = not bool(self.config.get("ebd_only", False))
+        affected: np.ndarray | None = None
+        affected_ratio: float | None = None
+        if affected_enabled:
+            affected = (
+                head_outputs["affected_logits"]
+                .argmax(dim=1)
+                .squeeze(0)
+                .detach()
+                .cpu()
+                .numpy()
+                .astype(np.uint8, copy=False)
+            )
+            affected_ratio = round(
+                float(np.count_nonzero(affected == 1)) / float(affected.size),
+                8,
+            )
         damage_classes = class_statistics(damage, self.damage_labels)
         warnings = self._quality_warnings(
             primary_hazard=primary_hazard,
@@ -566,7 +604,11 @@ class DisasterAssessmentModule(BaseModule):
         )
         image_products = render_disaster_masks(
             processed_inputs["image_t2"],
-            affected,
+            (
+                affected
+                if affected is not None
+                else np.zeros_like(damage, dtype=np.uint8)
+            ),
             damage,
         )
         evidence_prompt = build_evidence_prompt(
@@ -593,7 +635,7 @@ class DisasterAssessmentModule(BaseModule):
             if isinstance(shared_mllm, Mapping)
             else "shared-qwen"
         )
-        return {
+        result = {
             "primary_hazard": primary_hazard,
             "hazard_confidence": hazard_confidence,
             "hazards": hazards,
@@ -618,6 +660,11 @@ class DisasterAssessmentModule(BaseModule):
                 ),
             },
         }
+        if not affected_enabled:
+            result.pop("affected_mask_png_base64", None)
+            result.pop("affected_ratio", None)
+            result["capabilities"] = {"affected_area": "unavailable", "building_damage": "available"}
+        return result
 
     def postprocess(
         self,
@@ -627,7 +674,15 @@ class DisasterAssessmentModule(BaseModule):
         """Return the already canonical deterministic evidence payload."""
         if not isinstance(raw_outputs, Mapping):
             raise TypeError("disaster model output must be a mapping")
-        return dict(raw_outputs)
+        result = dict(raw_outputs)
+        if bool(self.config.get("ebd_only", False)):
+            result.pop("affected_mask_png_base64", None)
+            result.pop("affected_ratio", None)
+            result["capabilities"] = {
+                "affected_area": "unavailable",
+                "building_damage": "available",
+            }
+        return result
 
     def _generate_report(
         self,

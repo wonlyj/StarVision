@@ -19,7 +19,7 @@
 
 | 模块 | 执行包 | 当前门禁 |
 | --- | --- | --- |
-| disaster_assessment | [`disaster-assessment-round1/`](disaster-assessment-round1/README.md) | R0 未关闭；禁止真实训练，不存在候选指标或生产权重 |
+| disaster_assessment | [`disaster-assessment-round2/`](disaster-assessment-round2/README.md) | EBD-only R0 未关闭；禁止真实训练，不存在候选指标或生产权重 |
 
 灾害包属于基于当前代码建立的新轮次控制面，不是“已完成训练”的历史归档。只有许可审批、事件级
 划分、标注审计和不可变数据身份全部满足后，才可按包内顺序启动 R1/R2。

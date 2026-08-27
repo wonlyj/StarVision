@@ -54,8 +54,6 @@ def _dry_run_payload(args: argparse.Namespace) -> dict[str, Any]:
         "metrics": [
             "macro_f1",
             "ece",
-            "affected_miou",
-            "affected_dice",
             "damage_macro_f1",
             "damage_miou",
             "fact_consistency",
@@ -307,6 +305,9 @@ def evaluate_documents(
         predictions,
         config,
     )
+    affected_required = bool(
+        config.get("supervision", {}).get("affected_enabled", True)
+    )
     reference_rows, prediction_rows = _aligned_samples(references, predictions)
     sample_ids = sorted(reference_rows)
     event_ids = {
@@ -385,7 +386,8 @@ def evaluate_documents(
                 raise ValueError(f"damage prediction missing for '{sample_id}'")
 
     if not affected_truth:
-        warnings.append("required_affected_masks_absent")
+        if affected_required:
+            warnings.append("required_affected_masks_absent")
         affected_area: dict[str, Any] = {"available": False, "samples": 0}
     else:
         def affected_for(ids: list[str]) -> dict[str, Any]:
@@ -459,15 +461,16 @@ def evaluate_documents(
     thresholds = dict(config["release_thresholds"])
     observed = {
         "macro_f1": classification_full["macro_f1"],
-        "affected_miou": (
-            affected_area.get("full_image", {}).get("miou", 0.0)
-        ),
         "damage_macro_f1": (
             building_damage.get("full_image", {}).get("macro_f1", 0.0)
         ),
         "fact_consistency": report["fact_consistency"],
         "forbidden_claim_rate": report["forbidden_claim_rate"],
     }
+    if affected_required:
+        observed["affected_miou"] = affected_area.get("full_image", {}).get(
+            "miou", 0.0
+        )
     checks: dict[str, bool] = {}
     for name, threshold in thresholds.items():
         if name not in observed:
@@ -479,7 +482,7 @@ def evaluate_documents(
         )
     release_decision = bool(
         all(checks.values())
-        and affected_truth
+        and (affected_truth if affected_required else True)
         and damage_truth
         and resources
     )

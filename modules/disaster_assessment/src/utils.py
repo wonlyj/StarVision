@@ -8,7 +8,7 @@ import json
 import math
 import re
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Optional, Sequence
 
 import numpy as np
 import torch
@@ -177,19 +177,20 @@ def build_evidence_prompt(
     *,
     primary_hazard: str,
     hazard_confidence: float,
-    affected_ratio: float,
+    affected_ratio: Optional[float],
     damage_classes: list[dict[str, Any]],
     quality_warnings: list[str],
     detailed: bool,
 ) -> str:
     """Serialize model-head facts and immutable report safety limits."""
-    evidence = {
+    evidence: dict[str, Any] = {
         "primary_hazard": primary_hazard,
         "hazard_confidence": round(float(hazard_confidence), 6),
-        "affected_ratio": round(float(affected_ratio), 6),
         "damage_classes": damage_classes,
         "quality_warnings": quality_warnings,
     }
+    if affected_ratio is not None:
+        evidence["affected_ratio"] = round(float(affected_ratio), 6)
     report_instruction = (
         "Write a detailed report." if detailed else "Write a concise report."
     )

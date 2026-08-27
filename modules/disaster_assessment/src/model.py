@@ -128,7 +128,7 @@ class TemporalDisasterAdapter(nn.Module):
 
 
 class DisasterEvidenceHeads(nn.Module):
-    """Predict multi-label hazards and two dense evidence maps."""
+    """Predict multi-label hazards and configurable dense evidence maps."""
 
     def __init__(
         self,
@@ -136,6 +136,7 @@ class DisasterEvidenceHeads(nn.Module):
         *,
         num_hazards: int,
         num_damage_classes: int,
+        affected_enabled: bool = True,
         dropout: float = 0.0,
     ) -> None:
         super().__init__()
@@ -145,6 +146,9 @@ class DisasterEvidenceHeads(nn.Module):
             num_damage_classes,
             "num_damage_classes",
         )
+        if not isinstance(affected_enabled, bool):
+            raise ValueError("affected_enabled must be boolean")
+        self.affected_enabled = affected_enabled
         if not 0.0 <= float(dropout) < 1.0:
             raise ValueError("dropout must be in [0, 1)")
         self.hazard_classifier = nn.Sequential(
@@ -154,10 +158,10 @@ class DisasterEvidenceHeads(nn.Module):
             nn.Dropout(float(dropout)),
             nn.Linear(self.hidden_dim, self.num_hazards),
         )
-        self.affected_decoder = nn.Conv2d(
-            self.hidden_dim,
-            2,
-            kernel_size=1,
+        self.affected_decoder = (
+            nn.Conv2d(self.hidden_dim, 2, kernel_size=1)
+            if self.affected_enabled
+            else None
         )
         self.damage_decoder = nn.Conv2d(
             self.hidden_dim,
@@ -199,23 +203,24 @@ class DisasterEvidenceHeads(nn.Module):
             grid_width,
         )
         hazard_logits = self.hazard_classifier(global_tokens.mean(dim=1))
-        affected_logits = F.interpolate(
-            self.affected_decoder(spatial_map),
-            size=output_size,
-            mode="bilinear",
-            align_corners=False,
-        )
         damage_logits = F.interpolate(
             self.damage_decoder(spatial_map),
             size=output_size,
             mode="bilinear",
             align_corners=False,
         )
-        return {
+        outputs = {
             "hazard_logits": hazard_logits,
-            "affected_logits": affected_logits,
             "damage_logits": damage_logits,
         }
+        if self.affected_decoder is not None:
+            outputs["affected_logits"] = F.interpolate(
+                self.affected_decoder(spatial_map),
+                size=output_size,
+                mode="bilinear",
+                align_corners=False,
+            )
+        return outputs
 
 
 def save_disaster_checkpoint(
@@ -243,6 +248,7 @@ def save_disaster_checkpoint(
             "damage_labels": list(damage_labels),
             "taxonomy_id": taxonomy_id,
             "label_map_id": label_map_id,
+            "affected_enabled": heads.affected_enabled,
             "adapter_state_dict": adapter.state_dict(),
             "heads_state_dict": heads.state_dict(),
         },
@@ -301,10 +307,14 @@ def load_disaster_checkpoint(
             "num_queries",
         ),
     )
+    affected_enabled = payload.get("affected_enabled", True)
+    if not isinstance(affected_enabled, bool):
+        raise ValueError("checkpoint affected_enabled must be boolean")
     heads = DisasterEvidenceHeads(
         adapter.hidden_dim,
         num_hazards=len(hazard_labels),
         num_damage_classes=len(damage_labels),
+        affected_enabled=affected_enabled,
     )
     adapter_state = payload.get("adapter_state_dict")
     heads_state = payload.get("heads_state_dict")

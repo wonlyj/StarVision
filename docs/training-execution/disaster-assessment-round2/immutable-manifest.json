@@ -1,0 +1,56 @@
+{
+  "schema_version": 1,
+  "module": "disaster_assessment",
+  "round": 2,
+  "execution_readiness": {
+    "ready": false,
+    "blocking_gate": "R0",
+    "reason": "EBD license approval, host preflight, data audit, and training/evaluation artifacts are produced only on the approved 4090 host."
+  },
+  "identity_files": [
+    "immutable-manifest.json",
+    "SHA256SUMS"
+  ],
+  "files": {
+    "README.md": {
+      "size_bytes": 4478,
+      "sha256": "7770e7a9dd75c7ef43e85d0e14caf95ee966c75de7ad377ddc2cb905bcc63461"
+    },
+    "agent-prompt.md": {
+      "size_bytes": 1189,
+      "sha256": "dcdeb2658252e48dfe40a9cbfb1bb5de581f1c597c8ca4b1ddf9b97921c5e629"
+    },
+    "machine-constraints.md": {
+      "size_bytes": 892,
+      "sha256": "605ce2394a9aa7a92232d8c815e525b24d1a0b93ffbf354a713f49454da30bc1"
+    },
+    "preflight.py": {
+      "size_bytes": 4079,
+      "sha256": "6c544ebd80b9f1fd160cfca5502afb7bc32d5bf5a100db294508ad03a07eebc2"
+    },
+    "round2.yaml": {
+      "size_bytes": 1200,
+      "sha256": "2ea7688d1a6c4fa2186b28d208e55fc16d7a420edf279fba797306a979456d4f"
+    },
+    "run_round2.sh": {
+      "size_bytes": 6585,
+      "sha256": "cd0239eac3d95e88259aa3e30f6a81a8884594db093d869b2c2b485f0df9161b"
+    },
+    "search-space.yaml": {
+      "size_bytes": 525,
+      "sha256": "c542d3a4ff523f326ae5d6400cba23c817029c921ec064084b0bba3a531e2124"
+    },
+    "capacity-selection.template.json": {
+      "size_bytes": 370,
+      "sha256": "4a9d4453949721062cde7d4d87931ed0b34a3f75428874b27d669af2d0e6e793"
+    },
+    "hyperparameter-selection.template.json": {
+      "size_bytes": 627,
+      "sha256": "17954f72468ead1c09465cb1f706905a41137cf8392ff13f23358ee30371deed"
+    },
+    "checkpoint-selection.template.json": {
+      "size_bytes": 568,
+      "sha256": "16f7f98582b555438b5ec4c5ae15f070f96be052f86ded70a90396177c724896"
+    }
+  }
+}

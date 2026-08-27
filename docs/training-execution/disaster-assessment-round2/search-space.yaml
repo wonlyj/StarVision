@@ -1,0 +1,23 @@
+# Sequential EBD-only search; do not run this as a Cartesian product.
+capacity_candidates:
+  - id: hidden-128
+    hidden_dim: 128
+  - id: hidden-192
+    hidden_dim: 192
+  - id: hidden-256
+    hidden_dim: 256
+learning_rates: [0.00005, 0.0001, 0.0002]
+fixed:
+  feature_dim: 1024
+  num_heads: 4
+  num_queries: 4
+  batch_size: 1
+  gradient_accumulation: 4
+  precision: bf16
+  ebd_only: true
+  affected_enabled: false
+lora:
+  rank: 32
+  alpha: 64
+  target_modules: [q_proj, k_proj, v_proj, o_proj]
+final_model_seeds: [17, 42, 73]

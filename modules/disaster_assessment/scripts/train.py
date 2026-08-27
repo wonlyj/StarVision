@@ -22,9 +22,12 @@ def build_parser() -> argparse.ArgumentParser:
         description="Train disaster evidence heads or report LoRA"
     )
     parser.add_argument("--stage", choices=["heads", "lora"], default="heads")
+    parser.add_argument("--ebd-only", action="store_true")
     parser.add_argument("--manifest")
+    parser.add_argument("--validation-manifest")
     parser.add_argument("--data-root")
     parser.add_argument("--cache-dir")
+    parser.add_argument("--validation-cache-dir")
     parser.add_argument("--base-model")
     parser.add_argument("--output")
     parser.add_argument("--epochs", type=int, default=3)
@@ -62,9 +65,12 @@ def _dry_run_payload(args: argparse.Namespace) -> dict[str, Any]:
         "module": "disaster_assessment",
         "action": "train",
         "stage": args.stage,
+        "ebd_only": bool(args.ebd_only),
         "manifest": _resolved_optional(args.manifest),
+        "validation_manifest": _resolved_optional(args.validation_manifest),
         "data_root": _resolved_optional(args.data_root),
         "cache_dir": _resolved_optional(args.cache_dir),
+        "validation_cache_dir": _resolved_optional(args.validation_cache_dir),
         "base_model": args.base_model,
         "output": _resolved_optional(args.output),
         "epochs": int(args.epochs),
@@ -79,13 +85,17 @@ def _dry_run_payload(args: argparse.Namespace) -> dict[str, Any]:
         "hidden_dim": int(args.hidden_dim),
         "num_heads": int(args.num_heads),
         "num_queries": int(args.num_queries),
+        "selection_metric": "validation_macro_score",
         "required_supervision": (
-            ["hazard_labels", "affected_mask", "damage_mask"]
-            if args.stage == "heads"
-            else ["two_images", "structured_evidence", "caption"]
+            (["hazard_labels", "damage_mask"] if args.ebd_only else ["hazard_labels", "affected_mask", "damage_mask"])
+            if args.stage == "heads" else ["two_images", "structured_evidence", "caption"]
         ),
         "expected_outputs": (
-            ["disaster_heads.pth", "training_summary.json"]
+            (
+                ["disaster_heads.pth", "training_summary.json", "dev-metrics.json"]
+                if args.validation_manifest
+                else ["disaster_heads.pth", "training_summary.json"]
+            )
             if args.stage == "heads"
             else [
                 "adapter_config.json",
@@ -139,7 +149,12 @@ def _cache_path(cache_dir: Path, sample_id: str) -> Path:
     return cache_dir / f"{stem or 'sample'}-{digest}.pt"
 
 
-def _build_head_caches(args: argparse.Namespace) -> None:
+def _build_head_caches(
+    args: argparse.Namespace,
+    *,
+    manifest_path: Path | None = None,
+    cache_path: Path | None = None,
+) -> None:
     """Extract frozen shared-Qwen tokens when no validated cache exists."""
     import numpy as np
     import torch
@@ -156,10 +171,10 @@ def _build_head_caches(args: argparse.Namespace) -> None:
         raise ValueError(
             "--data-root is required when building missing head token caches"
         )
-    manifest = Path(args.manifest).expanduser().resolve()
+    manifest = (manifest_path or Path(args.manifest)).expanduser().resolve()
     data_root = Path(args.data_root).expanduser().resolve()
     records = load_disaster_manifest(manifest, root=data_root)
-    cache_dir = Path(args.cache_dir).expanduser().resolve()
+    cache_dir = (cache_path or Path(args.cache_dir)).expanduser().resolve()
     cache_dir.mkdir(parents=True, exist_ok=True)
     encoder = SharedVisionEncoder(
         {
@@ -234,6 +249,63 @@ def _build_head_caches(args: argparse.Namespace) -> None:
         temporary.replace(target)
 
 
+def _evaluate_ebd_heads(
+    adapter: Any,
+    heads: Any,
+    loader: Any,
+    *,
+    device: Any,
+) -> dict[str, float]:
+    """Evaluate one EBD-only heads candidate on its separate dev cache."""
+    import torch
+
+    from modules.disaster_assessment.src.data import DAMAGE_LABELS, HAZARD_LABELS
+    from modules.disaster_assessment.src.training import ebd_only_selection_metrics
+
+    adapter.eval()
+    heads.eval()
+    hazard_references: dict[str, list[int]] = {}
+    hazard_probabilities: dict[str, list[float]] = {}
+    damage_references: dict[str, Any] = {}
+    damage_predictions: dict[str, Any] = {}
+    with torch.inference_mode():
+        for batch in loader:
+            features_t1 = batch["features_t1"].to(device)
+            features_t2 = batch["features_t2"].to(device)
+            targets = batch["targets"]
+            adapted = adapter(features_t1, features_t2)
+            outputs = heads(
+                spatial_tokens=adapted["spatial_tokens"],
+                global_tokens=adapted["global_tokens"],
+                grid_size=batch["grid_size"],
+                output_size=tuple(targets.damage.shape[-2:]),
+            )
+            if "affected_logits" in outputs:
+                raise ValueError("EBD-only validation produced affected logits")
+            probabilities = torch.sigmoid(outputs["hazard_logits"]).cpu()
+            predicted_damage = outputs["damage_logits"].argmax(dim=1).cpu()
+            for index, sample_id in enumerate(batch["sample_ids"]):
+                hazard_references[str(sample_id)] = [
+                    int(value)
+                    for value in targets.hazards[index].detach().cpu().tolist()
+                ]
+                hazard_probabilities[str(sample_id)] = [
+                    float(value) for value in probabilities[index].tolist()
+                ]
+                damage_references[str(sample_id)] = (
+                    targets.damage[index].detach().cpu().numpy()
+                )
+                damage_predictions[str(sample_id)] = predicted_damage[index].numpy()
+    return ebd_only_selection_metrics(
+        hazard_references=hazard_references,
+        hazard_probabilities=hazard_probabilities,
+        damage_references=damage_references,
+        damage_predictions=damage_predictions,
+        hazard_labels=HAZARD_LABELS,
+        damage_labels=DAMAGE_LABELS,
+    )
+
+
 def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
     """Train the temporal adapter and evidence heads from frozen tokens."""
     import torch
@@ -275,12 +347,45 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
         shuffle=True,
         collate_fn=collate_cached_pairs,
     )
+    validation_loader = None
+    if args.validation_manifest or args.validation_cache_dir:
+        if not args.validation_manifest or not args.validation_cache_dir:
+            raise ValueError(
+                "heads validation requires --validation-manifest and "
+                "--validation-cache-dir together"
+            )
+        if not args.ebd_only:
+            raise ValueError("candidate dev selection is defined only for --ebd-only")
+        validation_manifest = Path(args.validation_manifest).expanduser().resolve()
+        validation_cache_dir = Path(args.validation_cache_dir).expanduser().resolve()
+        if not validation_cache_dir.is_dir() or not any(
+            validation_cache_dir.glob("*.pt")
+        ):
+            _build_head_caches(
+                args,
+                manifest_path=validation_manifest,
+                cache_path=validation_cache_dir,
+            )
+        validation_dataset = CachedPairDataset(
+            validation_cache_dir,
+            expected_base_model_id=str(args.base_model),
+            expected_processor_id=str(args.base_model),
+            expected_feature_dim=int(args.feature_dim),
+        )
+        validation_loader = DataLoader(
+            validation_dataset,
+            batch_size=int(args.batch_size),
+            shuffle=False,
+            collate_fn=collate_cached_pairs,
+        )
     if args.resume_from_checkpoint:
         adapter, heads, metadata = load_disaster_checkpoint(
             args.resume_from_checkpoint
         )
         if int(metadata["feature_dim"]) != int(args.feature_dim):
             raise ValueError("resume checkpoint feature dimension is incompatible")
+        if bool(metadata.get("affected_enabled", True)) == bool(args.ebd_only):
+            raise ValueError("resume checkpoint affected capability is incompatible")
     else:
         adapter = TemporalDisasterAdapter(
             int(args.feature_dim),
@@ -292,6 +397,7 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
             int(args.hidden_dim),
             num_hazards=len(HAZARD_LABELS),
             num_damage_classes=len(DAMAGE_LABELS),
+            affected_enabled=not args.ebd_only,
         )
     bundle = torch.nn.ModuleDict({"adapter": adapter, "heads": heads})
     budget = enforce_incremental_parameter_budget(bundle)
@@ -304,6 +410,9 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
         lr=float(args.learning_rate),
     )
     history = []
+    best_validation: dict[str, float] | None = None
+    best_validation_epoch: int | None = None
+    best_state: dict[str, dict[str, Any]] | None = None
     for epoch in range(int(args.epochs)):
         metrics = train_heads_epoch(
             adapter,
@@ -311,9 +420,38 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
             loader,
             optimizer,
             device=device,
-            weights=LossWeights(),
+            weights=LossWeights(affected=0.0 if args.ebd_only else 1.0),
         )
-        history.append({"epoch": epoch + 1, **metrics})
+        epoch_metrics: dict[str, Any] = {"epoch": epoch + 1, **metrics}
+        if validation_loader is not None:
+            validation = _evaluate_ebd_heads(
+                adapter,
+                heads,
+                validation_loader,
+                device=device,
+            )
+            epoch_metrics["validation"] = validation
+            if (
+                best_validation is None
+                or validation["validation_macro_score"]
+                > best_validation["validation_macro_score"]
+            ):
+                best_validation = validation
+                best_validation_epoch = epoch + 1
+                best_state = {
+                    "adapter": {
+                        name: value.detach().cpu().clone()
+                        for name, value in adapter.state_dict().items()
+                    },
+                    "heads": {
+                        name: value.detach().cpu().clone()
+                        for name, value in heads.state_dict().items()
+                    },
+                }
+        history.append(epoch_metrics)
+    if best_state is not None:
+        adapter.load_state_dict(best_state["adapter"])
+        heads.load_state_dict(best_state["heads"])
     output = Path(args.output).expanduser().resolve()
     checkpoint = output if output.suffix else output / "disaster_heads.pth"
     save_disaster_checkpoint(
@@ -332,6 +470,8 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
         "samples": len(dataset),
         "epochs": int(args.epochs),
         "history": history,
+        "best_validation": best_validation,
+        "best_validation_epoch": best_validation_epoch,
         "parameter_budget": budget,
     }
     summary_path = checkpoint.parent / "training_summary.json"
@@ -339,6 +479,21 @@ def _run_heads(args: argparse.Namespace) -> dict[str, Any]:
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    if best_validation is not None:
+        (checkpoint.parent / "dev-metrics.json").write_text(
+            json.dumps(
+                {
+                    "module": "disaster_assessment",
+                    "stage": "heads-dev-selection",
+                    "best_epoch": best_validation_epoch,
+                    "metrics": best_validation,
+                    "affected_area": "unavailable",
+                },
+                ensure_ascii=False,
+                indent=2,
+            ) + "\n",
+            encoding="utf-8",
+        )
     return summary
 
 
@@ -431,10 +586,11 @@ def _run_lora(args: argparse.Namespace) -> dict[str, Any]:
         ),
     )
 
-    def mask_evidence(record: Any) -> tuple[float, list[dict[str, Any]]]:
-        width, height = Image.open(record.image_t2).size
+    def mask_evidence(record: Any) -> tuple[float | None, list[dict[str, Any]]]:
+        with Image.open(record.image_t2) as source:
+            width, height = source.size
         if record.affected_mask is None:
-            affected_ratio = 0.0
+            affected_ratio = None
         else:
             with Image.open(record.affected_mask) as source:
                 affected = np.asarray(source)
@@ -450,6 +606,8 @@ def _run_lora(args: argparse.Namespace) -> dict[str, Any]:
 
     examples = []
     for record in records:
+        if not record.captions:
+            continue
         affected_ratio, damage_classes = mask_evidence(record)
         examples.append(
             {
@@ -465,6 +623,8 @@ def _run_lora(args: argparse.Namespace) -> dict[str, Any]:
                 "caption": record.captions[0],
             }
         )
+    if not examples:
+        raise ValueError("LoRA stage requires at least one safe report target")
 
     class EvidenceDataset(Dataset):
         def __len__(self) -> int:

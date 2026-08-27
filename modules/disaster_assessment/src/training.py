@@ -250,10 +250,14 @@ def masked_multitask_loss(
         targets.hazards,
         targets.hazard_valid,
     )
-    affected = masked_ce_dice(
-        outputs["affected_logits"],
-        targets.affected,
-        targets.affected_valid,
+    affected = (
+        masked_ce_dice(
+            outputs["affected_logits"],
+            targets.affected,
+            targets.affected_valid,
+        )
+        if float(weights.affected)
+        else None
     )
     damage = masked_ce_dice(
         outputs["damage_logits"],
@@ -262,14 +266,50 @@ def masked_multitask_loss(
     )
     total = (
         float(weights.hazard) * hazard
-        + float(weights.affected) * affected
+        + (float(weights.affected) * affected if affected is not None else 0.0)
         + float(weights.damage) * damage
     )
-    return {
+    losses = {
         "hazard": hazard,
-        "affected": affected,
         "damage": damage,
         "total": total,
+    }
+    if affected is not None:
+        losses["affected"] = affected
+    return losses
+
+
+def ebd_only_selection_metrics(
+    *,
+    hazard_references: Mapping[str, Sequence[int]],
+    hazard_probabilities: Mapping[str, Sequence[float]],
+    damage_references: Mapping[str, Any],
+    damage_predictions: Mapping[str, Any],
+    hazard_labels: Sequence[str],
+    damage_labels: Sequence[str],
+) -> dict[str, float]:
+    """Score one EBD-only dev candidate without affected-area evidence."""
+    from modules.disaster_assessment.src.metrics import (
+        multiclass_segmentation_metrics,
+        multilabel_classification_metrics,
+    )
+
+    hazard = multilabel_classification_metrics(
+        hazard_references,
+        hazard_probabilities,
+        labels=hazard_labels,
+    )
+    damage = multiclass_segmentation_metrics(
+        damage_references,
+        damage_predictions,
+        labels=damage_labels,
+    )
+    hazard_macro_f1 = float(hazard["macro_f1"])
+    damage_macro_f1 = float(damage["macro_f1"])
+    return {
+        "hazard_macro_f1": hazard_macro_f1,
+        "damage_macro_f1": damage_macro_f1,
+        "validation_macro_score": (hazard_macro_f1 + damage_macro_f1) / 2.0,
     }
 
 
@@ -313,7 +353,10 @@ def train_heads_epoch(
     """Train adapter and evidence heads for one cached-token epoch."""
     adapter.train()
     heads.train()
-    totals = {name: 0.0 for name in ("hazard", "affected", "damage", "total")}
+    loss_names = ["hazard", "damage", "total"]
+    if float(weights.affected):
+        loss_names.insert(1, "affected")
+    totals = {name: 0.0 for name in loss_names}
     batches = 0
     for batch in loader:
         features_t1 = batch["features_t1"].to(device)
@@ -352,6 +395,7 @@ __all__ = [
     "LossWeights",
     "collate_cached_pairs",
     "enforce_incremental_parameter_budget",
+    "ebd_only_selection_metrics",
     "masked_bce_with_logits",
     "masked_ce_dice",
     "masked_multitask_loss",

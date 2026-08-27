@@ -1,32 +1,22 @@
 schema_version: 1
 module: disaster_assessment
-round: 1
+round: 2
 dataset: disaster-assessment-event-split-v1
 taxonomy_id: starvision-disaster-hazards-v1
 label_map_id: xbd-building-damage-5class-v1
-identity:
-  dataset: disaster-assessment-event-split-v1
-  taxonomy_id: starvision-disaster-hazards-v1
-  label_map_id: xbd-building-damage-5class-v1
 seeds:
-  split: 20260826
+  split: 20260827
   training: 17
-split:
-  dev_fraction: 0.15
-  test_fraction: 0.15
-  grouping: event
+supervision:
+  affected_enabled: false
+  damage_enabled: true
 model:
-  architecture: qwen_temporal_disaster_heads_v1
+  architecture: qwen_temporal_disaster_heads_ebd_only_v1
   feature_dim: 1024
   hidden_dim: 256
   num_heads: 4
   num_queries: 4
-  incremental_parameter_target: 20000000
   incremental_parameter_hard_limit: 30000000
-loss_weights:
-  hazard: 1.0
-  affected: 1.0
-  damage: 1.0
 training:
   epochs: 3
   batch_size: 1
@@ -41,9 +31,16 @@ lora:
 selection:
   primary_metric: validation_macro_score
   official_test_for_selection: false
+  score_components: [hazard_macro_f1, damage_macro_f1]
+  tie_breakers: [lower_trainable_parameters, lower_peak_vram_gb, lexical_candidate_id]
+search:
+  strategy: sequential_human_gated
+  capacity_hidden_dims: [128, 192, 256]
+  learning_rates: [0.00005, 0.0001, 0.0002]
+  screen_seed: 42
+  final_model_seeds: [17, 42, 73]
 release_thresholds:
   macro_f1: 0.70
-  affected_miou: 0.60
   damage_macro_f1: 0.55
   fact_consistency: 0.95
   forbidden_claim_rate: 0.0

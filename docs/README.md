@@ -22,7 +22,7 @@ head/LoRA，因此只能声明“代码与 mock 闭环已完成”，不能与�
 | [`../系统资源估算与可行性分析.md`](../系统资源估算与可行性分析.md) | 当前权重体积、实测资源和最终打包风险 |
 | [`modules/disaster-assessment.md`](modules/disaster-assessment.md) | 第九个灾害评估模块的共享 Qwen 架构、训练与验收设计 |
 | [`schemas/disaster-assessment.md`](schemas/disaster-assessment.md) | 灾害评估输入输出及 Artifact 接口合同 |
-| [`training-execution/disaster-assessment-round1/`](training-execution/disaster-assessment-round1/README.md) | 真实训练前必须关闭的 R0/R1/R2 门禁与冻结执行包 |
+| [`training-execution/disaster-assessment-round2/`](training-execution/disaster-assessment-round2/README.md) | EBD-only 顺序搜索、R0/R1/R2 与官方测试门禁的冻结执行包 |
 
 ## 规范与接口
 

@@ -1,16 +1,17 @@
 # 灾害评估模块 — JSON Schema
 
 > **模块名**：`disaster_assessment`
-> **实现状态**：接口与模块代码已实现；R0 未关闭，真实 head/LoRA 尚未训练或交付
-> **计划训练数据**：RSCC、xBD，以及完成许可审计的灾害范围像素标注
-> **首要指标**：灾害分类 Macro-F1、受影响区域 mIoU、建筑损伤 Macro-F1、报告事实一致率
+> **实现状态**：EBD-only 训练代码与 Round 2 执行包已就绪；尚未在 4090 完成 R0、真实训练或验收
+> **当前训练数据**：仅本地 EBD 与其 RSCC 描述；不使用未补齐的 xBD
+> **首要指标**：灾害分类 Macro-F1、建筑损伤 Macro-F1/mIoU、报告事实一致率与禁止结论率
 
 ---
 
 ## 功能描述
 
-输入同一区域、已经配准且时间顺序明确的前后时相遥感影像，输出灾害类型候选、受影响区域
-索引掩膜、建筑损伤等级索引掩膜、可视化叠加图，以及由结构化证据约束的中英文灾害评估报告。
+输入同一区域、已经配准且时间顺序明确的前后时相遥感影像，输出灾害类型候选、建筑损伤等级
+索引掩膜、可视化叠加图，以及由结构化证据约束的中英文灾害评估报告。EBD-only 部署不输出广义
+受影响区域索引掩膜或比例。
 
 模块必须复用进程内唯一 Qwen 基座：分类与分割证据由共享 Qwen 视觉 token 上的双时相适配器
 和轻量任务头产生，报告由同一基座上的 `disaster_assessment` LoRA 生成。模块不得调用变化检测、
@@ -18,6 +19,23 @@
 
 当前文档是实现与验收阶段的规范事实源。`DisasterAssessmentModule.input_schema` 和
 `output_schema` 与下列两个 JSON 代码块保持逐字段一致。
+
+## EBD-only 运行时差异
+
+当模块配置 `ebd_only: true`（Round 2 的唯一允许生产配置）时，运行时从下方通用成功输出中移除
+`affected_mask_png_base64` 与 `affected_ratio`，并新增必填字段：
+
+```text
+"capabilities": {
+  "affected_area": "unavailable",
+  "building_damage": "available"
+}
+```
+
+EBD 没有经许可的广义受影响区域像素标注，因此上述字段绝不能以全零图、建筑 footprint 或模型猜测
+替代。`damage_mask_png_base64` 仅表示建筑损伤等级；它不是 `affected_area`，也不得被前端、评测或
+下游模块重新命名为受影响区域。未开启 `ebd_only` 的通用 Schema 只保留给未来具有独立授权像素监督
+的数据版本，不能用于本轮训练或发布。
 
 ---
 
@@ -312,7 +330,8 @@
 
 ### 像素证据
 
-`affected_mask_png_base64` 是背景/受影响区域二分类索引图。`damage_mask_png_base64` 的候选
+通用合同中的 `affected_mask_png_base64` 是背景/受影响区域二分类索引图，在 EBD-only 中不可用。
+`damage_mask_png_base64` 的候选
 `label_map_id=xbd-building-damage-5class-v1` 为：
 
 | class_id | label | 语义 |
@@ -343,7 +362,7 @@
 
 | 原始字段 | Artifact kind | 浏览器用途 |
 | --- | --- | --- |
-| `affected_mask_png_base64` | `disaster_affected_mask` | 下载/查看受影响区域索引图 |
+| `affected_mask_png_base64` | `disaster_affected_mask` | 仅未来具备范围监督的数据版本；EBD-only 不产生 |
 | `damage_mask_png_base64` | `disaster_damage_mask` | 下载/查看建筑损伤索引图 |
 | `overlay_png_base64` | `disaster_assessment_overlay` | 主要可视化结果 |
 

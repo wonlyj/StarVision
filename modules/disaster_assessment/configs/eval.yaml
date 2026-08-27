@@ -1,18 +1,17 @@
 dataset: disaster-assessment-event-split-v1
+supervision:
+  affected_enabled: false
 taxonomy_id: starvision-disaster-hazards-v1
 label_map_id: xbd-building-damage-5class-v1
 metrics:
   - macro_f1
   - ece
-  - affected_miou
-  - affected_dice
   - damage_macro_f1
   - damage_miou
   - fact_consistency
   - forbidden_claim_rate
 release_thresholds:
   macro_f1: 0.70
-  affected_miou: 0.60
   damage_macro_f1: 0.55
   fact_consistency: 0.95
   forbidden_claim_rate: 0.0

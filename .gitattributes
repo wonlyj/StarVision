@@ -15,4 +15,4 @@
 
 # Controlled training package must remain byte-stable across Linux and Windows.
 docs/training-execution/change_detection-round2/** text eol=lf
-docs/training-execution/disaster-assessment-round1/** text eol=lf
+docs/training-execution/disaster-assessment-round2/** text eol=lf

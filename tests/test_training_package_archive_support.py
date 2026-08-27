@@ -56,10 +56,10 @@ def test_full_checkout_reports_missing_historical_blob(
         )
 
 
-def test_disaster_round_one_identity_excludes_self_referential_files() -> None:
+def test_disaster_round_two_identity_excludes_self_referential_files() -> None:
     """The package manifest hashes payload files, never itself or SHA256SUMS."""
     repository = Path(__file__).resolve().parents[1]
-    package = repository / "docs" / "training-execution" / "disaster-assessment-round1"
+    package = repository / "docs" / "training-execution" / "disaster-assessment-round2"
     manifest = json.loads(
         (package / "immutable-manifest.json").read_text(encoding="utf-8")
     )

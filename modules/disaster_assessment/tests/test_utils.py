@@ -118,6 +118,20 @@ def test_evidence_prompt_contains_only_head_facts_and_safety_limits() -> None:
     assert "event magnitude" in prompt
 
 
+def test_evidence_prompt_omits_unavailable_affected_area() -> None:
+    """EBD-only reports must not convert missing area evidence into zero impact."""
+    prompt = build_evidence_prompt(
+        primary_hazard="storm",
+        hazard_confidence=0.8,
+        affected_ratio=None,
+        damage_classes=[],
+        quality_warnings=["coarse_spatial_evidence"],
+        detailed=False,
+    )
+
+    assert "affected_ratio" not in prompt
+
+
 def test_report_language_uses_the_existing_handle_for_localization() -> None:
     """A mismatched report is localized without loading another model."""
     class FakeHandle:
