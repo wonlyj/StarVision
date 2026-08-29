@@ -32,11 +32,40 @@ def _candidate(
     return output
 
 
+def _seeded_candidate(
+    root: Path,
+    candidate_id: str,
+    *,
+    score: float,
+    damage: float,
+    trainable: int = 100,
+) -> Path:
+    """Mirror the runner's runs/<stage>/<candidate>/seed-42 output layout."""
+    return _candidate(
+        root / candidate_id,
+        "seed-42",
+        score=score,
+        damage=damage,
+        trainable=trainable,
+    )
+
+
 def test_capacity_selection_uses_score_damage_parameter_and_id_ties(tmp_path: Path) -> None:
     paths = [
         _candidate(tmp_path, "hidden-192", score=0.7, damage=0.3, trainable=100),
         _candidate(tmp_path, "hidden-128", score=0.7, damage=0.3, trainable=100),
         _candidate(tmp_path, "hidden-256", score=0.7, damage=0.2, trainable=10),
+    ]
+
+    selected = select_capacity(paths)
+
+    assert selected["candidate_id"] == "hidden-128"
+
+
+def test_capacity_selection_reads_runner_candidate_id_from_seed_parent(tmp_path: Path) -> None:
+    paths = [
+        _seeded_candidate(tmp_path, "hidden-128", score=0.7, damage=0.3),
+        _seeded_candidate(tmp_path, "hidden-192", score=0.6, damage=0.4),
     ]
 
     selected = select_capacity(paths)
@@ -53,6 +82,19 @@ def test_learning_rate_selection_prefers_lower_rate_after_metric_tie(tmp_path: P
     selected = select_learning_rate(paths)
 
     assert selected["learning_rate"] == 0.00005
+
+
+def test_learning_rate_selection_reads_runner_candidate_id_from_seed_parent(
+    tmp_path: Path,
+) -> None:
+    paths = [
+        _seeded_candidate(tmp_path, "hidden-128-lr-0.0001", score=0.7, damage=0.3),
+        _seeded_candidate(tmp_path, "hidden-128-lr-0.0002", score=0.6, damage=0.4),
+    ]
+
+    selected = select_learning_rate(paths)
+
+    assert selected["candidate_id"] == "hidden-128-lr-0.0001"
 
 
 def test_final_head_selection_prefers_lower_seed_after_metric_tie(tmp_path: Path) -> None:

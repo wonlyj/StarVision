@@ -47,13 +47,18 @@ def _hidden_dim(candidate_id: str) -> int:
     return int(matched.group(1))
 
 
+def _screen_candidate_id(output: Path) -> str:
+    """Accept either a candidate directory or the runner's seed subdirectory."""
+    return output.parent.name if re.fullmatch(r"seed-\d+", output.name) else output.name
+
+
 def select_capacity(candidate_paths: Sequence[Path]) -> dict[str, Any]:
     """Pick capacity using frozen metric and parameter tie-breakers."""
     candidates: list[dict[str, Any]] = []
     for path in candidate_paths:
         output = Path(path).expanduser().resolve()
         metrics, summary = _metrics(output)
-        candidate_id = output.name
+        candidate_id = _screen_candidate_id(output)
         budget = summary.get("parameter_budget")
         trainable = budget.get("trainable_parameters") if isinstance(budget, Mapping) else None
         if not isinstance(trainable, int):
@@ -94,7 +99,7 @@ def select_learning_rate(candidate_paths: Sequence[Path]) -> dict[str, Any]:
     for path in candidate_paths:
         output = Path(path).expanduser().resolve()
         metrics, _ = _metrics(output)
-        candidate_id = output.name
+        candidate_id = _screen_candidate_id(output)
         matched = re.fullmatch(r"hidden-(\d+)-lr-[0-9.eE+-]+", candidate_id)
         if not matched:
             raise ValueError(f"invalid learning-rate candidate id: {candidate_id}")
