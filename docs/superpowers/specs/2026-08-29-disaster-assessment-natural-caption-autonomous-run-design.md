@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved direction: replace the template-caption LoRA workflow with audited natural-language supervision and remove all human-signature gates. Existing `disaster-assessment-round2` outputs remain preserved but are not eligible as report-LoRA deployment artifacts.
+Approved direction: replace the template-caption LoRA workflow with audited natural-language supervision and remove all human-signature gates. Existing `disaster-assessment-round2` outputs remain preserved; this design makes no decision about their use or deployment.
 
 ## Problem
 
@@ -72,6 +72,7 @@ RSCC_qvq.jsonl / change_caption
 - No xBD acquisition or affected-area supervision.
 - No synthetic template fallback for rejected captions.
 - No deletion or overwriting of the prior three-day run.
+- No decision to disable, replace, evaluate, or otherwise manage the existing LoRA artifact.
 - No claim that raw captions provide pixel-level affected-area labels.
 
 ## Verification
