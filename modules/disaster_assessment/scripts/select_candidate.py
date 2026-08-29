@@ -194,7 +194,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--adapter-file")
     parser.add_argument("--selection-file")
     parser.add_argument("--field")
-    parser.add_argument("--output", required=True)
+    parser.add_argument("--output")
     args = parser.parse_args(argv)
     try:
         if args.selection_file:
@@ -207,6 +207,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if not args.stage:
             raise ValueError("--stage is required when reading no selection file")
+        if not args.output:
+            raise ValueError("--output is required for selection")
         if args.stage == "deployment":
             if not args.final_head or not args.adapter_file:
                 raise ValueError("deployment requires --final-head and --adapter-file")

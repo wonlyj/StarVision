@@ -5,6 +5,7 @@ from pathlib import Path
 
 from modules.disaster_assessment.scripts.select_candidate import (
     build_deployment,
+    main,
     select_capacity,
     select_final_head,
     select_learning_rate,
@@ -127,3 +128,15 @@ def test_deployment_binds_only_the_selected_seed_adapter(tmp_path: Path) -> None
     assert deployment["stage"] == "deployment"
     assert deployment["model_seed"] == 17
     assert len(deployment["lora_adapter_sha256"]) == 64
+
+
+def test_selection_field_query_does_not_require_output_path(
+    tmp_path: Path, capsys: object
+) -> None:
+    selection = tmp_path / "selection.json"
+    selection.write_text(json.dumps({"hidden_dim": 128}), encoding="utf-8")
+
+    result = main(["--selection-file", str(selection), "--field", "hidden_dim"])
+
+    assert result == 0
+    assert capsys.readouterr().out.strip() == "128"
