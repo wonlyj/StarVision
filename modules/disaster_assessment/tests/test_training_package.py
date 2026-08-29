@@ -82,6 +82,12 @@ def test_round2_runner_is_offline_and_gated() -> None:
     assert "--stage lora" in script
     assert '[[ ! -w "${APPROVAL_ROOT}" ]]' not in script
     assert "--ebd-only" in script
+    assert "modules.disaster_assessment.scripts.official_test" in script
+    assert '"${RUN_OUTPUT_DIR}/r0/splits/test.jsonl"' in script
+    assert "checkpoint_path" in script
+    assert "lora_adapter_path" in script
+    for obsolete in ("EVAL_REFERENCES", "EVAL_PREDICTIONS", "RESOURCE_REPORT"):
+        assert obsolete not in script
     assert "modules/disaster_assessment/weights" not in script
     for forbidden in ("git push", "pip install", "conda install", "curl ", "wget "):
         assert forbidden not in script

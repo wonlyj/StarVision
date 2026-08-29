@@ -7,4 +7,4 @@
 5. Preserve event-disjoint splits. Select checkpoints only on the development split; official test is inaccessible until H3 and never contributes to model selection.
 6. Never enable, fabricate, export, or evaluate broad affected-area evidence. Building-damage footprint is not an affected area.
 7. Never install packages, use network access, edit repository files, commit, or push from the training host.
-8. Save logs, R0 audit, candidate dev metrics, training summaries, checkpoint/adapter identities, resource report, and evaluation result beneath `RUN_OUTPUT_DIR` only.
+8. Let `official-test` derive the reference bundle from frozen `test.jsonl`, run the H3-selected head/LoRA pair, and measure its own resource report. Never hand-create, substitute, or edit reference/prediction/resource JSON; save all generated artifacts beneath `RUN_OUTPUT_DIR` only.

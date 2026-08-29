@@ -40,6 +40,15 @@ selection_field() {
     --field "$3"
 }
 
+output_path() {
+  local selected="$1"
+  if [[ "${selected}" =~ ^[A-Za-z]:[/\\] || "${selected}" = /* ]]; then
+    printf '%s\n' "${selected}"
+  else
+    printf '%s\n' "${RUN_OUTPUT_DIR}/${selected}"
+  fi
+}
+
 preflight() {
   "${PYTHON_BIN}" "${SCRIPT_DIR}/preflight.py" \
     --data-root "${DATA_ROOT}" \
@@ -129,18 +138,26 @@ lora_final_training() {
 
 official_test() {
   require_stage lora-final-training
-  local no_candidate
+  local no_candidate checkpoint_raw adapter_raw checkpoint adapter
   no_candidate="$(selection_field checkpoint-selection.json checkpoint-selection no_deployment_candidate)"
   [[ "${no_candidate}" == "False" || "${no_candidate}" == "false" ]] || {
     echo "H3 selected no deployment candidate; official test is forbidden" >&2
     exit 2
   }
-  : "${EVAL_REFERENCES:?set EVAL_REFERENCES for official-test}"
-  : "${EVAL_PREDICTIONS:?set EVAL_PREDICTIONS for official-test}"
-  : "${RESOURCE_REPORT:?set RESOURCE_REPORT for official-test}"
+  checkpoint_raw="$(selection_field checkpoint-selection.json checkpoint-selection checkpoint_path)"
+  adapter_raw="$(selection_field checkpoint-selection.json checkpoint-selection lora_adapter_path)"
+  checkpoint="$(output_path "${checkpoint_raw}")"
+  adapter="$(output_path "${adapter_raw}")"
+  "${PYTHON_BIN}" -m modules.disaster_assessment.scripts.official_test \
+    --test-manifest "${RUN_OUTPUT_DIR}/r0/splits/test.jsonl" \
+    --data-root "${DATA_ROOT}" --base-model "${BASE_MODEL}" \
+    --checkpoint "${checkpoint}" --adapter-file "${adapter}" \
+    --output-dir "${RUN_OUTPUT_DIR}/official-test" --device cuda:0 --precision bf16
   "${PYTHON_BIN}" -m modules.disaster_assessment.scripts.evaluate \
-    --references "${EVAL_REFERENCES}" --predictions "${EVAL_PREDICTIONS}" \
-    --resource-report "${RESOURCE_REPORT}" --config "${SCRIPT_DIR}/round2.yaml" \
+    --references "${RUN_OUTPUT_DIR}/official-test/references.json" \
+    --predictions "${RUN_OUTPUT_DIR}/official-test/predictions.json" \
+    --resource-report "${RUN_OUTPUT_DIR}/official-test/resource-report.json" \
+    --config "${SCRIPT_DIR}/round2.yaml" \
     --output "${RUN_OUTPUT_DIR}/official-test/evaluation.json"
   complete_stage official-test
 }
