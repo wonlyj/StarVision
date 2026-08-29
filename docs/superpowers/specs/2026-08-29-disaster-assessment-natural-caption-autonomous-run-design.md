@@ -47,7 +47,7 @@ The runner deterministically selects candidates from recorded dev metrics:
 2. learning rate: highest `validation_macro_score`, then highest `damage_macro_f1`, then lower learning rate;
 3. final model: highest dev `validation_macro_score`, then highest `damage_macro_f1`, then lower seed.
 
-Each selection is written by the runner to `RUN_OUTPUT_DIR/selection/` with the source metric file paths and artifact SHA256s. These records are generated evidence, not approval inputs. `official-test` consumes this automatic final selection.
+Each selection is written by the runner to `RUN_OUTPUT_DIR/selection/` with the source metric file paths. `final-head.json` records the selected head seed and checkpoint SHA256 before LoRA starts; after the same seed's LoRA completes, `deployment.json` adds the adapter path and SHA256. These records are generated evidence, not approval inputs. `official-test` consumes `deployment.json`.
 
 Package SHA256 checksums remain to detect accidental runner/package mutation; they no longer bind a human signature or require re-approval.
 
