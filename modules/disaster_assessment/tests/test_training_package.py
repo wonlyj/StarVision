@@ -145,3 +145,41 @@ def test_preflight_rejects_output_inside_repository(tmp_path: Path) -> None:
 
     assert result["ready"] is False
     assert "output_inside_repository" in result["failures"]
+
+
+def test_preflight_cli_emits_json_when_host_is_ready(
+    tmp_path: Path, capsys: object, monkeypatch: object
+) -> None:
+    """The actual CLI path must serialize the preflight result without NameError."""
+    specification = importlib.util.spec_from_file_location(
+        "disaster_round2_preflight_cli",
+        PACKAGE / "preflight.py",
+    )
+    assert specification is not None and specification.loader is not None
+    preflight = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(preflight)
+    repository = tmp_path / "repository"
+    data_root = tmp_path / "data"
+    base_model = tmp_path / "base-model"
+    output_dir = tmp_path / "output"
+    repository.mkdir()
+    data_root.mkdir()
+    base_model.mkdir()
+    monkeypatch.setattr(preflight, "_runtime_capabilities", lambda: (True, True))
+
+    result = preflight.main(
+        [
+            "--data-root",
+            str(data_root),
+            "--base-model",
+            str(base_model),
+            "--output-dir",
+            str(output_dir),
+            "--repository-root",
+            str(repository),
+        ]
+    )
+
+    output = json.loads(capsys.readouterr().out)
+    assert result == 0
+    assert output["ready"] is True
