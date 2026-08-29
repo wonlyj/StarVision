@@ -52,4 +52,4 @@
 
 - [x] Regenerate controlled-file byte sizes and SHA256 values after runner and README are final.
 - [x] Run `pytest modules/disaster_assessment/tests tests/test_training_package_archive_support.py -q --basetemp .pytest-tmp -p no:cacheprovider`, the standalone package checksum verifier, and `git diff --check`.
-- [ ] Commit and push only `codex/disaster-assessment-mllm`; verify its remote SHA matches local and `main` remains untouched.
+- [x] Commit and push only `codex/disaster-assessment-mllm`; verify its remote SHA matches local and `main` remains untouched.
