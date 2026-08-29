@@ -18,13 +18,13 @@ The prior runner also required separate H1/H2/H3 and license-approval JSON files
 2. Keep the source text verbatim only when it passes deterministic safety, language, and structural checks. Never replace an accepted caption with a generated template.
 3. Quarantine, rather than rewrite, captions containing unsupported claims: disaster level, casualties/deaths, economic loss, rescue priority, magnitude/intensity/wind-force claims, or asserted external causality not represented by the module evidence contract.
 4. The report-LoRA training target language is `en`. The evidence prompt explicitly requires English output, the manifest records `caption_language: "en"`, and official batch inference requests `language: "en"`.
-5. Official-test mode fails closed on a language mismatch; it does not invoke a second, runtime translation generation.
+5. Official-test mode requests English directly. Interactive `zh` requests use the existing shared-Qwen localization path used by the other captioning modules; localization still fails closed if translated text does not match the request.
 
 The raw EBD source audit found 18,215 non-empty, mutually distinct descriptions. A small rejected subset is preferable to synthetic replacement text.
 
 ### Pre-GPU caption-quality gate
 
-`r0-prepare` must produce `caption_quality.json` before any LoRA command can run. It includes source counts, accepted/rejected counts by reason, language distribution, exact duplicate statistics, maximum duplicate share, source-caption SHA256s, and deterministic sample previews.
+`r0-prepare` produces a raw-source audit and a split-bound `r0/splits/train-caption-quality.json` before any LoRA command can run. The latter is SHA256-bound to the exact `train.jsonl` passed to LoRA and includes source counts, accepted/rejected counts by reason, language distribution, exact duplicate statistics, maximum duplicate share, source-caption SHA256s, and deterministic sample previews.
 
 For this EBD English run, LoRA is permitted only when all conditions hold:
 
@@ -53,7 +53,7 @@ Package SHA256 checksums remain to detect accidental runner/package mutation; th
 
 ### Report safety and compatibility
 
-The report consistency guard must recognize the English taxonomy names used by the new targets. It must not treat the frozen class label as permission to claim casualties, loss, magnitude, rescue priority, or unobserved causality. The public schema still permits `zh` and `en`; the EBD report-LoRA/official-test contract is explicitly English. Interactive language requests outside the trained contract fail clearly instead of attempting hidden model-based translation.
+The report consistency guard must recognize the English taxonomy names used by the new targets. It must not treat the frozen class label as permission to claim casualties, loss, magnitude, rescue priority, or unobserved causality. The public schema still permits `zh` and `en`; the EBD report-LoRA/official-test contract is explicitly English, while interactive Chinese output uses the established shared-Qwen localization layer.
 
 ## Data flow
 
@@ -61,7 +61,7 @@ The report consistency guard must recognize the English taxonomy names used by t
 RSCC_qvq.jsonl / change_caption
   -> EBD filter + source provenance + English quality audit
   -> r0/raw/manifest.jsonl and event-disjoint train/dev/test.jsonl
-  -> caption_quality.json must pass
+  -> train-caption-quality.json must pass and match train.jsonl
   -> automatic capacity / LR / seed selection
   -> selected head + same-seed report LoRA
   -> official-test inference in English + evaluation
@@ -77,4 +77,4 @@ RSCC_qvq.jsonl / change_caption
 
 ## Verification
 
-Tests must prove that natural safe captions are preserved, unsafe/non-English/repeated captions are quarantined, the quality gate rejects the prior template-like distribution, LoRA cannot start without a passing quality audit, selection is deterministic without approval files, and official-test rejects incorrect report language without attempting translation. Full disaster-module regression, checksum verification, and an R0 dry run with the current RSCC source are required before a new GPU LoRA run.
+Tests must prove that natural safe captions are preserved, unsafe/non-English/repeated captions are quarantined, the quality gate rejects the prior template-like distribution, LoRA cannot start without a passing quality audit, selection is deterministic without approval files, and English primary reports can be localized to Chinese through the shared mechanism. Full disaster-module regression, checksum verification, and an R0 dry run with the current RSCC source are required before a new GPU LoRA run.

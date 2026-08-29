@@ -5,52 +5,16 @@
   "execution_readiness": {
     "ready": false,
     "blocking_gate": "R0",
-    "reason": "EBD license approval, host preflight, data audit, and training/evaluation artifacts are produced only on the approved 4090 host."
+    "reason": "Host preflight, EBD data audit, natural-caption quality audit, and training/evaluation artifacts are produced on the execution host."
   },
-  "identity_files": [
-    "immutable-manifest.json",
-    "SHA256SUMS"
-  ],
+  "identity_files": ["immutable-manifest.json", "SHA256SUMS"],
   "files": {
-    "README.md": {
-      "size_bytes": 4902,
-      "sha256": "84958e718509080e8ec52816c1fb3bf7699352ce1bd4105b27aed2647da6637a"
-    },
-    "agent-prompt.md": {
-      "size_bytes": 1338,
-      "sha256": "fb3fa844863c15d960d6944e9d27f1cc091d92383c58e6a3cac2c18c318670d4"
-    },
-    "machine-constraints.md": {
-      "size_bytes": 892,
-      "sha256": "605ce2394a9aa7a92232d8c815e525b24d1a0b93ffbf354a713f49454da30bc1"
-    },
-    "preflight.py": {
-      "size_bytes": 4079,
-      "sha256": "6c544ebd80b9f1fd160cfca5502afb7bc32d5bf5a100db294508ad03a07eebc2"
-    },
-    "round2.yaml": {
-      "size_bytes": 1200,
-      "sha256": "2ea7688d1a6c4fa2186b28d208e55fc16d7a420edf279fba797306a979456d4f"
-    },
-    "run_round2.sh": {
-      "size_bytes": 7265,
-      "sha256": "62b59ca24e6e8be8c939c9cbe85581c6dd72f3e317b0a0b3a1db06709b764c0b"
-    },
-    "search-space.yaml": {
-      "size_bytes": 525,
-      "sha256": "c542d3a4ff523f326ae5d6400cba23c817029c921ec064084b0bba3a531e2124"
-    },
-    "capacity-selection.template.json": {
-      "size_bytes": 370,
-      "sha256": "4a9d4453949721062cde7d4d87931ed0b34a3f75428874b27d669af2d0e6e793"
-    },
-    "hyperparameter-selection.template.json": {
-      "size_bytes": 627,
-      "sha256": "17954f72468ead1c09465cb1f706905a41137cf8392ff13f23358ee30371deed"
-    },
-    "checkpoint-selection.template.json": {
-      "size_bytes": 568,
-      "sha256": "16f7f98582b555438b5ec4c5ae15f070f96be052f86ded70a90396177c724896"
-    }
+    "README.md": {"size_bytes": 3142, "sha256": "93e260b6aaec0c049ec915c06bf9cce6dccccaff5cb7855444482899264cb1fd"},
+    "agent-prompt.md": {"size_bytes": 880, "sha256": "34beb51c78dfd8334ba0cd63a328cc043c433f6d579dc4961a067b01bf3149a0"},
+    "machine-constraints.md": {"size_bytes": 867, "sha256": "1e6514afdbe8e961df8f489beffd7fc4bd73c1dcb3011ea3c902f128576b532e"},
+    "preflight.py": {"size_bytes": 3199, "sha256": "3dff0137f9da5d813672cb901f02b5be8a0a95266a3db5e58b27123b2a080564"},
+    "round2.yaml": {"size_bytes": 1367, "sha256": "4d8a28ce438ea1076a8521a015a44d37f3e7644eec5454e9ad7ec00ddb72e4de"},
+    "run_round2.sh": {"size_bytes": 8147, "sha256": "dcbcba28fa98f2f1b8af2427d0fd1903630772760f96dd99e80e51694a43c10a"},
+    "search-space.yaml": {"size_bytes": 525, "sha256": "c542d3a4ff523f326ae5d6400cba23c817029c921ec064084b0bba3a531e2124"}
   }
 }

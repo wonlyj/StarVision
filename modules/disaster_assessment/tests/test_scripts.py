@@ -56,6 +56,20 @@ def test_ebd_only_heads_dry_run_excludes_affected_supervision(
     assert payload["required_supervision"] == ["hazard_labels", "damage_mask"]
 
 
+def test_lora_real_run_requires_caption_quality_report_before_model_loading(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert train_main([
+        "--stage", "lora",
+        "--manifest", "train.jsonl",
+        "--cache-dir", "cache",
+        "--base-model", "base-model",
+        "--output", "output",
+    ]) == 2
+
+    assert "caption-quality-report" in capsys.readouterr().err
+
+
 def test_heads_dry_run_declares_a_separate_dev_selection_contract(
     capsys: pytest.CaptureFixture[str],
 ) -> None:

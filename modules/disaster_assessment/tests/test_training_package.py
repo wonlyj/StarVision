@@ -20,19 +20,15 @@ CONTROLLED_FILES = {
     "round2.yaml",
     "run_round2.sh",
     "search-space.yaml",
-    "capacity-selection.template.json",
-    "hyperparameter-selection.template.json",
-    "checkpoint-selection.template.json",
 }
 
 
 def test_round2_package_declares_ebd_only_gate() -> None:
     readme = (PACKAGE / "README.md").read_text(encoding="utf-8")
 
-    assert all(stage in readme for stage in ("R0", "R1", "R2"))
-    assert "license" in readme.lower()
-    assert "event" in readme.lower()
-    assert "真实训练" in readme
+    assert all(stage in readme for stage in ("r0-prepare", "capacity-screen", "official-test"))
+    assert "train-caption-quality.json" in readme
+    assert "自动" in readme
     assert "affected" in readme.lower()
 
 
@@ -60,8 +56,6 @@ def test_round2_runner_is_offline_and_gated() -> None:
         "RSCC_JSONL",
         "BASE_MODEL",
         "RUN_OUTPUT_DIR",
-        "LICENSE_APPROVAL_FILE",
-        "APPROVAL_ROOT",
     ):
         assert f': "${{{required}:?set {required}' in script
     for stage in (
@@ -74,15 +68,18 @@ def test_round2_runner_is_offline_and_gated() -> None:
         "official-test",
     ):
         assert stage in script
-    assert "capacity-selection.json" in script
-    assert "hyperparameter-selection.json" in script
-    assert "checkpoint-selection.json" in script
+    assert "selection/capacity.json" in script
+    assert "selection/learning-rate.json" in script
+    assert "selection/deployment.json" in script
     assert "round2_controls" in script
     assert "--verify-checksums" in script
     assert "--stage lora" in script
-    assert '[[ ! -w "${APPROVAL_ROOT}" ]]' not in script
+    for removed in ("APPROVAL_ROOT", "LICENSE_APPROVAL_FILE", "H1", "H2", "H3"):
+        assert removed not in script
     assert "--ebd-only" in script
     assert "modules.disaster_assessment.scripts.official_test" in script
+    assert "modules.disaster_assessment.scripts.select_candidate" in script
+    assert "train-caption-quality.json" in script
     assert '"${RUN_OUTPUT_DIR}/r0/splits/test.jsonl"' in script
     assert "checkpoint_path" in script
     assert "lora_adapter_path" in script
@@ -135,20 +132,13 @@ def test_preflight_rejects_output_inside_repository(tmp_path: Path) -> None:
     specification.loader.exec_module(preflight)
     data_root = tmp_path / "data"
     base_model = tmp_path / "base-model"
-    license_file = tmp_path / "license.json"
     data_root.mkdir()
     base_model.mkdir()
-    license_file.write_text(
-        json.dumps({"source_dataset": "EBD", "approved": True}),
-        encoding="utf-8",
-    )
-
     result = preflight.run_preflight(
         repository_root=tmp_path,
         data_root=data_root,
         base_model=base_model,
         output_dir=tmp_path / "outputs",
-        license_approval_file=license_file,
         cuda_available=True,
         bf16_supported=True,
     )

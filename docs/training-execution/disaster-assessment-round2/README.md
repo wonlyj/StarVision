@@ -1,55 +1,48 @@
 # disaster_assessment EBD-only Round 2
 
-This immutable execution package prepares and trains the EBD-only disaster-assessment route. It is deliberately limited to hazard classification, building-damage evidence, and evidence-grounded reports. `affected_area` is unavailable: no affected-area mask, ratio, loss, threshold, artifact, or release metric may be produced.
+本执行包训练 EBD-only 灾害分类、建筑损伤证据和自然语言灾害描述；不产生 affected-area 监督、损失、输出或指标。所有运行产物必须位于仓库外。
 
-Run this package only on the approved 4090 host. It does not modify source data, the repository, the base Qwen model, or any remote branch. All output must be outside the repository. 真实训练开始前必须通过下述预检与 R0 门禁。
+## 输入
 
-## Required inputs
+- `DATA_ROOT`：只读 RSCC 根目录，包含 EBD 图像与建筑损伤 mask。
+- `RSCC_JSONL`：只读 `RSCC_qvq.jsonl`；仅使用 EBD 行的 `change_caption`。
+- `BASE_MODEL`：本地只读 Qwen 模型目录；运行时禁止网络下载。
+- `RUN_OUTPUT_DIR`：新的、可写且位于仓库外的运行目录。
 
-- `DATA_ROOT`: read-only RSCC root containing the `EBD` data tree.
-- `RSCC_JSONL`: read-only `RSCC_qvq.jsonl`; only EBD rows are considered and unsafe source captions are quarantined.
-- `BASE_MODEL`: local, read-only Qwen model directory. Network download is not allowed.
-- `LICENSE_APPROVAL_FILE`: a read-only JSON approval document with `{"source_dataset":"EBD","approved":true,"approval_id":"...","approved_by":"...","approved_at":"..."}`.
-- `RUN_OUTPUT_DIR`: a new or writable directory outside this repository.
-- `APPROVAL_ROOT`: a directory containing human-created H1/H2/H3 approval JSON files. Windows and Linux permission semantics are not used as a gate; the training agent must never create or edit these files.
-- `official-test` automatically derives the identity-bound EBD-only reference bundle from the frozen R0 `test.jsonl`, runs the H3-selected model pair, and writes predictions plus a measured resource report. Do not supply or hand-edit substitute evaluation JSON files.
+数据的 `license_id` 和来源哈希保留在 manifest 中作为溯源字段；本流程不要求许可证审批文件、人工选择文件或签署 JSON。
 
-## Stages
+## 训练前质量门禁
 
-R0 converts EBD without altering it, attaches provenance, derives deterministic safe report targets, quarantines unsafe RSCC captions, and writes event-disjoint `train/dev/test` manifests. It blocks if damage supervision or any required event split is absent.
+R0 对原始英文 `change_caption` 进行确定性审计。通过的描述原样保留，绝不改写为模板；灾害等级、伤亡、经济损失、救援优先级、震级/风级及无证据因果说法会被隔离。`r0/splits/train-caption-quality.json` 必须通过：至少 10,000 条、100% 英文、唯一率至少 0.95、单一文本占比不高于 1%，且每条训练 caption 均有来源 SHA256。未通过时 LoRA 在加载模型或 GPU 前失败。
 
-R1 freezes the shared Qwen visual backbone and trains only the temporal disaster adapter, hazard head, and building-damage head with `--ebd-only`. Every candidate writes development hazard Macro-F1, building-damage Macro-F1, and their arithmetic `validation_macro_score`; affected-area metrics cannot enter ranking.
+报告 LoRA 的主生成语言为英文，与 RSCC 原始描述对齐。接口可请求 `zh` 或 `en`：英文直接返回；中文沿用共享 Qwen 的本地化机制。
 
-R2 report QLoRA remains restricted to safe targets. It uses the H2-frozen recipe and cannot make a release claim by itself. The official test is inaccessible until H3 approves one aligned final head checkpoint and LoRA adapter, each by SHA256.
+## 自动搜索与选择
 
-## Controlled search and human gates
+1. `preflight`、`r0-prepare`。
+2. `capacity-screen`：128、192、256 三种 hidden dimension，seed 42。
+3. 自动按 dev `validation_macro_score`、`damage_macro_f1`、较少参数和候选 id 选容量。
+4. `learning-rate-screen`：`5e-5`、`1e-4`、`2e-4`；并自动按 dev 指标、较低学习率选取。
+5. `three-seed-final-training`：seed 17、42、73 的最终 head；自动按 dev 指标、较低 seed 选最终 head。
+6. `lora-final-training`：只为选中的最终 head seed 训练一份英文 LoRA，并写入匹配的 deployment 记录。
+7. `official-test`：从冻结 test split 自动打包引用、批量推理、采集资源并评测。
 
-The package runs one named stage at a time, never a Cartesian product:
+自动选择证据写入 `RUN_OUTPUT_DIR/selection/`。`SHA256SUMS` 仍用于发现执行包意外修改，但不再绑定人工签署。
 
-1. `preflight` then `r0-prepare`.
-2. `capacity-screen`: `hidden_dim` 128, 192, 256; one epoch, seed 42, learning rate `1e-4`.
-3. **H1:** a human reviews dev metrics/resource evidence and creates read-only `capacity-selection.json` from its template.
-4. `learning-rate-screen`: H1 capacity at `5e-5`, `1e-4`, `2e-4`; one epoch, seed 42.
-5. **H2:** a human freezes capacity, learning rate, batch/accumulation, BF16, LoRA recipe, and final seeds in `hyperparameter-selection.json`.
-6. `three-seed-final-training`: head checkpoints for seeds 17, 42, 73, three epochs each.
-7. `lora-final-training`: safe-target QLoRA adapters for the same three seeds and the H2-frozen recipe.
-8. **H3:** a human selects aligned head checkpoint and LoRA adapter SHA256s, or records `no_deployment_candidate` in `checkpoint-selection.json`.
-9. `official-test`: only an approved H3 candidate unlocks it; it writes `official-test/references.json`, `predictions.json`, `resource-report.json`, and `evaluation.json` beneath `RUN_OUTPUT_DIR`.
-
-Templates and the allowed search matrix are controlled files. An approval must reference this package's `immutable-manifest.json` SHA256 and evidence below `RUN_OUTPUT_DIR`; a template, stale manifest, missing approver identity/time, outside-matrix choice, invalid selected-artifact SHA256, or outside-output evidence is rejected. The `LICENSE_APPROVAL_FILE` remains a separate human EBD-use authorization.
-
-## Run
+## 运行
 
 ```bash
 export DATA_ROOT=/datasets/RSCC
 export RSCC_JSONL=/datasets/RSCC/RSCC_qvq.jsonl
 export BASE_MODEL=/models/Qwen2-VL-2B-Instruct
-export LICENSE_APPROVAL_FILE=/approvals/ebd.json
-export RUN_OUTPUT_DIR=/runs/disaster-assessment-round2
-export APPROVAL_ROOT=/approvals/disaster-assessment-round2
+export RUN_OUTPUT_DIR=/runs/disaster-assessment-natural-captions
+
 bash docs/training-execution/disaster-assessment-round2/run_round2.sh preflight
 bash docs/training-execution/disaster-assessment-round2/run_round2.sh r0-prepare
+# 先检查 $RUN_OUTPUT_DIR/r0/splits/train-caption-quality.json 的 passed 是否为 true。
 bash docs/training-execution/disaster-assessment-round2/run_round2.sh capacity-screen
+bash docs/training-execution/disaster-assessment-round2/run_round2.sh learning-rate-screen
+bash docs/training-execution/disaster-assessment-round2/run_round2.sh three-seed-final-training
+bash docs/training-execution/disaster-assessment-round2/run_round2.sh lora-final-training
+bash docs/training-execution/disaster-assessment-round2/run_round2.sh official-test
 ```
-
-Stop after every screen for H1/H2/H3; do not manufacture approval files. Before real training, verify this package against `SHA256SUMS`. Do not edit `round2.yaml`, source manifests, data, license approval, search matrix, or thresholds on the 4090 host. A changed controlled file invalidates the package identity and requires a new approved package.

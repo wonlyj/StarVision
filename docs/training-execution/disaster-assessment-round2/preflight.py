@@ -3,25 +3,8 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 from typing import Any
-
-
-def _license_is_approved(path: Path) -> bool:
-    """Return whether a concrete EBD approval document is present and valid."""
-    try:
-        value = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return False
-    return bool(
-        isinstance(value, dict)
-        and value.get("source_dataset") == "EBD"
-        and value.get("approved") is True
-        and all(str(value.get(name, "")).strip() for name in (
-            "approval_id", "approved_by", "approved_at",
-        ))
-    )
 
 
 def run_preflight(
@@ -30,7 +13,6 @@ def run_preflight(
     data_root: Path,
     base_model: Path,
     output_dir: Path,
-    license_approval_file: Path,
     cuda_available: bool,
     bf16_supported: bool,
     incremental_parameters: int = 0,
@@ -43,10 +25,6 @@ def run_preflight(
         failures.append("data_root_missing")
     if not base_model.exists():
         failures.append("base_model_missing")
-    if not license_approval_file.is_file() or not _license_is_approved(
-        license_approval_file
-    ):
-        failures.append("ebd_license_approval_invalid")
     try:
         output.relative_to(repository)
     except ValueError:
@@ -97,7 +75,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--base-model", required=True)
     parser.add_argument("--output-dir", required=True)
     parser.add_argument("--repository-root", required=True)
-    parser.add_argument("--license-approval-file", required=True)
     parser.add_argument("--incremental-parameters", type=int, default=0)
     args = parser.parse_args(argv)
     cuda_available, bf16_supported = _runtime_capabilities()
@@ -106,7 +83,6 @@ def main(argv: list[str] | None = None) -> int:
         data_root=Path(args.data_root),
         base_model=Path(args.base_model),
         output_dir=Path(args.output_dir),
-        license_approval_file=Path(args.license_approval_file),
         cuda_available=cuda_available,
         bf16_supported=bf16_supported,
         incremental_parameters=int(args.incremental_parameters),

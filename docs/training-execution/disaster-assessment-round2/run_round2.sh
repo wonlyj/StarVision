@@ -5,15 +5,12 @@ set -Eeuo pipefail
 : "${RSCC_JSONL:?set RSCC_JSONL}"
 : "${BASE_MODEL:?set BASE_MODEL}"
 : "${RUN_OUTPUT_DIR:?set RUN_OUTPUT_DIR}"
-: "${LICENSE_APPROVAL_FILE:?set LICENSE_APPROVAL_FILE}"
-: "${APPROVAL_ROOT:?set APPROVAL_ROOT}"
 
 PYTHON_BIN="${PYTHON_BIN:-python}"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 REPOSITORY_ROOT="$(cd -- "${SCRIPT_DIR}/../../.." && pwd -P)"
-MANIFEST="${SCRIPT_DIR}/immutable-manifest.json"
-SEARCH_SPACE="${SCRIPT_DIR}/search-space.yaml"
 CONTROLS="modules.disaster_assessment.scripts.round2_controls"
+SELECTOR="modules.disaster_assessment.scripts.select_candidate"
 
 cd "${REPOSITORY_ROOT}"
 "${PYTHON_BIN}" -m "${CONTROLS}" --verify-checksums "${SCRIPT_DIR}/SHA256SUMS"
@@ -31,13 +28,7 @@ complete_stage() {
 }
 
 selection_field() {
-  "${PYTHON_BIN}" -m "${CONTROLS}" \
-    --approval "${APPROVAL_ROOT}/$1" \
-    --selection-type "$2" \
-    --manifest "${MANIFEST}" \
-    --search-space "${SEARCH_SPACE}" \
-    --output-root "${RUN_OUTPUT_DIR}" \
-    --field "$3"
+  "${PYTHON_BIN}" -m "${SELECTOR}" --selection-file "$1" --field "$2"
 }
 
 output_path() {
@@ -54,8 +45,7 @@ preflight() {
     --data-root "${DATA_ROOT}" \
     --base-model "${BASE_MODEL}" \
     --output-dir "${RUN_OUTPUT_DIR}" \
-    --repository-root "${REPOSITORY_ROOT}" \
-    --license-approval-file "${LICENSE_APPROVAL_FILE}"
+    --repository-root "${REPOSITORY_ROOT}"
   mkdir -p "${RUN_OUTPUT_DIR}"
   complete_stage preflight
 }
@@ -93,37 +83,53 @@ capacity_screen() {
   run_heads_candidate capacity hidden-128 128 0.0001 42 1
   run_heads_candidate capacity hidden-192 192 0.0001 42 1
   run_heads_candidate capacity hidden-256 256 0.0001 42 1
+  "${PYTHON_BIN}" -m "${SELECTOR}" --stage capacity \
+    --candidate "${RUN_OUTPUT_DIR}/runs/capacity/hidden-128/seed-42" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/capacity/hidden-192/seed-42" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/capacity/hidden-256/seed-42" \
+    --output "${RUN_OUTPUT_DIR}/selection/capacity.json"
   complete_stage capacity-screen
 }
 
 learning_rate_screen() {
   require_stage capacity-screen
   local candidate hidden_dim
-  candidate="$(selection_field capacity-selection.json capacity-selection candidate_id)"
-  hidden_dim="$(selection_field capacity-selection.json capacity-selection hidden_dim)"
+  candidate="$(selection_field "${RUN_OUTPUT_DIR}/selection/capacity.json" candidate_id)"
+  hidden_dim="$(selection_field "${RUN_OUTPUT_DIR}/selection/capacity.json" hidden_dim)"
   run_heads_candidate learning-rate "${candidate}-lr-5e-5" "${hidden_dim}" 0.00005 42 1
   run_heads_candidate learning-rate "${candidate}-lr-1e-4" "${hidden_dim}" 0.0001 42 1
   run_heads_candidate learning-rate "${candidate}-lr-2e-4" "${hidden_dim}" 0.0002 42 1
+  "${PYTHON_BIN}" -m "${SELECTOR}" --stage learning-rate \
+    --candidate "${RUN_OUTPUT_DIR}/runs/learning-rate/${candidate}-lr-5e-5/seed-42" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/learning-rate/${candidate}-lr-1e-4/seed-42" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/learning-rate/${candidate}-lr-2e-4/seed-42" \
+    --output "${RUN_OUTPUT_DIR}/selection/learning-rate.json"
   complete_stage learning-rate-screen
 }
 
 three_seed_final_training() {
   require_stage learning-rate-screen
   local candidate hidden_dim learning_rate seed
-  candidate="$(selection_field hyperparameter-selection.json hyperparameter-selection candidate_id)"
-  hidden_dim="$(selection_field hyperparameter-selection.json hyperparameter-selection hidden_dim)"
-  learning_rate="$(selection_field hyperparameter-selection.json hyperparameter-selection learning_rate)"
+  candidate="$(selection_field "${RUN_OUTPUT_DIR}/selection/learning-rate.json" candidate_id)"
+  hidden_dim="$(selection_field "${RUN_OUTPUT_DIR}/selection/learning-rate.json" hidden_dim)"
+  learning_rate="$(selection_field "${RUN_OUTPUT_DIR}/selection/learning-rate.json" learning_rate)"
   for seed in 17 42 73; do
     run_heads_candidate final "${candidate}-lr-${learning_rate}" "${hidden_dim}" "${learning_rate}" "${seed}" 3
   done
+  "${PYTHON_BIN}" -m "${SELECTOR}" --stage final-head \
+    --candidate "${RUN_OUTPUT_DIR}/runs/final/${candidate}-lr-${learning_rate}/seed-17" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/final/${candidate}-lr-${learning_rate}/seed-42" \
+    --candidate "${RUN_OUTPUT_DIR}/runs/final/${candidate}-lr-${learning_rate}/seed-73" \
+    --output "${RUN_OUTPUT_DIR}/selection/final-head.json"
   complete_stage three-seed-final-training
 }
 
 lora_final_training() {
   require_stage three-seed-final-training
   local learning_rate seed
-  learning_rate="$(selection_field hyperparameter-selection.json hyperparameter-selection learning_rate)"
-  for seed in 17 42 73; do
+  learning_rate="$(selection_field "${RUN_OUTPUT_DIR}/selection/learning-rate.json" learning_rate)"
+  seed="$(selection_field "${RUN_OUTPUT_DIR}/selection/final-head.json" model_seed)"
+  for seed in "${seed}"; do
     "${PYTHON_BIN}" -m modules.disaster_assessment.scripts.train \
       --stage lora --ebd-only \
       --manifest "${RUN_OUTPUT_DIR}/r0/splits/train.jsonl" \
@@ -131,21 +137,21 @@ lora_final_training() {
       --base-model "${BASE_MODEL}" --output "${RUN_OUTPUT_DIR}/runs/lora-final/seed-${seed}" \
       --learning-rate "${learning_rate}" --epochs 3 --batch-size 1 \
       --gradient-accumulation 4 --lora-r 32 --lora-alpha 64 --use-4bit \
+      --caption-quality-report "${RUN_OUTPUT_DIR}/r0/splits/train-caption-quality.json" \
       --seed "${seed}" --precision bf16
   done
+  "${PYTHON_BIN}" -m "${SELECTOR}" --stage deployment \
+    --final-head "${RUN_OUTPUT_DIR}/selection/final-head.json" \
+    --adapter-file "${RUN_OUTPUT_DIR}/runs/lora-final/seed-${seed}/adapter_model.safetensors" \
+    --output "${RUN_OUTPUT_DIR}/selection/deployment.json"
   complete_stage lora-final-training
 }
 
 official_test() {
   require_stage lora-final-training
-  local no_candidate checkpoint_raw adapter_raw checkpoint adapter
-  no_candidate="$(selection_field checkpoint-selection.json checkpoint-selection no_deployment_candidate)"
-  [[ "${no_candidate}" == "False" || "${no_candidate}" == "false" ]] || {
-    echo "H3 selected no deployment candidate; official test is forbidden" >&2
-    exit 2
-  }
-  checkpoint_raw="$(selection_field checkpoint-selection.json checkpoint-selection checkpoint_path)"
-  adapter_raw="$(selection_field checkpoint-selection.json checkpoint-selection lora_adapter_path)"
+  local checkpoint_raw adapter_raw checkpoint adapter
+  checkpoint_raw="$(selection_field "${RUN_OUTPUT_DIR}/selection/deployment.json" checkpoint_path)"
+  adapter_raw="$(selection_field "${RUN_OUTPUT_DIR}/selection/deployment.json" lora_adapter_path)"
   checkpoint="$(output_path "${checkpoint_raw}")"
   adapter="$(output_path "${adapter_raw}")"
   "${PYTHON_BIN}" -m modules.disaster_assessment.scripts.official_test \

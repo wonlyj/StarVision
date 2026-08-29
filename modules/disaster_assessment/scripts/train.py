@@ -24,6 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--stage", choices=["heads", "lora"], default="heads")
     parser.add_argument("--ebd-only", action="store_true")
     parser.add_argument("--manifest")
+    parser.add_argument("--caption-quality-report")
     parser.add_argument("--validation-manifest")
     parser.add_argument("--data-root")
     parser.add_argument("--cache-dir")
@@ -67,6 +68,7 @@ def _dry_run_payload(args: argparse.Namespace) -> dict[str, Any]:
         "stage": args.stage,
         "ebd_only": bool(args.ebd_only),
         "manifest": _resolved_optional(args.manifest),
+        "caption_quality_report": _resolved_optional(args.caption_quality_report),
         "validation_manifest": _resolved_optional(args.validation_manifest),
         "data_root": _resolved_optional(args.data_root),
         "cache_dir": _resolved_optional(args.cache_dir),
@@ -103,6 +105,7 @@ def _dry_run_payload(args: argparse.Namespace) -> dict[str, Any]:
                 "training_summary.json",
             ]
         ),
+        "caption_language": "en" if args.stage == "lora" else None,
         "dry_run": True,
     }
 
@@ -131,6 +134,25 @@ def _require_real_arguments(args: argparse.Namespace) -> None:
             raise ValueError(f"{name} must be positive")
     if float(args.learning_rate) <= 0:
         raise ValueError("learning_rate must be positive")
+    if args.stage == "lora" and not args.caption_quality_report:
+        raise ValueError("--caption-quality-report is required for LoRA training")
+
+
+def _require_lora_caption_quality(args: argparse.Namespace) -> None:
+    """Fail before model imports when LoRA supervision was not quality-approved."""
+    from modules.disaster_assessment.scripts.caption_quality import require_caption_quality
+
+    manifest = Path(args.manifest).expanduser().resolve()
+    report_path = Path(args.caption_quality_report).expanduser().resolve()
+    if not manifest.is_file():
+        raise FileNotFoundError(f"LoRA manifest not found: {manifest}")
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ValueError("caption quality report is not valid JSON") from error
+    if not isinstance(report, dict):
+        raise ValueError("caption quality report must be a JSON object")
+    require_caption_quality(report, manifest_sha256=_sha256(manifest))
 
 
 def _sha256(path: Path) -> str:
@@ -619,6 +641,7 @@ def _run_lora(args: argparse.Namespace) -> dict[str, Any]:
                     damage_classes=damage_classes,
                     quality_warnings=["coarse_spatial_evidence"],
                     detailed=True,
+                    language="en",
                 ),
                 "caption": record.captions[0],
             }
@@ -723,6 +746,8 @@ def _run_lora(args: argparse.Namespace) -> dict[str, Any]:
         "lora_r": int(args.lora_r),
         "lora_alpha": int(args.lora_alpha),
         "target_modules": ["q_proj", "k_proj", "v_proj", "o_proj"],
+        "caption_quality_report": str(Path(args.caption_quality_report).resolve()),
+        "caption_language": "en",
     }
     (output / "training_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
@@ -739,6 +764,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     try:
         _require_real_arguments(args)
+        if args.stage == "lora":
+            _require_lora_caption_quality(args)
         result = _run_heads(args) if args.stage == "heads" else _run_lora(args)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0

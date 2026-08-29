@@ -618,6 +618,7 @@ class DisasterAssessmentModule(BaseModule):
             damage_classes=damage_classes,
             quality_warnings=warnings,
             detailed=bool(processed_inputs["detailed"]),
+            language=str(processed_inputs["language"]),
         )
         report = self._generate_consistent_report(
             processed_inputs,

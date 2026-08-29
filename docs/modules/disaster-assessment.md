@@ -38,15 +38,15 @@ threshold；即使底层通用模型代码中存在兼容分支，也不得在 `
 | 双时相适配器 | 训练时相交互 token | 混合不同事件的 tile 切分 |
 | 灾种头 | 训练多标签灾种 | 从 caption 的灾害等级/伤亡等文本直接学习结论 |
 | 建筑损伤头 | 使用 EBD post mask 的 0–4 类监督 | 将无建筑标注样本伪标为全背景 |
-| 灾害 LoRA | 仅使用基于结构化证据生成的安全目标 | 原样学习 RSCC caption 或生成受影响面积结论 |
+| 灾害 LoRA | 使用通过安全审计的原始英文 RSCC `change_caption` | 将 caption 改写为固定模板、从文本伪造受影响面积结论 |
 
-R0 先转换并审计数据、按事件切分；R1 用 train split 训练冻结-token 头；R2 仅使用安全报告目标做
-QLoRA。checkpoint 选择只看 dev split，official test 不参与选择。完整执行入口为
+R0 先保留并审计自然英文描述、检查重复率和风险表述、按事件切分；R1 用 train split 训练冻结-token
+头；R2 只对自动选出的最终 head seed 做英文 QLoRA。checkpoint 选择只看 dev split，official test 不参与选择。完整执行入口为
 [`../training-execution/disaster-assessment-round2/`](../training-execution/disaster-assessment-round2/README.md)。
 
 Round 2 采用顺序搜索而非固定参数或笛卡尔积：先在 `hidden_dim=128/192/256` 中筛选容量，再对
-获批容量筛选 `5e-5/1e-4/2e-4` 学习率；最终按 17、42、73 三个 seed 复现。每一步只读 train/dev，
-由人工 H1/H2/H3 分别批准容量、最终超参和 checkpoint，官方 test 必须在 H3 后另行调用。
+自动选出容量后筛选 `5e-5/1e-4/2e-4` 学习率；最终按 17、42、73 三个 seed 复现并自动选择。每一步只读 train/dev，
+自动选择记录写入运行目录，无人工 H1/H2/H3 签署；官方 test 在生成同 seed LoRA 后调用。
 
 ## 3. 与现有模块的架构区别
 
@@ -334,10 +334,10 @@ RSCC 用于灾害事件/场景语义、双时相报告语料、灾害 LoRA 领�
 
 ### R0：数据与无训练基线
 
-- 审计数据路径、许可、SHA256、事件划分、标签分布和像素监督覆盖；
+- 审计数据路径、来源字段、SHA256、事件划分、标签分布和像素监督覆盖；
 - 记录纯 Qwen/现有变化描述基线的分类与报告表现；
 - 冻结 taxonomy、damage label map、split seed 和放行阈值；
-- 任一强制数据或许可门禁失败时停止后续训练。
+- 任一强制数据、质量或环境门禁失败时停止后续训练。
 
 ### R1：冻结 Qwen，训练适配器与证据头
 
@@ -351,8 +351,8 @@ L = λ_hazard · BCE/Focal
 ```
 
 每个分支仅对 `*_valid=true` 的样本计算。无有效标签时返回与 logits 相连的零损失，保持 autograd
-正确。容量和学习率由开发集顺序搜索、H1/H2 冻结；三 seed 复训与安全 QLoRA 后由 H3 选择，官方测试集
-只在 H3 之后运行。
+正确。容量和学习率由开发集顺序搜索并自动选择；三 seed head 复训后，按开发集指标自动选择最终 seed，
+只为该 seed 训练一份 QLoRA。官方测试集只在生成同 seed LoRA 与 deployment 记录后运行。
 
 ### R2：灾害 QLoRA
 

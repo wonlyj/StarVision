@@ -79,6 +79,8 @@ class DisasterManifestRecord:
     affected_mask: Path | None
     damage_mask: Path | None
     captions: tuple[str, ...]
+    caption_language: str | None
+    caption_source_sha256: str | None
     source_dataset: str
     license_id: str
     source_sha256: str
@@ -137,6 +139,17 @@ class DisasterManifestRecord:
         captions = tuple(
             _required_text(caption, "captions") for caption in raw_captions
         )
+        caption_language = value.get("caption_language")
+        caption_source_sha256 = value.get("caption_source_sha256")
+        if captions:
+            if caption_language != "en":
+                raise ValueError("caption_language must be en when captions are present")
+            if not isinstance(caption_source_sha256, str) or not re.fullmatch(
+                r"[0-9a-f]{64}", caption_source_sha256.lower()
+            ):
+                raise ValueError("caption_source_sha256 must be a 64-character hex digest")
+        elif caption_language is not None or caption_source_sha256 is not None:
+            raise ValueError("caption metadata requires a non-empty caption")
         license_id = _required_text(value.get("license_id"), "license_id")
         if license_id.lower() == "unknown":
             raise ValueError("license_id must identify an audited license")
@@ -181,6 +194,12 @@ class DisasterManifestRecord:
                 required=False,
             ),
             captions=captions,
+            caption_language=caption_language,
+            caption_source_sha256=(
+                caption_source_sha256.lower()
+                if isinstance(caption_source_sha256, str)
+                else None
+            ),
             source_dataset=_required_text(
                 value.get("source_dataset"),
                 "source_dataset",

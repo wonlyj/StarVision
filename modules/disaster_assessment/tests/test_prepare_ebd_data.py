@@ -50,6 +50,17 @@ def test_safe_target_quarantines_disaster_level_claim() -> None:
     assert "灾害等级" not in target.text
 
 
+def test_safe_target_preserves_natural_english_caption() -> None:
+    source = "Visible roof collapse and debris are present near the central building."
+
+    target = build_safe_report_target("storm", {0: 4, 4: 2}, source)
+
+    assert target.accepted is True
+    assert target.text == source
+    assert target.language == "en"
+    assert len(target.source_sha256) == 64
+
+
 def test_build_records_quarantines_unsafe_caption_and_uses_safe_target(
     tmp_path: Path,
 ) -> None:

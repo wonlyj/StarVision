@@ -181,6 +181,7 @@ def build_evidence_prompt(
     damage_classes: list[dict[str, Any]],
     quality_warnings: list[str],
     detailed: bool,
+    language: str,
 ) -> str:
     """Serialize model-head facts and immutable report safety limits."""
     evidence: dict[str, Any] = {
@@ -194,18 +195,29 @@ def build_evidence_prompt(
     report_instruction = (
         "Write a detailed report." if detailed else "Write a concise report."
     )
+    language_instruction = (
+        "Respond only in English."
+        if language == "en"
+        else "仅使用简体中文作答。"
+        if language == "zh"
+        else None
+    )
+    if language_instruction is None:
+        raise ValueError("language must be zh or en")
     return (
         "Use only the following model-head evidence:\n"
         + json.dumps(evidence, ensure_ascii=False, sort_keys=True)
         + "\n"
         + report_instruction
+        + " "
+        + language_instruction
         + " Do not infer casualties, economic loss, event magnitude, or a "
         + "certain external cause."
     )
 
 
 def ensure_report_language(report: str, language: str, handle: Any) -> str:
-    """Return a non-empty report localized through the existing MLLM handle."""
+    """Localize through the existing shared-Qwen mechanism when necessary."""
     text = str(report).strip()
     if not text:
         raise ValueError("disaster report must not be empty")

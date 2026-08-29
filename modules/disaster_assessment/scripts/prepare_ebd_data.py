@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 import hashlib
 import json
 import argparse
@@ -12,6 +11,13 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+
+from modules.disaster_assessment.scripts.caption_quality import (
+    CaptionAssessment,
+    assess_source_caption,
+    build_caption_quality,
+    render_quality_json,
+)
 
 
 EBD_EVENT_LABELS = {
@@ -25,44 +31,15 @@ EBD_EVENT_LABELS = {
 }
 
 
-@dataclass(frozen=True)
-class SafeReportTarget:
-    accepted: bool
-    reason: str | None
-    text: str
+SafeReportTarget = CaptionAssessment
 
 
 def build_safe_report_target(
     hazard: str, damage_counts: Mapping[int, int], raw_caption: str,
 ) -> SafeReportTarget:
-    """Return a deterministic report target and quarantine unsafe source text."""
-    lower = raw_caption.lower()
-    forbidden = {
-        "disaster level": "forbidden_disaster_level_claim",
-        "灾害等级": "forbidden_disaster_level_claim",
-        "casualty": "forbidden_casualty_claim",
-        "death": "forbidden_casualty_claim",
-        "伤亡": "forbidden_casualty_claim",
-        "死亡": "forbidden_casualty_claim",
-        "economic loss": "forbidden_economic_claim",
-        "经济损失": "forbidden_economic_claim",
-        "rescue": "forbidden_rescue_claim",
-        "救援": "forbidden_rescue_claim",
-    }
-    reason = next(
-        (name for token, name in forbidden.items() if token in lower),
-        None,
-    )
-    destroyed = int(damage_counts.get(4, 0))
-    return SafeReportTarget(
-        accepted=reason is None,
-        reason=reason,
-        text=(
-            f"检测到与{hazard}相关的可见建筑损伤证据；"
-            f"毁坏等级建筑像素计数为{destroyed}。"
-            "该结果仅反映影像可见证据，需结合现场核验。"
-        ),
-    )
+    """Compatibility wrapper that now preserves only approved source text."""
+    del hazard, damage_counts
+    return assess_source_caption(raw_caption)
 
 
 def _event_root(data_root: Path) -> Path:
@@ -87,6 +64,7 @@ def build_ebd_records(
         "source_captions_found": 0,
         "safe_report_targets": 0,
         "quarantined_captions": 0,
+        "quarantined_by_reason": {},
     }
     for event_dir in sorted(path for path in events.iterdir() if path.is_dir()):
         hazard = EBD_EVENT_LABELS.get(event_dir.name)
@@ -117,6 +95,10 @@ def build_ebd_records(
                 audit["source_captions_found"] += 1
             if raw_caption and not target.accepted:
                 audit["quarantined_captions"] += 1
+                reason = str(target.reason or "unknown")
+                audit["quarantined_by_reason"][reason] = (
+                    int(audit["quarantined_by_reason"].get(reason, 0)) + 1
+                )
             if raw_caption and target.accepted:
                 audit["safe_report_targets"] += 1
             records.append({
@@ -127,6 +109,10 @@ def build_ebd_records(
                 "affected_mask": None, "damage_mask": _relative(damage, root),
                 "hazard_labels": [hazard],
                 "captions": [target.text] if raw_caption and target.accepted else [],
+                "caption_language": target.language if target.accepted else None,
+                "caption_source_sha256": (
+                    target.source_sha256 if target.accepted else None
+                ),
                 "source_dataset": "EBD", "license_id": "ebd-pending-approval",
             })
     return records, audit
@@ -177,6 +163,11 @@ def convert_ebd_dataset(
             identity = json.dumps(record, ensure_ascii=False, sort_keys=True)
             record["source_sha256"] = hashlib.sha256(identity.encode()).hexdigest()
             handle.write(json.dumps(record, ensure_ascii=False, sort_keys=True) + "\n")
+    manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
+    quality = build_caption_quality(records, manifest_sha256=manifest_sha256)
+    (output / "caption_quality.json").write_text(
+        render_quality_json(quality), encoding="utf-8"
+    )
     (output / "audit.json").write_text(
         json.dumps(
             {
@@ -186,6 +177,8 @@ def convert_ebd_dataset(
                 "rscc_caption_file": (
                     str(Path(rscc_jsonl).resolve()) if rscc_jsonl else None
                 ),
+                "caption_quality_file": str((output / "caption_quality.json").resolve()),
+                "caption_quality_passed": quality["passed"],
             },
             ensure_ascii=False,
             indent=2,

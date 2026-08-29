@@ -31,6 +31,8 @@ def valid_manifest_row(**overrides: object) -> dict[str, object]:
         "affected_mask": "affected.pgm",
         "damage_mask": "damage.pgm",
         "captions": ["Visible flooding affects the mapped area."],
+        "caption_language": "en",
+        "caption_source_sha256": "b" * 64,
         "source_dataset": "RSCC+xBD-test-fixture",
         "license_id": "fixture-only-license",
         "source_sha256": "a" * 64,
@@ -183,11 +185,16 @@ def test_prepare_data_writes_event_safe_split_and_identity(
     assert payload["release_decision"] is True
     assert {
         "train.jsonl",
+        "train-caption-quality.json",
         "dev.jsonl",
         "test.jsonl",
         "data_identity.json",
         "audit.json",
     } <= {path.name for path in output.iterdir()}
+    quality = json.loads((output / "train-caption-quality.json").read_text(encoding="utf-8"))
+    assert quality["manifest_sha256"] == __import__("hashlib").sha256(
+        (output / "train.jsonl").read_bytes()
+    ).hexdigest()
     written = []
     for split in ("train", "dev", "test"):
         written.extend(

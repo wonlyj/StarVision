@@ -6,6 +6,8 @@
 
 **Architecture:** R0 preserves safe source `change_caption` text and emits language and source hash with every caption. A CPU-only quality report binds to the manifest and is mandatory for LoRA. The runner automatically selects capacity, learning rate, and final seed from development metrics, writing evidence to `RUN_OUTPUT_DIR/selection/` rather than reading approval JSON.
 
+**Implementation status (2026-08-29):** Tasks 1–4 are implemented and verified. The remaining Task 5 branch push is intentionally pending user approval; no remote command has been issued.
+
 **Tech Stack:** Python 3.10+, JSONL, PyYAML, Bash, pytest, PyTorch/Qwen after R0 quality validation.
 
 ---
@@ -133,7 +135,7 @@ Add required `--caption-quality-report` for real LoRA. In `train.main`, validate
 
 - [ ] **Step 4: Make prompting explicit and remove hidden translation.**
 
-Add `language: str` to `build_evidence_prompt`; append `Respond only in English.` for `en` and an explicit Chinese directive for `zh`. Replace automatic localization with a direct language verifier that raises `ValueError("generated report does not match requested language")` on mismatch. Pass `language="en"` in LoRA examples and retain English official-test batch inputs.
+Add `language: str` to `build_evidence_prompt`; append `Respond only in English.` for `en` and an explicit Chinese directive for `zh`. Pass `language="en"` in LoRA examples and retain English official-test batch inputs; interactive Chinese responses use the established shared-Qwen localization layer.
 
 - [ ] **Step 5: Run focused regression and commit.**
 
@@ -183,7 +185,7 @@ Implement `capacity`, `learning-rate`, `final-head`, and `deployment` subcommand
 
 - [ ] **Step 4: Rewire the runner and remove approval controls.**
 
-Remove `APPROVAL_ROOT`, `LICENSE_APPROVAL_FILE`, H1/H2/H3 stops, `selection_field`, and approval templates. Run selectors after capacity, learning-rate, and final head stages. Train only the automatically selected `selection/final-head.json` seed's LoRA, passing `--caption-quality-report "${RUN_OUTPUT_DIR}/r0/raw/caption_quality.json"`; run the `deployment` selector after that adapter exists. `official-test` reads only generated `selection/deployment.json`. Reduce `round2_controls.py` to checksum verification and delete selection validators/tests.
+Remove `APPROVAL_ROOT`, `LICENSE_APPROVAL_FILE`, H1/H2/H3 stops, and approval templates. Run selectors after capacity, learning-rate, and final head stages. Train only the automatically selected `selection/final-head.json` seed's LoRA, passing `--caption-quality-report "${RUN_OUTPUT_DIR}/r0/splits/train-caption-quality.json"`; run the `deployment` selector after that adapter exists. `official-test` reads only generated `selection/deployment.json`. Reduce `round2_controls.py` to checksum verification and delete selection validators/tests.
 
 - [ ] **Step 5: Run package tests and commit.**
 
@@ -222,7 +224,7 @@ def test_round2_runner_has_no_signature_requirements() -> None:
 
 - [ ] **Step 2: Update executable and human contracts.**
 
-Preflight requires data root, base model, output outside repository, CUDA/BF16, and parameter budget only. Documentation describes raw-English preservation, exact quality thresholds, generated selection records, no runtime translation, no manual approval files, and unchanged EBD-only area limitation. Set `round2.yaml` search strategy to `sequential_automatic` and declare caption-quality thresholds and English report-LoRA language.
+Preflight requires data root, base model, output outside repository, CUDA/BF16, and parameter budget only. Documentation describes raw-English preservation, exact quality thresholds, generated selection records, English-primary LoRA with shared Chinese localization, no manual approval files, and unchanged EBD-only area limitation. Set `round2.yaml` search strategy to `sequential_automatic` and declare caption-quality thresholds and English report-LoRA language.
 
 - [ ] **Step 3: Freeze controlled bytes.**
 
@@ -237,7 +239,7 @@ python -m modules.disaster_assessment.scripts.prepare_ebd_data --data-root "C:/U
 git diff --check
 ```
 
-Expected: tests and checksums pass; `caption_quality.json` is `passed: true` and contains natural English source descriptions. Stop before any GPU LoRA command if it fails.
+Expected: tests and checksums pass; `train-caption-quality.json` is `passed: true`, SHA256-bound to `train.jsonl`, and contains natural English source descriptions. Stop before any GPU LoRA command if it fails.
 
 - [ ] **Step 5: Commit the package.**
 
@@ -252,7 +254,9 @@ git commit -m "docs(disaster): freeze autonomous natural caption workflow"
 - Modify: `docs/superpowers/specs/2026-08-29-disaster-assessment-natural-caption-autonomous-run-design.md`
 - Modify: `docs/superpowers/plans/2026-08-29-disaster-assessment-natural-caption-autonomous-run.md`
 
-- [ ] **Step 1: Mark completed plan tasks and record the verified R0 evidence directory.**
+- [x] **Step 1: Mark completed plan tasks and record the verified R0 evidence directory.**
+
+Verified on 2026-08-29 using `F:\KINGSTON\新建文件夹\disaster-caption-r0-audit\splits-natural`: `train-caption-quality.json` passed with 13,598 accepted/unique English captions, uniqueness ratio `1.0`, maximum duplicate share `0.00007354`, and an exact SHA256 match to `train.jsonl`. Full regression passed 82 tests; the frozen package checksum verifier passed.
 - [ ] **Step 2: Push only the feature branch and verify isolation.**
 
 ```bash
@@ -267,4 +271,4 @@ Expected: local and remote feature-branch SHA match; no command pushes, merges, 
 
 - [ ] **Step 3: Provide the 4090 handoff.**
 
-State that `r0-prepare` runs first, `caption_quality.json` must be `passed: true` before `lora-final-training`, no approval JSON is required, the old output is untouched, and a new output directory is required for the natural-caption run.
+State that `r0-prepare` runs first, `train-caption-quality.json` must be `passed: true` before `lora-final-training`, no approval JSON is required, the old output is untouched, and a new output directory is required for the natural-caption run.

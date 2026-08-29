@@ -23,6 +23,10 @@ from modules.disaster_assessment.src.data import (
     load_disaster_manifest,
     validate_event_disjoint_splits,
 )
+from modules.disaster_assessment.scripts.caption_quality import (
+    build_caption_quality,
+    render_quality_json,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -207,15 +211,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             output_dir = Path(args.output_dir).expanduser().resolve()
             output_dir.mkdir(parents=True, exist_ok=True)
             for split in ("train", "dev", "test"):
-                _write_jsonl(
-                    output_dir / f"{split}.jsonl",
-                    [
-                        record
-                        for record in split_records
-                        if record.split == split
-                    ],
-                    data_root=data_root,
-                )
+                split_path = output_dir / f"{split}.jsonl"
+                split_rows = [
+                    record for record in split_records if record.split == split
+                ]
+                _write_jsonl(split_path, split_rows, data_root=data_root)
+                if split == "train":
+                    quality = build_caption_quality(
+                        [record.to_mapping(root=data_root) for record in split_rows],
+                        manifest_sha256=_sha256(split_path),
+                    )
+                    (output_dir / "train-caption-quality.json").write_text(
+                        render_quality_json(quality), encoding="utf-8"
+                    )
             _write_json(output_dir / "data_identity.json", identity)
             _write_json(output_dir / "audit.json", audit)
         print(json.dumps(payload, ensure_ascii=False, indent=2))

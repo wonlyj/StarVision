@@ -32,7 +32,13 @@ selection:
   primary_metric: validation_macro_score
   official_test_for_selection: false
   score_components: [hazard_macro_f1, damage_macro_f1]
-  tie_breakers: [lower_trainable_parameters, lower_peak_vram_gb, lexical_candidate_id]
+  strategy: sequential_automatic
+  tie_breakers: [damage_macro_f1, lower_trainable_parameters, lexical_candidate_id]
+caption_quality:
+  language: en
+  minimum_accepted_caption_count: 10000
+  minimum_uniqueness_ratio: 0.95
+  maximum_duplicate_share: 0.01
 search:
   strategy: sequential_human_gated
   capacity_hidden_dims: [128, 192, 256]

@@ -2,6 +2,8 @@
 
 import base64
 import io
+
+import pytest
 from pathlib import Path
 
 import numpy as np
@@ -109,6 +111,7 @@ def test_evidence_prompt_contains_only_head_facts_and_safety_limits() -> None:
         ],
         quality_warnings=["coarse_spatial_evidence"],
         detailed=True,
+        language="en",
     )
 
     assert "flood" in prompt
@@ -116,6 +119,7 @@ def test_evidence_prompt_contains_only_head_facts_and_safety_limits() -> None:
     assert "Do not infer casualties" in prompt
     assert "economic loss" in prompt
     assert "event magnitude" in prompt
+    assert "Respond only in English" in prompt
 
 
 def test_evidence_prompt_omits_unavailable_affected_area() -> None:
@@ -127,26 +131,21 @@ def test_evidence_prompt_omits_unavailable_affected_area() -> None:
         damage_classes=[],
         quality_warnings=["coarse_spatial_evidence"],
         detailed=False,
+        language="en",
     )
 
     assert "affected_ratio" not in prompt
 
 
-def test_report_language_uses_the_existing_handle_for_localization() -> None:
-    """A mismatched report is localized without loading another model."""
+def test_report_language_uses_existing_handle_for_chinese_localization() -> None:
+    """Chinese is the output-layer translation of the English primary report."""
     class FakeHandle:
         def translate_text(self, text: str, *, target_language: str) -> str:
+            assert text == "Visible flood impact."
             assert target_language == "zh"
-            assert "flood" in text
-            return "检测到洪涝影响。"
+            return "可见洪涝影响。"
 
-    report = ensure_report_language(
-        "Visible flood impact.",
-        "zh",
-        FakeHandle(),
-    )
-
-    assert report == "检测到洪涝影响。"
+    assert ensure_report_language("Visible flood impact.", "zh", FakeHandle()) == "可见洪涝影响。"
 
 
 def test_report_fact_guard_rejects_claims_and_wrong_primary_hazard() -> None:
