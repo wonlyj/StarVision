@@ -506,30 +506,13 @@ class DisasterAssessmentModule(BaseModule):
 
     def infer(self, processed_inputs: Mapping[str, Any]) -> Dict[str, Any]:
         """Run mock inference or shared-vision evidence plus LoRA report."""
-        return self._infer_impl(processed_inputs, include_report=True)
-
-    def infer_evidence(self, processed_inputs: Mapping[str, Any]) -> Dict[str, Any]:
-        """Run the frozen visual evidence path without language generation."""
-        return self._infer_impl(processed_inputs, include_report=False)
-
-    def _infer_impl(
-        self,
-        processed_inputs: Mapping[str, Any],
-        *,
-        include_report: bool,
-    ) -> Dict[str, Any]:
-        """Run the shared evidence path and optionally attach a report."""
         if self.mock_mode:
-            result = self.model.predict(
+            return self.model.predict(
                 int(processed_inputs["width"]),
                 int(processed_inputs["height"]),
                 str(processed_inputs["language"]),
                 float(processed_inputs["confidence_threshold"]),
             )
-            if not include_report:
-                for field in ("report", "language", "evidence_consistency"):
-                    result.pop(field, None)
-            return result
 
         encoded = self.vision_encoder.encode_pair(
             str(processed_inputs["image_t1_path"]),
@@ -628,6 +611,25 @@ class DisasterAssessmentModule(BaseModule):
             ),
             damage,
         )
+        evidence_prompt = build_evidence_prompt(
+            primary_hazard=primary_hazard,
+            hazard_confidence=hazard_confidence,
+            affected_ratio=affected_ratio,
+            damage_classes=damage_classes,
+            quality_warnings=warnings,
+            detailed=bool(processed_inputs["detailed"]),
+            language=str(processed_inputs["language"]),
+        )
+        report = self._generate_consistent_report(
+            processed_inputs,
+            evidence_prompt,
+            primary_hazard=primary_hazard,
+        )
+        report = ensure_report_language(
+            report,
+            str(processed_inputs["language"]),
+            self.report_handle,
+        )
         shared_mllm = self.config.get("shared_mllm", {})
         base_model_id = (
             str(shared_mllm.get("model_path", "shared-qwen"))
@@ -645,7 +647,10 @@ class DisasterAssessmentModule(BaseModule):
             "affected_ratio": affected_ratio,
             "damage_classes": damage_classes,
             "label_map_id": str(self.checkpoint_metadata["label_map_id"]),
+            "report": report,
+            "language": str(processed_inputs["language"]),
             "quality_warnings": warnings,
+            "evidence_consistency": True,
             "model_identity": {
                 "base_model_id": base_model_id,
                 "head_checkpoint_id": self._file_identity(
@@ -656,33 +661,6 @@ class DisasterAssessmentModule(BaseModule):
                 ),
             },
         }
-        if include_report:
-            evidence_prompt = build_evidence_prompt(
-                primary_hazard=primary_hazard,
-                hazard_confidence=hazard_confidence,
-                affected_ratio=affected_ratio,
-                damage_classes=damage_classes,
-                quality_warnings=warnings,
-                detailed=bool(processed_inputs["detailed"]),
-                language=str(processed_inputs["language"]),
-            )
-            report = self._generate_consistent_report(
-                processed_inputs,
-                evidence_prompt,
-                primary_hazard=primary_hazard,
-            )
-            report = ensure_report_language(
-                report,
-                str(processed_inputs["language"]),
-                self.report_handle,
-            )
-            result.update(
-                {
-                    "report": report,
-                    "language": str(processed_inputs["language"]),
-                    "evidence_consistency": True,
-                }
-            )
         if not affected_enabled:
             result.pop("affected_mask_png_base64", None)
             result.pop("affected_ratio", None)
