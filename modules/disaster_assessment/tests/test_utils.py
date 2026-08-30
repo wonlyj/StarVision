@@ -162,3 +162,34 @@ def test_report_fact_guard_rejects_claims_and_wrong_primary_hazard() -> None:
         "Visible wildfire impact affects the mapped area.",
         primary_hazard="flood",
     )
+
+
+def test_report_fact_guard_accepts_storm_name_with_flood_effects() -> None:
+    """A named hurricane may describe flooding without becoming a flood label."""
+    assert report_facts_are_consistent(
+        "Hurricane impact is visible, with flooding around damaged buildings.",
+        primary_hazard="storm",
+    )
+    assert report_facts_are_consistent(
+        "Cyclone winds and inundated roads are visible in the mapped area.",
+        primary_hazard="storm",
+    )
+    assert not report_facts_are_consistent(
+        "Flooding and submerged buildings are visible.",
+        primary_hazard="storm",
+    )
+
+
+def test_report_fact_guard_accepts_observed_taxonomy_synonyms() -> None:
+    assert report_facts_are_consistent(
+        "Seismic damage and collapsed roofs are visible.",
+        primary_hazard="earthquake",
+    )
+    assert report_facts_are_consistent(
+        "The eruption left lava and ash around damaged buildings.",
+        primary_hazard="volcanic_eruption",
+    )
+    assert report_facts_are_consistent(
+        "Several buildings are submerged and roads are waterlogged.",
+        primary_hazard="flood",
+    )

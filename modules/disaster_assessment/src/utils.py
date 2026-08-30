@@ -237,20 +237,30 @@ def report_facts_are_consistent(
         return False
     normalized = text.lower().replace("_", " ")
     hazard_aliases = {
-        "flood": ("flood", "flooding"),
+        "flood": ("flood", "flooding", "inundat", "submerg", "waterlog"),
         "wildfire": ("wildfire", "wild fire"),
-        "earthquake": ("earthquake",),
-        "storm": ("storm",),
-        "volcanic_eruption": ("volcanic eruption", "volcano"),
+        "earthquake": ("earthquake", "seismic", "quake", "tremor"),
+        "storm": ("storm", "hurricane", "typhoon", "cyclone", "tornado"),
+        "volcanic_eruption": (
+            "volcanic eruption",
+            "volcano",
+            "volcanic",
+            "eruption",
+        ),
         "tsunami": ("tsunami",),
+    }
+    compatible_secondary_hazards = {
+        "storm": {"flood"},
     }
     primary_aliases = hazard_aliases.get(primary_hazard)
     if primary_aliases is not None:
         if not any(alias in normalized for alias in primary_aliases):
             return False
         for label, aliases in hazard_aliases.items():
-            if label != primary_hazard and any(
-                alias in normalized for alias in aliases
+            if (
+                label != primary_hazard
+                and label not in compatible_secondary_hazards.get(primary_hazard, set())
+                and any(alias in normalized for alias in aliases)
             ):
                 return False
 
