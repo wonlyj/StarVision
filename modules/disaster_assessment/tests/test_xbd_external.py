@@ -152,6 +152,12 @@ def test_prepare_xbd_external_emits_four_evaluation_only_parts(
         ["--archive-root", str(archive_root), "--output-dir", str(output)]
     ) == 0
 
+    audit = json.loads((output / "audit.json").read_text(encoding="utf-8"))
+    assert audit["allowed_events"] == {
+        "mexico-earthquake": "earthquake",
+        "midwest-flooding": "flood",
+    }
+
     rows = [
         json.loads(line)
         for line in (output / "manifest.jsonl").read_text(encoding="utf-8").splitlines()

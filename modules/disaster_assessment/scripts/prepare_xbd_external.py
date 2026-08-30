@@ -34,7 +34,6 @@ ALLOWED_ARCHIVES = (
 EVENT_TO_HAZARD = {
     "mexico-earthquake": "earthquake",
     "midwest-flooding": "flood",
-    "nepal-flooding": "flood",
 }
 _ASSET_NAME = re.compile(
     r"^(?P<pair>.+_\d+)_(?P<phase>pre|post)_disaster\.(?P<suffix>png|json)$"
