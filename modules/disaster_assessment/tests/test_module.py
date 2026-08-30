@@ -63,3 +63,25 @@ def test_ebd_only_mock_omits_affected_artifacts(tmp_path: Path) -> None:
     assert "affected_mask_png_base64" not in result
     assert "affected_ratio" not in result
     Draft7Validator(module.output_schema).validate(result)
+
+
+def test_infer_evidence_skips_report_payload(tmp_path: Path) -> None:
+    """External head evaluation can avoid the expensive language pass."""
+    before = tmp_path / "before.png"
+    after = tmp_path / "after.png"
+    Image.new("RGB", (8, 8), "black").save(before)
+    Image.new("RGB", (8, 8), "gray").save(after)
+    module = DisasterAssessmentModule(
+        {"mock_mode": True, "device": "cpu", "ebd_only": True}
+    )
+    processed = module.preprocess(
+        {"image_t1": str(before), "image_t2": str(after), "language": "en"}
+    )
+
+    result = module.infer_evidence(processed)
+
+    assert "hazards" in result
+    assert "damage_mask_png_base64" in result
+    assert "model_identity" in result
+    assert "report" not in result
+    assert "evidence_consistency" not in result
