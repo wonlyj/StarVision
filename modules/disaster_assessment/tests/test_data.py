@@ -62,6 +62,13 @@ def test_manifest_rejects_paths_outside_the_declared_data_root(
         DisasterManifestRecord.from_mapping(row, root=tmp_path)
 
 
+def test_training_manifest_rejects_evaluation_only_record() -> None:
+    row = valid_manifest_row(evaluation_only=True, split="train")
+
+    with pytest.raises(ValueError, match="evaluation-only"):
+        DisasterManifestRecord.from_mapping(row, root=FIXTURES)
+
+
 def test_event_ids_cannot_cross_splits() -> None:
     """All tiles from one disaster event remain in one split."""
     first = DisasterManifestRecord.from_mapping(

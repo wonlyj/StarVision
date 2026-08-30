@@ -113,6 +113,11 @@ class DisasterManifestRecord:
             raise ValueError(
                 f"split must be one of {sorted(VALID_SPLITS)}"
             )
+        evaluation_only = value.get("evaluation_only", False)
+        if not isinstance(evaluation_only, bool):
+            raise ValueError("evaluation_only must be a boolean")
+        if evaluation_only and split in {"train", "dev"}:
+            raise ValueError("evaluation-only records cannot enter train/dev")
 
         raw_hazards = value.get("hazard_labels")
         if (
