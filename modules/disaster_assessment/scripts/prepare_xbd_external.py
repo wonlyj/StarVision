@@ -193,7 +193,13 @@ def _save_mask_parts(
     xy = features.get("xy") if isinstance(features, Mapping) else None
     if not isinstance(xy, list):
         raise ValueError(f"xBD label lacks features.xy for '{pair_id}'")
-    mask = Image.fromarray(rasterize_damage_mask(xy, size=(1024, 1024)))
+    mask = Image.fromarray(
+        rasterize_damage_mask(
+            xy,
+            size=(1024, 1024),
+            unknown_value=0,
+        )
+    )
     directory = output_dir / "damage-masks-w512-h512" / event_id
     directory.mkdir(parents=True, exist_ok=True)
     paths: dict[str, str] = {}

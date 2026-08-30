@@ -41,7 +41,11 @@ def _build_archive_fixture(root: Path) -> Path:
                 _feature(
                     "major-damage",
                     "POLYGON ((0 0, 32 0, 32 32, 0 32, 0 0))",
-                )
+                ),
+                _feature(
+                    "un-classified",
+                    "POLYGON ((40 40, 48 40, 48 48, 40 48, 40 40))",
+                ),
             ]
         },
         "metadata": {
@@ -161,4 +165,19 @@ def test_prepare_xbd_external_emits_four_evaluation_only_parts(
     assert all(row["evaluation_only"] is True for row in rows)
     assert all(row["upstream_split"] == "test" for row in rows)
     assert all(not Path(row["image_t1"]).is_absolute() for row in rows)
-    assert np.asarray(Image.open(output / rows[0]["damage_mask"]))[4, 4] == 3
+    damage = np.asarray(Image.open(output / rows[0]["damage_mask"]))
+    assert damage[4, 4] == 3
+    assert set(np.unique(damage)) <= {0, 1, 2, 3, 4}
+
+    from modules.disaster_assessment.scripts.official_test import (
+        build_reference_document,
+    )
+    from modules.disaster_assessment.src.data import load_disaster_manifest
+
+    records = load_disaster_manifest(output / "manifest.jsonl", root=output)
+    references = build_reference_document(
+        records,
+        manifest_path=output / "manifest.jsonl",
+    )
+    assert len(references["samples"]) == 4
+    assert references["samples"][0]["primary_hazard"] == "earthquake"

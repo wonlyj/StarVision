@@ -100,7 +100,10 @@ def _draw_features(
 
 
 def rasterize_damage_mask(
-    features: Sequence[Mapping[str, Any]], *, size: tuple[int, int]
+    features: Sequence[Mapping[str, Any]],
+    *,
+    size: tuple[int, int],
+    unknown_value: int = 255,
 ) -> np.ndarray:
     """Rasterize xBD building polygons into the frozen five-class label map."""
     width, height = size
@@ -108,6 +111,8 @@ def rasterize_damage_mask(
         raise ValueError("xBD mask size must be positive")
     if isinstance(features, (str, bytes)) or not isinstance(features, Sequence):
         raise TypeError("xBD features must be a sequence")
+    if isinstance(unknown_value, bool) or not 0 <= int(unknown_value) <= 255:
+        raise ValueError("xBD unknown damage value must be an 8-bit index")
     target = Image.new("L", (width, height), 0)
     known = set(DAMAGE_SUBTYPE_TO_ID)
     unknown = {
@@ -116,7 +121,13 @@ def rasterize_damage_mask(
         if _feature_subtype(feature) not in known
     }
     if unknown:
-        _draw_features(target, features, subtypes=unknown, value=255, size=size)
+        _draw_features(
+            target,
+            features,
+            subtypes=unknown,
+            value=int(unknown_value),
+            size=size,
+        )
     for subtype, class_id in DAMAGE_SUBTYPE_TO_ID.items():
         _draw_features(
             target,
