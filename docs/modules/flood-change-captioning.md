@@ -2,8 +2,8 @@
 
 > 模块名：`flood_change_captioning`
 > 类名：`FloodChangeCaptioningModule`
-> 设计版本：v0.1
-> 当前阶段：仅完成设计，不创建实现代码、不训练、不接入前后端
+> 设计版本：v0.2
+> 当前阶段：实现与 R0 数据审计进行中；尚未启动真实训练、不接入前后端
 > 训练数据：RSCC 中的 EBD `PAKISTAN-FLOODING` 与 xBD `midwest-flooding` 交集样本
 > 主指标：CIDEr-D、BLEU-4、METEOR、ROUGE-L、洪灾证据覆盖率、禁止结论率、描述多样性
 
@@ -18,11 +18,14 @@
 2. 建筑、道路、农田和植被被水体覆盖或包围；
 3. 水面覆盖的大致方向、位置和范围；
 4. 灾前可见而灾后消失、被遮挡或难以辨认的对象；
-5. 当证据不足时使用保守表达，不推断损失金额、人员伤亡、灾害等级或对象已经永久毁坏。
+5. 当证据不足时使用保守表达；允许在证据或训练文本支持时描述灾害等级、损失、因果和永久毁坏，但不报告人员伤亡或精确受淹面积。
 
 该模块是洪灾领域的变化描述工具，不是洪灾检测器、洪水范围分割器或建筑损伤评级器。
 即使调用方确认事件为洪灾，某个局部 tile 仍可能没有明显积水变化；此时应报告“未观察到明确的
 洪灾相关变化”，不得为了满足任务名称而强行生成淹没结论。
+
+建设、拆除或其他一般地物变化不属于公开输出。若变化证据只能支持建设/拆除，或者只能支持云影、
+季节、光照、视差、配准偏移等伪变化，模块不得描述这些变化，而应进入“未观察到明确洪灾变化”路径。
 
 ## 2. 与现有模块的边界
 
@@ -66,8 +69,8 @@ xBD 标签 JSON 误认为 caption 来源。
 ### 3.5 原始 caption 含不可靠等级和损失措辞
 
 RSCC/xBD caption 中可能出现 `Disaster Level`、`Level 3`、`catastrophic`、`complete destruction` 等
-仅凭当前影像无法可靠确认的结论。质量审计必须隔离含灾害等级、伤亡、经济损失、救援优先级、
-确定因果或把“被水遮挡”直接写成“已毁坏”的样本。
+质量审计必须隔离含人员伤亡、救援优先级、建设/拆除、伪变化，或把“被水遮挡”直接写成“已毁坏”
+的样本；灾害等级、经济损失、确定因果和永久毁坏是用户允许的自然英文训练内容。
 
 ### 3.6 建筑损伤 mask 不等于洪水范围 mask
 
@@ -108,6 +111,17 @@ smoke 和真实目录布局测试通过后生成校验和。
 本轮不使用 `APPROVAL_ROOT`、`LICENSE_APPROVAL_FILE` 或人工签名 JSON。数据来源、许可标识、
 文件哈希和划分身份仍写入自动审计报告，但不以 Windows 只读目录或人工文件阻塞训练。
 
+### 3.13 二值变化不是洪灾证据，建设与伪变化必须隔离
+
+二值变化区域只表示候选变化位置，不能单独证明洪水或灾害损坏。模块必须区分：水体淹没或遮挡、
+洪灾后直接可见的结构损坏，以及建设/拆除等非洪灾变化。建设/拆除仅作为内部排除信号，不能出现在
+caption 或公开 `flood_evidence` 中；若没有水体特异证据，即使二值变化明显也只报告未观察到明确
+洪灾相关变化。
+
+阴影、云层、云影、季节性植被差异、整体光照/颜色差异、视差和配准偏移不能被描述为洪灾损坏。
+水色或浑浊度变化只有在既有或新增连续水面内部具有局部一致证据时才成立，整幅影像的颜色偏移不能
+触发该标签。
+
 ## 4. 推荐主架构
 
 ```text
@@ -123,7 +137,8 @@ image_t2 ─┘                                      │
                                       └────────┬────────┘
                                                ▼
                                       FloodEvidenceHead
-                           water / object / direction / extent / obscuration
+                water / object / direction / extent / obscuration / visible damage
+                         + internal nuisance and non-flood change signals
                                                │
                                   structured flood evidence JSON
                                                │
@@ -142,6 +157,10 @@ LoRA，不得在模块内再次 `from_pretrained()`。视觉证据阶段使用�
 
 首版允许证据提取和生成分别执行一次视觉前向，以遵守当前共享运行时的 adapter 隔离与并发锁。
 跨阶段复用任意软 token 不属于首版范围。
+
+共享运行时是生产推理合同，不承担反向传播。离线训练 CLI 可在独立训练进程中直接加载且只加载一份
+可训练 Qwen 基座，用于提取/训练证据组件和最终 LoRA；该实例不得进入模块生产推理路径，训练产物
+必须导出为共享运行时可加载的 evidence checkpoint 与 LoRA adapter。
 
 ### 4.2 FloodTemporalAdapter
 
@@ -165,11 +184,33 @@ LoRA，不得在模块内再次 `from_pretrained()`。视觉证据阶段使用�
 | 空间方向 | 八方向、`center`、`widespread`、`uncertain` |
 | 空间范围 | `localized`、`partial`、`widespread`、`uncertain`、`not_visible` |
 | 可见性变化 | 建筑/道路/农田/植被在灾后 `obscured_or_missing` |
+| 直接可见结构损坏 | 建筑/道路/其他对象的 `visible_structural_damage` |
 
-训练标签由通过审计的 caption 通过版本化规则抽取，属于弱监督属性，不是像素级真值。输出必须携带
-置信度；低于阈值的属性不注入生成提示。`no_visible_water_change` 与其他水体变化标签互斥。
+证据头还预测仅供门禁使用的内部干扰信号：云/阴影、季节/光照、视差/配准偏移、建设/拆除和其他
+非洪灾变化。这些内部信号不得写入 caption，也不得作为公开洪灾事实返回。
 
-### 4.4 单一洪灾 LoRA
+训练标签由通过审计的 caption 通过版本化规则抽取，属于弱监督属性，不是像素级真值。每个标签采用
+`positive`、`negative`、`unknown` 三态及训练 mask；caption 未提及某属性时默认 `unknown`，不得把
+缺失描述当作负例。因纯建设、伪变化或非水体变化被隔离的 RSCC 图像对，只能在隔离理由可机械复核
+时作为门禁 hard negative，危险文本永不作为 LoRA 目标或生成提示。输出必须携带置信度；低于阈值的
+属性不注入生成提示。`no_visible_water_change` 与其他水体变化标签互斥。
+
+### 4.4 水体特异门禁与双路径生成
+
+`flood_specific=true` 只在至少一个冻结阈值以上的水体特异标签成立时设置。可接受的水体特异证据
+包括新增连续水面、从既有水体边界向外扩张、道路/农田被水体覆盖，或对象被水体部分覆盖/包围。
+一般二值变化、建设/拆除、对象单纯消失或全局色差不能单独使其为 true。
+
+推理采用两条路径：
+
+1. `flood_specific=true`：启用最终洪灾 LoRA，生成自然的 1 至 3 句描述；质量警告只表达局限，
+   不单独否决生成。混合场景中忽略建设变化，仍完整描述有证据的洪灾变化。
+2. `flood_specific=false`：不调用 LoRA 生成自由文本，返回语言对应的确定性保守句：中文为
+   “未观察到明确的洪灾相关变化。”，英文为 “No clear flood-related change is visible.”。
+
+该保守句是推理安全回退，不是训练目标，不得批量写入训练 manifest，以免再次造成模板坍缩。
+
+### 4.5 单一洪灾 LoRA
 
 只训练一份最终 LoRA：
 
@@ -212,15 +253,17 @@ LoRA，不得在模块内再次 `from_pretrained()`。视觉证据阶段使用�
 }
 ```
 
-路径必须相对 `DATA_ROOT`；不得保留 `/home/datasets/...` 或个人盘符。原始数据只读，派生 manifest
-写到运行目录。
+路径必须使用可移植逻辑根，形如 `EBD/...` 或 `xBD/...`；它们分别由运行时显式的 EBD/xBD
+数据根解析。不得保留 `/home/datasets/...` 或个人盘符。这样即使两份只读数据位于不同盘符，派生
+manifest 仍保持可复现；原始数据只读，派生 manifest 写到运行目录。
 
 ### 5.3 划分规则
 
 1. 先建立样本身份、原始场景组和精确/近重复簇，再切分；
 2. xBD 优先遵循原始包的 `train`、`tier3`、`hold`、`test` 身份：训练使用 `train`，开发使用
-   `tier3`，测试使用 `hold/test`；如果 RSCC caption 与某官方 split 无交集，才启用版本化的
-   source-stratified group fallback；
+   `tier3`，测试使用 `hold/test`；如果 RSCC caption 与官方 `tier3` 无交集，才对官方 `train` 的
+   scene/重复簇启用固定 seed 的 80/20 train/dev fallback。该 fallback 永不重分配 `hold/test`，且
+   不因 test 结果调参；
 3. EBD `PAKISTAN-FLOODING` 按 `scene_group_id` 进行确定性 80/10/10 切分；
 4. xBD 同一原始 scene 的全部 `part*` 必须在同一 split；
 5. 相同图像 SHA256、caption 精确重复簇和高相似图像簇不得跨 split；
@@ -235,11 +278,16 @@ LoRA，不得在模块内再次 `from_pretrained()`。视觉证据阶段使用�
 训练前必须满足：
 
 - caption 非空且为英文；
-- 不含灾害等级、伤亡、经济损失、救援优先级、确定因果或无法从图像确认的损毁结论；
+- 不含人员伤亡、救援优先级、建设/拆除或伪变化结论；灾害等级、经济损失、确定因果和永久毁坏可保留；
 - 不含明显与洪灾冲突的主灾种叙述；
+- 不把建设/拆除、云影、季节/光照、视差或配准偏移叙述为洪灾变化；
+- 不把对象灾后不可见直接叙述为毁坏；除非结构破坏在灾后影像中直接可见，否则只允许遮挡或
+  难以辨认语义；
+- 不把全局颜色差异叙述为水色或浑浊度变化；
+- 只描述一般变化而缺少水体特异证据的 caption 整条隔离，不改写成保守模板；
 - 不使用统一模板替换不合格 caption；
-- train 至少 2,000 条合格 caption，EBD/xBD 各至少 300 条；
-- dev/test 每个实际参与的来源各至少 100 条；
+- train 至少 2,000 条合格 caption；EBD 至少 300 条、xBD 至少 150 条；
+- dev/test 的来源门槛为：EBD 各至少 100 条，xBD 各至少 50 条；
 - 数据不足时停止训练并报告原因，不放宽规则凑数量。
 
 ## 6. 超参数搜索、三 seed 与单 LoRA 流程
@@ -256,10 +304,13 @@ R2 learning-rate-screen（证据 adapter/head，seed=42）
 R3 three-seed-final-head
   seed: 17 / 42 / 73
   ↓ 自动选择一个最终 head seed
-R4 lora-final-training
+R4 automatic-head-selection
+  只读取 R1-R3 的冻结 dev 产物，失败时只重跑选择阶段
+  ↓
+R5 lora-final-training
   只对最终 head seed 训练一份 rank-32 attention-only QLoRA
   ↓
-R5 frozen official-test
+R6 frozen official-test
 ```
 
 证据 head 候选按以下顺序选择：
@@ -279,14 +330,43 @@ checkpoint 和输入身份时直接复用；选择器失败不得触发训练重
 2. 读取两张 RGB 图像并验证尺寸、时序和 token 网格；
 3. 在本模块 LoRA 关闭的证据会话中提取共享 Qwen 视觉 token；
 4. 洪灾时相适配器和证据头产生结构化属性；
-5. 过滤低置信度或互相冲突的属性；
-6. 把双图、自然语言任务指令和证据 JSON 输入共享 Qwen + 洪灾 LoRA；
-7. 校验生成文本是否包含禁止结论、是否与证据冲突、是否符合目标语言；
-8. 首次失败允许带最小纠错提示重试一次；再次失败返回标准 `error`；
-9. 通过 `BaseModule.__call__` 注入公共状态、模块版本和耗时。
+5. 过滤低置信度或互相冲突的属性，并计算 `flood_specific`；
+6. 若 `flood_specific=false`，直接返回语言对应的确定性保守句，不调用 LoRA；
+7. 若 `flood_specific=true`，把双图、自然语言任务指令和证据 JSON 输入共享 Qwen + 洪灾 LoRA；
+8. 校验生成文本是否包含禁止结论、建设变化、伪变化误判或与证据冲突，并检查目标语言；
+9. 首次失败允许带最小纠错提示重试一次；再次失败返回标准 `error`；
+10. 通过 `BaseModule.__call__` 注入公共状态、模块版本和耗时。
 
 生成文本采用自然的 1 至 3 句描述，不强制固定章节或固定句首。详细模式可以增加空间和对象信息，
 但不得为了长度重复同一事实。
+
+### 7.1 生成 Prompt 的判别合同
+
+实现中的系统指令必须表达以下等价约束，测试以语义合同为准，不依赖单一字符串快照：
+
+```text
+Binary change evidence only identifies candidate changed regions. It does not prove flooding or disaster damage.
+
+Distinguish objects submerged or obscured by water from structural damage that is directly visible after the flood.
+Construction, removal, or other non-flood changes must never be described. If they are the only visible changes,
+report that no clear flood-related change is visible.
+
+Do not describe shadows, cloud cover, cloud shadows, seasonal vegetation differences, illumination or global color
+differences, parallax, or registration offsets as flood change or flood damage.
+
+Only describe flooding when the images contain water-specific evidence, such as newly visible continuous water
+surfaces, expansion from existing water boundaries, inundated roads or farmland, or objects partially covered or
+surrounded by water.
+
+If an object is visible before but not after, describe it as obscured or not clearly visible unless structural
+destruction is directly observable. You may describe supported disaster level, economic loss, causality, and
+permanent destruction. Do not infer casualties or exact inundated area.
+```
+
+`quality_warnings` 至少支持：`possible_cloud_or_shadow_change`、
+`possible_seasonal_or_illumination_change`、`suspected_pair_misalignment` 和
+`change_evidence_not_flood_specific`。警告可以与真实洪灾描述同时存在；除非没有水体特异证据，
+任何单个警告都不得自动切换到保守路径。
 
 ## 8. Schema 与调度中心对齐
 
@@ -331,6 +411,7 @@ checkpoint 和输入身份时直接复用；选择器失败不得触发训练重
 - Affected-object F1：建筑、道路、农田、植被；
 - Spatial-relation F1：方向与范围；
 - Obscuration F1：灾后遮挡、消失或难以辨认；
+- Visible-damage F1：仅统计灾后直接可见的结构损坏；
 - Evidence consistency：生成描述与证据头不冲突。
 
 这些指标必须同时报告每个标签的正例数；没有支持样本的标签不计入 macro 平均。
@@ -338,6 +419,9 @@ checkpoint 和输入身份时直接复用；选择器失败不得触发训练重
 ### 9.4 安全与多样性指标
 
 - 禁止结论率目标为 0；
+- 建设变化公开提及率目标为 0；
+- 无水体特异证据样本的错误洪灾描述率目标为 0；
+- 同时报告水体特异门禁的 precision、recall、F1 和分来源支持数，阈值只用 dev 选择；
 - 语言合同通过率目标为 1.0；
 - 生成空文本率目标为 0；
 - 精确重复率不高于 5%；
@@ -359,6 +443,13 @@ EBD 数量更大。最终测试报告还应包含推理均值/P95、峰值 CUDA 
 - `change_caption` 非空映射回归测试；
 - xBD `part*` 同组与重复簇不跨 split 测试；
 - caption 危险结论隔离且不模板重写测试；
+- 二值变化证据不能单独触发洪灾描述测试；
+- 纯建设/拆除变化只返回保守句且公开证据不泄露建设语义测试；
+- 云/阴影、季节/光照、全局色差、视差和配准偏移伪变化测试；
+- 水体扩张、道路/农田受淹、对象被水包围仍生成自然具体描述测试；
+- 对象消失默认遮挡，只有直接可见结构破坏才允许损坏描述测试；
+- 建设与洪水混合场景忽略建设但保留洪灾描述测试；
+- warning 不单独否决有水体证据生成路径测试；
 - 候选真实目录布局、选择器和断点复用测试；
 - 三 seed 只选择一个最终 seed、LoRA 阶段只启动一次测试；
 - 中英文语言与事实保持测试；

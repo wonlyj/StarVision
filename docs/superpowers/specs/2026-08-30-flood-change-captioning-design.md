@@ -1,7 +1,7 @@
 # Flood Change Captioning Design
 
 **Date:** 2026-08-30
-**Status:** approved direction, design-only branch
+**Status:** approved revision, implementation planning
 **Branch:** `codex/flood-change-captioning`
 
 ## Objective
@@ -44,13 +44,34 @@ version.
 This keeps the module within the shared-Qwen architecture, supports cheap controlled search, directly represents
 the requested flood-change attributes, and avoids pretending that building masks are flood masks.
 
+## Approved flood-specific gating decision
+
+The temporal adapter/head treats binary change evidence as a candidate-region signal only. It also learns internal
+nuisance and non-flood signals for cloud/shadow, seasonal or illumination differences, parallax/misalignment, and
+construction/removal. These internal signals are used to avoid false attribution and are never exposed as caption
+facts.
+
+Generation has two paths:
+
+1. When at least one water-specific signal exceeds a threshold frozen on dev data, the final flood LoRA generates a
+   natural one-to-three-sentence caption. Quality warnings may accompany the result but never veto this path by
+   themselves.
+2. When water-specific evidence is absent, the module bypasses free-form LoRA generation and returns exactly
+   “No clear flood-related change is visible.” or “未观察到明确的洪灾相关变化。” according to the requested
+   language.
+
+Construction/removal is never described. In a mixed construction-plus-flood scene, construction is ignored and the
+supported flood changes are still described. The deterministic negative sentence is a runtime safety fallback, not
+a training target.
+
 ## Non-negotiable lessons from the previous disaster module
 
 - Do not put a fragile multi-disaster classifier in front of generation when the input is already known to be flood.
 - Do not mistake raw xBD labels for caption data; captions come from RSCC `change_caption`.
 - Do not allow valid source captions to become null in the training manifest.
 - Do not rewrite captions into a small number of safety templates.
-- Do not learn disaster levels, casualties, economic loss, certain causality, or destruction hidden by water.
+- Do not learn casualties or destruction inferred only from water occlusion; user-authorized disaster levels,
+  economic loss, causality, and permanent destruction may remain natural-caption targets.
 - Do not treat building-damage masks as flood-extent masks.
 - Keep all xBD `part*` crops and duplicate clusters in one split.
 - Do not count absent labels as perfect F1 when reporting active-label macro scores.
@@ -58,22 +79,32 @@ the requested flood-change attributes, and avoids pretending that building masks
 - Make stages resumable so selector or CLI defects do not retrain completed candidates.
 - Test the actual runner path layout before freezing checksums.
 - Use automated provenance and validation; do not reintroduce manual approval-file gates.
+- Do not describe construction, removal, or generic change as flood change.
+- Do not let a warning suppress a caption when independent water-specific evidence remains.
 
 ## Data contract
 
 The design-time RSCC snapshot contains 3,540 EBD Pakistan-flooding pairs and 1,780 xBD Midwest-flooding pairs.
 Formal R0 must rebuild these counts from source data and record the matched, quarantined, and accepted totals.
 
-Raw records are immutable. Derived records use repository-independent relative paths and preserve source dataset,
-source split, event, scene group, caption hash, image hashes, and evidence-extractor version.
+Raw records are immutable. Derived records use repository-independent, source-root-relative paths with an `EBD/` or
+`xBD/` prefix (rather than absolute user paths), and preserve source dataset, source split, event, scene group,
+caption hash, image hashes, and evidence-extractor version. Runtime configuration resolves those two logical roots,
+so EBD and xBD may be stored on different volumes without contaminating the frozen manifest.
 
-xBD official package identity is used wherever available. EBD is split deterministically by scene group. Exact and
-near duplicates are clustered before splitting. Test data is never used for model, prompt, threshold, or seed
-selection.
+Weak evidence labels are tri-state (`positive`, `negative`, `unknown`) with an explicit loss mask. Caption silence is
+unknown, not negative. Quarantined RSCC image pairs may contribute gate hard negatives only when the quarantine
+reason is mechanically auditable; quarantined text is never a LoRA target or prompt fact.
+
+xBD official package identity is used wherever available. When RSCC has no matching official xBD `tier3` sample,
+only official xBD `train` scene/duplicate groups use a fixed-seed 80/20 train/dev fallback; official `hold/test`
+remains test. EBD is split deterministically by scene group. Exact and near duplicates are clustered before
+splitting. Test data is never used for model, prompt, threshold, or seed selection.
 
 ## Training decision flow
 
-1. **R0:** data audit, natural-caption safety quarantine, split freeze, null-caption check, zero-shot baselines.
+1. **R0:** data audit, natural-caption safety quarantine, pseudo-change/non-flood audit, split freeze,
+   null-caption check, and zero-shot baselines.
 2. **R1:** evidence adapter/head capacity screen at hidden dimensions 128, 192, and 256 using seed 42.
 3. **R2:** learning-rate screen at 5e-5, 1e-4, and 2e-4 using seed 42 and the selected capacity.
 4. **R3:** final evidence head training with seeds 17, 42, and 73.
@@ -96,6 +127,24 @@ automatically converted to “destroyed.”
 English is the single LoRA training and native generation language. Chinese output uses the existing shared-Qwen
 localization path and must pass language and fact-preservation checks.
 
+The generation prompt must encode these decisions:
+
+- Binary change evidence is not proof of flood or disaster damage.
+- Describe flooding only with water-specific evidence: a new continuous water surface, expansion from an existing
+  water boundary, inundated roads/farmland, or objects partly covered or surrounded by water.
+- Never describe construction/removal. If it is the only visible change, use the deterministic no-clear-flood-change
+  sentence.
+- Do not attribute shadow, cloud/cloud-shadow, seasonal vegetation, illumination/global-color differences,
+  parallax, or registration offset to flooding.
+- A before-visible/after-invisible object is obscured or not clearly visible unless structural destruction is
+  directly observable after the flood.
+- Do not infer casualties or exact inundated area. Disaster level, economic loss, causality, and permanent
+  destruction are user-authorized when supported by evidence or training text, never from simple occlusion alone.
+
+Public warnings include `possible_cloud_or_shadow_change`, `possible_seasonal_or_illumination_change`,
+`suspected_pair_misalignment`, and `change_evidence_not_flood_specific`. Warnings express evidence limitations and
+can coexist with a positive flood caption.
+
 ## Evaluation and release evidence
 
 Evaluation compares the base Qwen, the existing generic change-captioning LoRA, and the new flood module on the same
@@ -105,7 +154,9 @@ Required metric families are:
 
 - BLEU-4, METEOR, ROUGE-L, and CIDEr-D;
 - water-change, affected-object, spatial-relation, and obscuration F1;
+- flood-specific gate precision/recall/F1, visible-damage F1, and per-source support counts;
 - evidence consistency and forbidden-claim rate;
+- construction-mention rate and false-flood-description rate on non-water hard negatives;
 - exact duplicate rate, normalized template-cluster share, Distinct-1/2, Self-BLEU, and unique-caption ratio;
 - mean/P95 inference latency, peak CUDA memory, model instance count, and model identities.
 
@@ -124,6 +175,7 @@ integration commit. No backend or frontend work is part of this design.
 
 ## Acceptance boundary for this design phase
 
-This phase is complete when the three design documents agree on module name, architecture, Schema, data split,
-search/seed workflow, single-LoRA rule, evaluation metrics, and integration boundary. It does not create module code,
-training scripts, datasets, execution packages, checkpoints, or UI changes.
+This phase is complete when the three design documents and implementation plan agree on module name, architecture,
+Schema, flood-specific gate, prompt constraints, data split, search/seed workflow, single-LoRA rule, evaluation
+metrics, and integration boundary. It does not create module code, training scripts, datasets, execution packages,
+checkpoints, or UI changes.
