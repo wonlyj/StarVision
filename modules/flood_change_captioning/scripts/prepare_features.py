@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Sequence
 
+from modules.flood_change_captioning.src.feature_store import FeatureCacheWriter
+
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Extract paired Qwen visual tokens for flood evidence training")
@@ -16,7 +18,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--data-root", help="RSCC data root for EBD logical paths")
     parser.add_argument("--derived-xbd-root", help="validated derived xBD parts root")
     parser.add_argument("--base-model", help="local Qwen2-VL base model directory")
-    parser.add_argument("--output", help="feature cache .pt destination")
+    parser.add_argument("--output", help="feature cache directory destination")
+    parser.add_argument("--shard-size", type=int, default=32, help="paired records per on-disk cache shard")
     parser.add_argument("--device", default="cuda")
     parser.add_argument("--dry-run", action="store_true")
     return parser
@@ -36,7 +39,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         _prepare_features(
             manifest_path=Path(args.manifest), identity_path=Path(args.r0_identity), data_root=Path(args.data_root),
             derived_xbd_root=Path(args.derived_xbd_root), base_model=Path(args.base_model), output_path=Path(args.output),
-            device=args.device,
+            device=args.device, shard_size=args.shard_size,
         )
         return 0
     except (ImportError, OSError, RuntimeError, TypeError, ValueError, json.JSONDecodeError) as error:
@@ -45,7 +48,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _prepare_features(*, manifest_path: Path, identity_path: Path, data_root: Path, derived_xbd_root: Path,
-                      base_model: Path, output_path: Path, device: str) -> None:
+                      base_model: Path, output_path: Path, device: str, shard_size: int = 32) -> None:
     import torch
     from PIL import Image
     from transformers import AutoProcessor, Qwen2VLForConditionalGeneration
@@ -57,35 +60,36 @@ def _prepare_features(*, manifest_path: Path, identity_path: Path, data_root: Pa
         raise ValueError("R0 identity does not match manifest")
     if not base_model.is_dir():
         raise ValueError(f"base model directory not found: {base_model}")
+    rows = [json.loads(line) for line in manifest_bytes.decode("utf-8").splitlines() if line.strip()]
+    sample_ids = [str(row["sample_id"]) for row in rows]
+    if len(sample_ids) != len(set(sample_ids)):
+        raise ValueError("frozen manifest contains duplicate sample ids")
+    writer = FeatureCacheWriter(
+        output_path, manifest_sha256=manifest_hash, base_model_id=str(base_model.resolve()), shard_size=shard_size,
+    )
+    if writer.is_complete_for(sample_ids):
+        return
     processor = AutoProcessor.from_pretrained(str(base_model), local_files_only=True)
     model = Qwen2VLForConditionalGeneration.from_pretrained(
         str(base_model), local_files_only=True, torch_dtype=torch.bfloat16, device_map=device,
     ).eval()
-    records: dict[str, dict[str, object]] = {}
-    for line in manifest_bytes.decode("utf-8").splitlines():
-        if not line.strip():
+    for row in rows:
+        if str(row["sample_id"]) in writer.record_ids:
             continue
-        row = json.loads(line)
         with Image.open(_resolve_image(row["image_t1"], data_root, derived_xbd_root)) as first, Image.open(
             _resolve_image(row["image_t2"], data_root, derived_xbd_root)
         ) as second:
             first_batch = processor(images=first.convert("RGB"), return_tensors="pt").to(model.device)
             second_batch = processor(images=second.convert("RGB"), return_tensors="pt").to(model.device)
         with torch.inference_mode():
-            first_features = model.get_image_features(**first_batch)[0].detach().float().cpu()
-            second_features = model.get_image_features(**second_batch)[0].detach().float().cpu()
+            first_features = model.get_image_features(**first_batch)[0].detach().to(device="cpu", dtype=torch.float16)
+            second_features = model.get_image_features(**second_batch)[0].detach().to(device="cpu", dtype=torch.float16)
         grid = _grid_size(first_batch["image_grid_thw"], model)
         if first_features.shape != second_features.shape:
             raise ValueError(f"paired feature shape mismatch: {row['sample_id']}")
-        records[row["sample_id"]] = {"t1": first_features, "t2": second_features, "grid_size": grid}
-    if not records:
-        raise ValueError("empty manifest")
-    first_record = next(iter(records.values()))
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    torch.save({
-        "format_version": "flood-qwen-visual-cache-v1", "base_model_id": str(base_model.resolve()),
-        "manifest_sha256": manifest_hash, "feature_dim": int(first_record["t1"].shape[-1]), "records": records,
-    }, output_path)
+        writer.add(row["sample_id"], {"t1": first_features, "t2": second_features, "grid_size": grid})
+        del first_features, second_features, first_batch, second_batch
+    writer.finalize(expected_sample_ids=sample_ids)
 
 
 def _resolve_image(logical: str, data_root: Path, derived_xbd_root: Path) -> Path:

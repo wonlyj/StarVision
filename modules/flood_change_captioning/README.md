@@ -13,7 +13,9 @@ Production requires the shared Qwen runtime, a trained evidence checkpoint, a si
 thresholds. Missing production weights are errors; mock operation must be explicitly enabled for tests.
 
 Before R1-R3, run `scripts.prepare_features` on the 4090 host with the frozen R0 manifest and a local Qwen2-VL
-directory. The command writes an identity-bound visual-token cache; it never falls back to a second base model.
+directory. The command writes an identity-bound, float16 **sharded** visual-token cache; it never falls back to a
+second base model. Evidence training loads one validated shard at a time. If cache extraction is interrupted, rerun
+the same command to reuse verified shards; legacy monolithic `.pt` caches are rejected and must be rebuilt.
 
 The central module registry is intentionally not modified on this branch. Module-local tests register an instance
 directly with `ToolRegistry`.

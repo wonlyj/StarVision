@@ -13,6 +13,7 @@ import torch
 from torch.nn import functional as F
 
 from modules.flood_change_captioning.src.evidence_labels import extract_evidence_targets
+from modules.flood_change_captioning.src.feature_store import FeatureCacheStore
 from modules.flood_change_captioning.src.model import FloodEvidenceHead, FloodTemporalAdapter
 from modules.flood_change_captioning.src.run_state import is_reusable, mark_complete
 
@@ -184,14 +185,14 @@ def train_evidence_candidate(
     manifest_hash = hashlib.sha256(manifest_bytes).hexdigest()
     if identity_doc.get("manifest_sha256") != manifest_hash:
         raise ValueError("R0 identity does not match manifest bytes")
-    cache = torch.load(feature_cache_path, map_location="cpu", weights_only=False)
-    if not isinstance(cache, dict) or not cache.get("base_model_id") or not isinstance(cache.get("records"), dict):
-        raise ValueError("feature cache must contain base_model_id and records")
+    cache = FeatureCacheStore.open(feature_cache_path)
+    if cache.manifest_sha256 != manifest_hash:
+        raise ValueError("feature cache does not match frozen manifest bytes")
     identity = {
         "stage": "evidence",
         "manifest_sha256": manifest_hash,
-        "base_model_id": str(cache["base_model_id"]),
-        "feature_cache_sha256": hashlib.sha256(Path(feature_cache_path).read_bytes()).hexdigest(),
+        "base_model_id": cache.base_model_id,
+        "feature_cache_sha256": cache.identity_sha256,
         "hidden_dim": hidden_dim,
         "learning_rate": learning_rate,
         "seed": seed,
@@ -201,11 +202,11 @@ def train_evidence_candidate(
     if is_reusable(output_dir, identity, required):
         return {"reused": True, "output_dir": str(output_dir)}
     rows = [json.loads(line) for line in manifest_bytes.decode("utf-8").splitlines() if line.strip()]
-    train_rows = [row for row in rows if row.get("split") == "train" and row.get("sample_id") in cache["records"]]
-    dev_rows = [row for row in rows if row.get("split") == "dev" and row.get("sample_id") in cache["records"]]
+    train_rows = [row for row in rows if row.get("split") == "train" and row.get("sample_id") in cache.record_ids]
+    dev_rows = [row for row in rows if row.get("split") == "dev" and row.get("sample_id") in cache.record_ids]
     if not train_rows or not dev_rows:
         raise ValueError("feature cache must cover at least one train and one dev manifest record")
-    feature_dim = int(cache.get("feature_dim") or cache["records"][train_rows[0]["sample_id"]]["t1"].shape[-1])
+    feature_dim = cache.feature_dim
     torch.manual_seed(seed)
     random.seed(seed)
     adapter = FloodTemporalAdapter(feature_dim=feature_dim, hidden_dim=hidden_dim)
@@ -216,16 +217,16 @@ def train_evidence_candidate(
     for _ in range(epochs):
         for row in train_rows:
             optimizer.zero_grad()
-            outputs = head(_temporal(adapter, cache["records"][row["sample_id"]]))
+            outputs = head(_temporal(adapter, cache.get(row["sample_id"])))
             loss = _evidence_loss(outputs["public_logits"], str(row["caption"]))
             if loss is None:
                 continue
             loss.backward()
             optimizer.step()
-    metrics = _dev_metrics(adapter, head, dev_rows, cache["records"])
+    metrics = _dev_metrics(adapter, head, dev_rows, cache)
     summary = {
         "trainable_parameters": sum(parameter.numel() for parameter in [*adapter.parameters(), *head.parameters()]),
-        "base_model_id": cache["base_model_id"],
+        "base_model_id": cache.base_model_id,
         "hidden_dim": hidden_dim,
         "learning_rate": learning_rate,
         "seed": seed,
@@ -269,7 +270,7 @@ def _dev_metrics(
     adapter: FloodTemporalAdapter,
     head: FloodEvidenceHead,
     rows: list[dict[str, Any]],
-    cache: dict[str, Any],
+    cache: FeatureCacheStore,
 ) -> dict[str, float]:
     adapter.eval()
     head.eval()
@@ -277,7 +278,7 @@ def _dev_metrics(
     with torch.no_grad():
         for row in rows:
             targets = extract_evidence_targets(str(row["caption"]))
-            logits = head(_temporal(adapter, cache[row["sample_id"]]))["public_logits"]
+            logits = head(_temporal(adapter, cache.get(row["sample_id"])))["public_logits"]
             scores: list[float] = []
             for group in ("water_changes", "affected_objects", "obscured_or_missing_objects", "visible_structural_damage_objects"):
                 expected = list(targets.labels[group].values())
