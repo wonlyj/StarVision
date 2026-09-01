@@ -1,8 +1,8 @@
 # flood_change_captioning 训练结果记录
 
-> 训练阶段完成日期：2026-08-31（R5）/ 2026-08-31（R6）  
-> 交付包组装日期：2026-09-01  
-> 交付包根目录：`modules/flood_change_captioning/outputs/flood-change-captioning-delivery/`  
+> 训练阶段完成日期：2026-08-31（R5）/ 2026-08-31（R6）
+> 交付包组装日期：2026-09-01
+> 交付包根目录：`modules/flood_change_captioning/outputs/flood-change-captioning-delivery/`
 > 组装代码版本：`7a87ea9b3161fac5cd4afead9a54e37b2dfa26c7`
 
 ## 当前结论
@@ -67,7 +67,7 @@ R6 的官方交付契约只校验样本集严格一致与 caption 非空；该�
 ## 结果解读与限制
 
 - xBD 在本次文本指标上高于 EBD，但样本量仅 92 条，不能据此得出跨数据源泛化优劣结论。
-- R6 中有 23/480 条输出走安全回退文案 `No clear flood-related change is visible.`，全部来自 EBD。交付记录将其标为与洪灾参考不一致的假阴性；回退由禁词安全过滤触发，冻结后未用测试结果调整。
+- R6 中有 23/480 条输出为回退文案 `No clear flood-related change is visible.`，全部来自 EBD。R6 身份文件固定了水体特异性门控路径与阈值 `0.5`，但导出的逐样本预测未保存门控分数或回退原因；这些输出与单条参考 caption 的具体关系及回退原因均需人工复核，冻结后未用测试结果调整。
 - 单参考、保守洪灾描述约束和生成措辞差异会显著压低 n-gram 重叠指标。因此这些数值用于版本追踪和受控比较，不可单独作为视觉事实准确性的充分证据。
 - 本交付不训练洪水分割，也不把 EBD/xBD 建筑损伤 mask 解释为洪水范围；输出不提供精确受淹比例。
 
