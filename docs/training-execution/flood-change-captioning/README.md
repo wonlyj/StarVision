@@ -42,3 +42,32 @@ python -m modules.flood_change_captioning.scripts.package_training `
   --r6-dir modules/flood_change_captioning/outputs/r6 `
   --output docs/training-execution/flood-change-captioning/delivery
 ```
+
+## RSCC author-protocol report (report-only)
+
+Do not overwrite the immutable `outputs/r6/` directory after it has a valid `COMPLETE.json`. The following command
+evaluates the already-frozen R6 predictions into a separate report directory. It does not rerun generation or alter
+the manifest, split, prompt, evidence head, LoRA, or threshold.
+
+The report reproduces the released RSCC metric protocol: ROUGE-L, METEOR, Sentence-T5 sharpened cosine similarity
+(`mean(abs(cosine ** 3))`, `q=0`, `p=3`), and average whitespace-delimited word count. It requires a local
+Sentence-T5 directory and the `evaluate` plus `sentence-transformers` packages; metric scripts must already be
+available to `evaluate` in the 4090 environment. No model is downloaded automatically.
+
+```powershell
+python -m modules.flood_change_captioning.scripts.evaluate `
+  --split test `
+  --manifest modules/flood_change_captioning/outputs/r0/manifest.jsonl `
+  --r0-identity modules/flood_change_captioning/outputs/r0/dataset-identity.json `
+  --predictions modules/flood_change_captioning/outputs/r6/predictions.jsonl `
+  --output modules/flood_change_captioning/outputs/r6-author-metrics `
+  --author-metrics `
+  --author-st5-model <LOCAL_SENTENCE_T5_XXL_DIR> `
+  --author-device cuda `
+  --author-batch-size 8
+```
+
+This writes `metrics.json`, a copy of the validated predictions, and `author_audit.jsonl` containing aligned source,
+reference, prediction, and word counts for blinded manual review. Add `--author-bert-model <LOCAL_ROBERTA_DIR>` only
+to reproduce the released repository's optional unmasked mean-pooled BERT proxy; it is deliberately labelled
+`bert_proxy_percent`, not BLEURT.

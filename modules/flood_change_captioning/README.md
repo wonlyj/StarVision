@@ -17,5 +17,10 @@ directory. The command writes an identity-bound, float16 **sharded** visual-toke
 second base model. Evidence training loads one validated shard at a time. If cache extraction is interrupted, rerun
 the same command to reuse verified shards; legacy monolithic `.pt` caches are rejected and must be rebuilt.
 
+For report-only comparison with the RSCC authors, `scripts.evaluate --author-metrics` computes ROUGE-L, METEOR,
+Sentence-T5 ST5-SCS (`q=0`, `p=3`), and generated average word count from frozen predictions. It requires an
+explicit local Sentence-T5 model path and writes to a separate directory so an immutable R6 delivery is never
+modified. The optional released-repository BERT proxy is named as a proxy, not as BLEURT.
+
 The central module registry is intentionally not modified on this branch. Module-local tests register an instance
 directly with `ToolRegistry`.
