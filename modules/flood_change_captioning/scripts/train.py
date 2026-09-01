@@ -26,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-model", help="local Qwen2-VL model directory for LoRA")
     parser.add_argument("--data-root", help="RSCC data root for final LoRA")
     parser.add_argument("--derived-xbd-root", help="validated xBD parts root for final LoRA")
+    parser.add_argument("--device", default="cpu", help="device for evidence training stages (cpu or cuda)")
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--hidden-dim", type=int, choices=(128, 192, 256), default=128)
     parser.add_argument("--learning-rate", type=float, default=0.0001)
@@ -71,6 +72,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             feature_cache_path=Path(args.feature_cache), output_dir=Path(args.output),
             hidden_dim=args.hidden_dim, learning_rate=args.learning_rate,
             seed=args.seed if args.seed is not None else 42, epochs=args.epochs,
+            device=args.device,
         )
         print(json.dumps(result, ensure_ascii=False, sort_keys=True))
         return 0

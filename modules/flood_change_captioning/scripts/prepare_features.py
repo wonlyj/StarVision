@@ -102,9 +102,10 @@ def _resolve_image(logical: str, data_root: Path, derived_xbd_root: Path) -> Pat
 
 
 def _grid_size(image_grid_thw: object, model: object) -> list[int]:
+    # get_image_features returns raw patch embeddings (spatial merge not applied),
+    # so grid_size must be the raw grid, not the merged grid.
     values = image_grid_thw[0].tolist()
-    merge = int(model.config.vision_config.spatial_merge_size)
-    return [int(values[1]) // merge, int(values[2]) // merge]
+    return [int(values[1]), int(values[2])]
 
 
 if __name__ == "__main__":

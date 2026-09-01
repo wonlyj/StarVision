@@ -176,6 +176,7 @@ def train_evidence_candidate(
     learning_rate: float,
     seed: int,
     epochs: int = 3,
+    device: str = "cpu",
 ) -> dict[str, object]:
     """Train one adapter/head candidate from an identity-bound Qwen token cache."""
     if hidden_dim not in {128, 192, 256}:
@@ -209,8 +210,8 @@ def train_evidence_candidate(
     feature_dim = cache.feature_dim
     torch.manual_seed(seed)
     random.seed(seed)
-    adapter = FloodTemporalAdapter(feature_dim=feature_dim, hidden_dim=hidden_dim)
-    head = FloodEvidenceHead(hidden_dim=hidden_dim)
+    adapter = FloodTemporalAdapter(feature_dim=feature_dim, hidden_dim=hidden_dim).to(device)
+    head = FloodEvidenceHead(hidden_dim=hidden_dim).to(device)
     optimizer = torch.optim.AdamW([*adapter.parameters(), *head.parameters()], lr=learning_rate)
     adapter.train()
     head.train()
@@ -243,7 +244,11 @@ def train_evidence_candidate(
 
 
 def _temporal(adapter: FloodTemporalAdapter, cached: MappingLike) -> dict[str, Any]:
-    first, second = torch.as_tensor(cached["t1"]).float(), torch.as_tensor(cached["t2"]).float()
+    device = next(adapter.parameters()).device
+    first, second = (
+        torch.as_tensor(cached["t1"]).float().to(device),
+        torch.as_tensor(cached["t2"]).float().to(device),
+    )
     if first.ndim != 2 or second.ndim != 2:
         raise ValueError("cached visual tokens must have [tokens, feature_dim] shape")
     grid_size = tuple(int(value) for value in cached["grid_size"])
@@ -259,10 +264,11 @@ def _evidence_loss(logits: dict[str, torch.Tensor], caption: str) -> torch.Tenso
     for group in ("water_changes", "affected_objects", "obscured_or_missing_objects", "visible_structural_damage_objects"):
         labels = targets.labels[group]
         mask_values = targets.loss_mask[group]
-        values = torch.tensor([[float(value) for value in labels.values()]])
-        mask = torch.tensor([[float(value) for value in mask_values.values()]])
+        logits_group = logits[group]
+        values = torch.tensor([[float(value) for value in labels.values()]], device=logits_group.device)
+        mask = torch.tensor([[float(value) for value in mask_values.values()]], device=logits_group.device)
         if mask.sum().item() > 0:
-            losses.append(masked_binary_cross_entropy(logits[group], values, mask))
+            losses.append(masked_binary_cross_entropy(logits_group, values, mask))
     return sum(losses) if losses else None
 
 

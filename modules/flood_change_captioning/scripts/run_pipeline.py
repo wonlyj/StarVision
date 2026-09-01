@@ -38,6 +38,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--derived-xbd-root")
     parser.add_argument("--base-model")
     parser.add_argument("--predictions")
+    parser.add_argument("--device", default="cpu", help="device for evidence search stages (cpu or cuda)")
     parser.add_argument("--output-root", default="modules/flood_change_captioning/outputs")
     parser.add_argument("--execute", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
@@ -120,7 +121,7 @@ def _run_search(args: argparse.Namespace, root: Path, stage: str, train_stage: s
 def _evidence_args(args: argparse.Namespace, stage: str, output: Path, *, seed: int, hidden_dim: int, learning_rate: float) -> list[str]:
     return ["--stage", stage, "--seed", str(seed), "--manifest", args.manifest, "--r0-identity", args.r0_identity,
             "--feature-cache", args.feature_cache, "--output", str(output), "--hidden-dim", str(hidden_dim),
-            "--learning-rate", str(learning_rate)]
+            "--learning-rate", str(learning_rate), "--device", args.device]
 
 
 if __name__ == "__main__":
