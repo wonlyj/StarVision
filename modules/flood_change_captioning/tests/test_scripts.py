@@ -1,8 +1,6 @@
 import json
 from pathlib import Path
 
-import modules.flood_change_captioning.scripts.evaluate as flood_evaluate
-
 from modules.flood_change_captioning.scripts.prepare_data import main
 from modules.flood_change_captioning.scripts.derive_xbd_parts import main as derive_xbd_parts_main
 from modules.flood_change_captioning.src.dataset import derive_xbd_scene_parts
@@ -99,67 +97,29 @@ def test_test_evaluation_rejects_predictions_with_a_missing_frozen_sample(tmp_pa
     assert "sample set" in capsys.readouterr().out
 
 
-def test_author_metrics_require_local_sentence_t5_model(tmp_path: Path, capsys):
-    manifest = tmp_path / "manifest.jsonl"
-    manifest.write_text(json.dumps({
-        "sample_id": "sample-0", "source_dataset": "EBD", "split": "test", "caption": "Water expanded.",
-    }) + "\n", encoding="utf-8")
-    predictions = tmp_path / "predictions.jsonl"
-    predictions.write_text(json.dumps({"sample_id": "sample-0", "caption": "Water expanded."}) + "\n", encoding="utf-8")
-
-    assert evaluate_main([
-        "--split", "test", "--manifest", str(manifest), "--predictions", str(predictions),
-        "--output", str(tmp_path / "out"), "--author-metrics",
-    ]) == 2
-    assert "author-st5-model" in capsys.readouterr().out
-
-
-def test_author_metrics_write_report_and_blind_audit_without_changing_prediction_contract(tmp_path: Path, monkeypatch):
+def test_caption_metrics_write_bleu_1_and_bleu_2_for_a_frozen_test_split(tmp_path: Path):
     manifest = tmp_path / "manifest.jsonl"
     rows = [
-        {"sample_id": "sample-0", "source_dataset": "EBD", "split": "test", "caption": "Water expanded."},
+        {"sample_id": "sample-0", "source_dataset": "EBD", "split": "test", "caption": "Water expanded bridge."},
         {"sample_id": "sample-1", "source_dataset": "xBD", "split": "test", "caption": "Roads flooded."},
     ]
     manifest.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
     predictions = tmp_path / "predictions.jsonl"
-    predictions.write_text("".join(json.dumps({"sample_id": row["sample_id"], "caption": row["caption"]}) + "\n" for row in rows), encoding="utf-8")
-    st5 = tmp_path / "sentence-t5"
-    st5.mkdir()
+    predictions.write_text("".join(json.dumps({
+        "sample_id": row["sample_id"], "caption": row["caption"],
+    }) + "\n" for row in rows), encoding="utf-8")
 
-    monkeypatch.setattr(flood_evaluate, "compute_author_metrics", lambda pairs, **_: {
-        "overall": {"st5_scs_percent": 77.0}, "by_source": {}, "protocol": "rscc-release-q0-p3",
-    }, raising=False)
-
-    output = tmp_path / "out"
+    output = tmp_path / "text-metrics"
     assert evaluate_main([
         "--split", "test", "--manifest", str(manifest), "--predictions", str(predictions),
-        "--output", str(output), "--author-metrics", "--author-st5-model", str(st5),
+        "--output", str(output), "--caption-metrics",
     ]) == 0
 
     metrics = json.loads((output / "metrics.json").read_text(encoding="utf-8"))
-    audit = [json.loads(line) for line in (output / "author_audit.jsonl").read_text(encoding="utf-8").splitlines()]
-    assert metrics["author_metrics"]["overall"]["st5_scs_percent"] == 77.0
-    assert [row["sample_id"] for row in audit] == ["sample-0", "sample-1"]
-
-
-def test_author_metrics_dependency_failure_is_a_clear_cli_error(tmp_path: Path, monkeypatch, capsys):
-    manifest = tmp_path / "manifest.jsonl"
-    manifest.write_text(json.dumps({
-        "sample_id": "sample-0", "source_dataset": "EBD", "split": "test", "caption": "Water expanded.",
-    }) + "\n", encoding="utf-8")
-    predictions = tmp_path / "predictions.jsonl"
-    predictions.write_text(json.dumps({"sample_id": "sample-0", "caption": "Water expanded."}) + "\n", encoding="utf-8")
-    st5 = tmp_path / "sentence-t5"
-    st5.mkdir()
-    monkeypatch.setattr(flood_evaluate, "compute_author_metrics", lambda *args, **kwargs: (_ for _ in ()).throw(
-        RuntimeError("author metrics require evaluate and sentence-transformers")
-    ), raising=False)
-
-    assert evaluate_main([
-        "--split", "test", "--manifest", str(manifest), "--predictions", str(predictions),
-        "--output", str(tmp_path / "out"), "--author-metrics", "--author-st5-model", str(st5),
-    ]) == 2
-    assert "author metrics require evaluate" in capsys.readouterr().out
+    assert set(metrics["caption_metrics"]["overall"]) == {
+        "bleu_1", "bleu_2", "meteor", "rouge_l", "cider_d",
+    }
+    assert "bleu_4" not in metrics["caption_metrics"]["overall"]
 
 
 def test_derive_xbd_parts_cli_writes_only_to_the_explicit_derived_root(tmp_path: Path):

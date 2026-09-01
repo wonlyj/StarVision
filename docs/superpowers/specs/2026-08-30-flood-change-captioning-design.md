@@ -152,7 +152,7 @@ frozen test set. It reports EBD, xBD, and source-balanced results separately.
 
 Required metric families are:
 
-- BLEU-4, METEOR, ROUGE-L, and CIDEr-D;
+- BLEU-1, BLEU-2, METEOR-style token-overlap F1, ROUGE-L, and CIDEr-D-style n-gram overlap;
 - water-change, affected-object, spatial-relation, and obscuration F1;
 - flood-specific gate precision/recall/F1, visible-damage F1, and per-source support counts;
 - evidence consistency and forbidden-claim rate;
