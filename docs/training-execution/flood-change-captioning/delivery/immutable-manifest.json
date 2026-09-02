@@ -1,0 +1,58 @@
+{
+  "module": "flood-change-captioning",
+  "stages": {
+    "R0": {
+      "artifacts": {
+        "accepted.jsonl": "a974f8826059f90b07244ea3cea899c041aad9cfff7f913332aa0fd6bee5e6f8",
+        "dataset-identity.json": "0efc2615c0b13ac635d0ec26f7fb39691c6cb49a89c32abff8bd8f12bad521aa",
+        "duplicate-clusters.json": "fa5db66c22d7ddfcd1c660720c91f8b743e84db3f8048c9fc1f355d111ae862d",
+        "manifest.jsonl": "ac16a2dffd0a8a35af961d31e77bb903aa35377a539ca88c5a994438948359b0",
+        "preflight.json": "47e87c6a66b3bde148216bb37e16f06b08cf03e1cef8e0d34ff6af91278bd441",
+        "quarantine.jsonl": "95338f98598e90fe884b942be05d100c7a22ca98c53a7d2493c33abba068d6b5",
+        "split-summary.json": "de40c51347c8b9e224045b342ab827ac4026d1be64dac89960a436360b483e36"
+      },
+      "identity": {
+        "dataset_identity_sha256": "0efc2615c0b13ac635d0ec26f7fb39691c6cb49a89c32abff8bd8f12bad521aa",
+        "stage": "R0"
+      }
+    },
+    "R5": {
+      "artifacts": {
+        "adapter_config.json": "ebc6ecab9972736df327abe5d93bf32f51e2a3725ea119abfd8e5074eae3cd3e",
+        "adapter_model.safetensors": "e3136fa3a965c235f9fc3ed106acab6ee5c47ff89b20253d6f64f148a6a7cb08",
+        "best-checkpoint.json": "61035b94c40aa4f8bb5667daba633eeb28f7a4e70e6a2b046a41236c64b74050",
+        "training_summary.json": "2a9a6300494db4f16434526f3318d726beec3da863e59d0a5b16c400a972473c"
+      },
+      "identity": {
+        "base_model": "D:\\\u6311\u6218\u676f\\StarVision\\models\\Qwen2-VL-2B-Instruct",
+        "epochs": 3,
+        "learning_rate": 0.0001,
+        "manifest_sha256": "ac16a2dffd0a8a35af961d31e77bb903aa35377a539ca88c5a994438948359b0",
+        "rank": 32,
+        "selected_head_sha256": "de6347f4c637af662f180e56f95bfaa426465fa24c600ddc93b09aebf016ce03",
+        "selected_seed": 17,
+        "stage": "R5",
+        "targets": "q_proj,k_proj,v_proj,o_proj"
+      }
+    },
+    "R6": {
+      "artifacts": {
+        "metrics.json": "6b594aeac166a263b529efe0c17bb16336ac580af9db4a7e8eb7966a564c7a60",
+        "predictions.jsonl": "95c5636dea7ac994cafeff9af63cea838491c52416e7080fa079aff8a8139c32"
+      },
+      "identity": {
+        "feature_cache_sha256": "3f0deb6cde75ead287cbe154f21e1d584294d7251cfbf0ed8ae59d0d726e26c3",
+        "gate": "apply_flood_gate(sigmoid(water_changes), threshold=0.5)",
+        "gating_threshold_sha256": "04a5287e7d79a625e9e5503cd31bc9bb30647b5bc1a01425331a248aeee4f567",
+        "language": "en",
+        "lora_adapter_sha256": "e3136fa3a965c235f9fc3ed106acab6ee5c47ff89b20253d6f64f148a6a7cb08",
+        "manifest_sha256": "ac16a2dffd0a8a35af961d31e77bb903aa35377a539ca88c5a994438948359b0",
+        "max_new_tokens": 128,
+        "r0_identity_sha256": "0efc2615c0b13ac635d0ec26f7fb39691c6cb49a89c32abff8bd8f12bad521aa",
+        "selected_head_sha256": "de6347f4c637af662f180e56f95bfaa426465fa24c600ddc93b09aebf016ce03",
+        "split": "test",
+        "stage": "R6"
+      }
+    }
+  }
+}
